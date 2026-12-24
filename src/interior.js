@@ -858,7 +858,7 @@ export function createInterior(scene, clock = createClock()) {
   }
   plant(2.997, 0.94, 7.282, 0.938, sage)
   zone('Bathroom')
-  createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, plant, block })
+  createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, plant, block, zone })
 
   // Bedroom, layered bed linen and a walnut slat headboard.
   zone('Bedroom')

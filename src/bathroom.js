@@ -1,6 +1,6 @@
 // The foyer looks along +X at the vanity. The tub occupies the full rear wall.
 // Use the apartment's existing batches, including for glass and mirror highlights.
-export function createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, plant, block }) {
+export function createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, plant, block, zone }) {
   const porcelain = 0xfffdf2,
     rim = 0xe9e5de,
     stone = 0xd4d2cc,
@@ -148,6 +148,8 @@ export function createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, pla
   }
 
   // Keep both trays on tile along the side wall, outside the vanity aisle.
+  // The 672 individual pellets rarely appear in the vanity or mirror view.
+  zone('Litter trays')
   const center = 5.45
   const pellets = [0xdca262, 0xf1c083, 0xd09557, 0xefb879, 0xc38448, 0xe4ab72]
   let seed = 320

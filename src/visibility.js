@@ -20,6 +20,7 @@ export function createVisibility(scene, desk, exterior) {
   const buildings = exterior.userData.buildings || []
   const bedroom = scene.getObjectByName('Bedroom')
   const bathroom = scene.getObjectByName('Bathroom')
+  const trays = scene.getObjectByName('Litter trays')
   const companion = scene.getObjectByName('Companion')
   const frustum = new THREE.Frustum()
   const vp = new THREE.Matrix4()
@@ -42,7 +43,7 @@ export function createVisibility(scene, desk, exterior) {
     const seeBed = !inBathroom && (x >= 3.35 || throughBedroom)
     const seeBath = !inBedroom && (x >= 4.46 || throughBath) && (x >= 3.35 || throughFoyer)
     for (const mesh of groups) {
-      const visible = mesh === bedroom ? seeBed : mesh === bathroom ? seeBath : lounge
+      const visible = mesh === bedroom ? seeBed : mesh === bathroom || mesh === trays ? seeBath : lounge
       mesh.visible = baking || (visible && frustum.intersectsBox(mesh.geometry.boundingBox))
     }
     if (companion) companion.visible = lounge && frustum.intersectsBox(seat)

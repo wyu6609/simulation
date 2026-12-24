@@ -100,6 +100,8 @@ export function createComputer(screen, camera, view, sound) {
   let projection
   const frustum = new THREE.Frustum()
   const vp = new THREE.Matrix4()
+  const lastView = new THREE.Matrix4()
+  let projected = false
 
   // The native page is never reconstructed or duplicated during navigation.
   // Hiding this exact iframe while standing preserves its current URL and scroll.
@@ -133,6 +135,7 @@ export function createComputer(screen, camera, view, sound) {
   }
   function stand() {
     seated = false
+    projected = false
     clearTimeout(timer)
     clearTimeout(delayed)
     animation?.cancel()
@@ -170,6 +173,7 @@ export function createComputer(screen, camera, view, sound) {
   }
   function setZoom(on) {
     if (on) open()
+    projected = false
     zoomed = on
     monitor.classList.toggle('zoomed', on)
     controls.classList.toggle('zoomed', on)
@@ -183,9 +187,16 @@ export function createComputer(screen, camera, view, sound) {
   }
   zoom.addEventListener('click', toggleZoom)
 
-  function project() {
+  function project(width, height) {
     if (!seated || zoomed) return
     vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    // The monitor is stationary. Reuse its last CSS projection while the
+    // user browses, without forcing layout reads on every animation frame.
+    const w = width / 2, h = height / 2
+    if (projected && lastView.equals(vp) && viewport.elements[0] === w && viewport.elements[5] === -h) return
+    projected = true
+    lastView.copy(vp)
+    viewport.set(w, 0, 0, w, 0, -h, 0, h, 0, 0, 1, 0, 0, 0, 0, 1)
     frustum.setFromProjectionMatrix(vp)
     const hidden = !frustum.intersectsObject(screen)
     if (monitor.hidden !== hidden) monitor.hidden = hidden
@@ -198,9 +209,6 @@ export function createComputer(screen, camera, view, sound) {
       monitor.style.clipPath = projection.mask
       lastEye.copy(eye)
     }
-    const w = view.clientWidth / 2,
-      h = view.clientHeight / 2
-    viewport.set(w, 0, 0, w, 0, -h, 0, h, 0, 0, 1, 0, 0, 0, 0, 1)
     css.multiplyMatrices(viewport, vp).multiply(screen.matrixWorld).multiply(projection.matrix)
     // Preserve the perspective divide for hit testing. The DOM plane itself
     // has no thickness and stays below the game controls in the stacking order.

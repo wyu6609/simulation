@@ -108,7 +108,7 @@ function buildRig(material) {
       vertices.push(x, y, z)
       colors.push(color.r, color.g, color.b)
       indices.push(bone.userData.index, 0, 0, 0)
-      weights.push(1, 0, 0, 0)
+      weights.push(255, 0, 0, 0)
     }
   }
 
@@ -132,8 +132,10 @@ function buildRig(material) {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4))
-    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4))
+    // One rigid influence per vertex. A normalized byte represents 0 and 1
+    // exactly and four byte-sized indices accommodate the entire skeleton.
+    geo.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(indices, 4))
+    geo.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(weights, 4, true))
     geo.computeVertexNormals()
     const mesh = new THREE.SkinnedMesh(geo, material)
     for (const bone of bones) if (!bone.parent) mesh.add(bone)

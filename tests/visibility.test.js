@@ -35,6 +35,15 @@ test('the shadow bake includes offscreen furniture, then only draw rooms in sigh
   assert.ok(!shown('Bathroom') && !shown('Island'))
 })
 
+test('trays are drawn when looking down at them but culled when facing the mirror', () => {
+  const { camera, look, shown } = room()
+  look(5.4, 5.87, -Math.PI / 2)
+  assert.ok(shown('Bathroom') && !shown('Litter trays'))
+  camera.rotation.x = -0.85
+  look(5.4, 5.87, 0)
+  assert.ok(shown('Litter trays'))
+})
+
 test('room contents persist while crossing the bedroom, foyer and bath thresholds', () => {
   const { look, shown } = room()
   for (let x = 2.7; x < 4.3; x += 0.05) {

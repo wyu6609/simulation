@@ -439,7 +439,19 @@ function shore(random, buildings) {
     towers.computeBoundingBox()
     buildings.push(towers)
   }
-  batch(new THREE.IcosahedronGeometry(), leaves)
+  // A single box across the waterfront kept all 424 leaf clusters in
+  // every portrait view. Keep the two sides separate from the river walk.
+  const canopy = new THREE.IcosahedronGeometry()
+  for (const side of [-1, 0, 1]) {
+    // The piers extend much farther into the river than the promenade.
+    for (const pier of side ? [false, true] : [false]) {
+      const section = leaves.filter(([, x, , z]) =>
+        (Math.abs(x) < 38 ? 0 : Math.sign(x)) === side && (z < -26) === pier)
+      const trees = batch(canopy, section)
+      trees.computeBoundingBox()
+      buildings.push(trees)
+    }
+  }
   return group
 }
 

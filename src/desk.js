@@ -83,7 +83,16 @@ function workbench(scene, area) {
     const solids = []
     for (const [name, batch] of batches) {
       const geometries = batch.map((obj) => {
-        const g = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry
+        // Keep reusable vertices on curved screens, tubes and fabric. Only
+        // the bevelled boxes arrive as independent triangles.
+        const g = obj.geometry
+        if (!g.index) {
+          const index = new Uint16Array(g.attributes.position.count)
+          for (let i = 0; i < index.length; i++) index[i] = i
+          g.setIndex(new THREE.BufferAttribute(index, 1))
+        }
+        // The textured pieces aren't in the solid/LED batches.
+        g.deleteAttribute('uv')
         g.applyMatrix4(obj.matrixWorld)
         obj.removeFromParent()
         return g

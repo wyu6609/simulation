@@ -175,7 +175,7 @@ async function start() {
     mirror.render(renderer, camera.position, inMirror, visibility.apply)
     if (inMirror) visibility.apply(camera)
     renderer.render(scene, camera)
-    computer.project()
+    computer.project(width, height)
   }
   draw(last)
   loading.hidden = true
