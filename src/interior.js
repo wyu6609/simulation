@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { createBathroom } from './bathroom.js'
+import { createCatPole } from './catPole.js'
 import { createClock } from './clock.js'
 import { islandSeat } from './island.js'
 
@@ -296,18 +297,6 @@ export function createInterior(scene, clock = createClock()) {
       )
     }
   }
-  function books(x, y, z, width, dir = 1) {
-    let cursor = 0.005
-    while (cursor < width - 0.055) {
-      const h = 0.17 + 0.092 * random(),
-        w = 0.027 + 0.036 * random(),
-        dz = z + cursor + w / 2
-      box(pick(spines), x, y + h / 2, dz, 0.175, h, w - 0.002)
-      box(cream, x + 0.088 * dir, y + h * 0.78, dz, 0.003, 0.009, w * 0.68)
-      box(brass, x + 0.088 * dir, y + 0.024, dz, 0.003, 0.003, w * 0.82)
-      cursor += w
-    }
-  }
   // Framed pixel prints, built from horizontal runs to stay sharp at any zoom.
   function print(x, y, z, w, h, dir, kind) {
     box(dark, x, y, z, 0.048, h, w, 0.009)
@@ -370,7 +359,7 @@ export function createInterior(scene, clock = createClock()) {
   }
   function wall(x, z, w, d, c = 0xf6ddbd, height = 2.85, pocket = false) {
     if (pocket) {
-      // Two finished faces around the sliding panel behind the turntable.
+      // Two finished faces around the sliding panel behind the cat pole.
       for (const side of [-1, 1]) {
         box(c, x + side * 0.042, height * 0.5, z, 0.016, height, d)
         box(cream, x + side * 0.057, 0.062, z, 0.019, 0.124, d)
@@ -545,32 +534,8 @@ export function createInterior(scene, clock = createClock()) {
   }
   catTree(0.618, 1)
   catTree(4.02, -1)
-  // Vinyl console, turntable, plants and shelves.
-  block(3.136, 1.21, 0.516, 1.708)
-  shadow(3.14, 1.21, 0.482, 1.65)
-  for (const z of [0.475, 1.945]) for (const x of [2.971, 3.289]) cyl(dark, x, 0.09, z, 0.025, 0.18)
-  box(dark, 3.335, 0.391, 1.21, 0.04, 0.476, 1.7)
-  for (const y of [0.162, 0.597]) box(teak, 3.14, y, 1.21, 0.47, 0.053, 1.7, 0.013)
-  for (const z of [0.388, 0.932, 1.48, 2.026]) box(walnut, 3.14, 0.379, z, 0.464, 0.423, 0.044)
-  books(3.044, 0.189, 0.412, 0.476, -1)
-  books(3.044, 0.189, 1.512, 0.486, -1)
-  for (const y of [0.25, 0.38]) {
-    box(charcoal, 3.117, y, 1.205, 0.393, 0.118, 0.454)
-    for (const z of [1.04, 1.106]) cyl(stone, 2.911, y, z, 0.023, 0.028, 1, [0, 0, pi / 2])
-    glowing(2.917, y, 1.318, 0.011, 0.014, 0.12)
-  }
-  box(ink, 3.137, 0.66, 1.205, 0.37, 0.076, 0.491, 0.02)
-  cyl(0x151626, 3.135, 0.703, 1.16, 0.152, 0.013, 1, null, null, 28)
-  cyl(rust, 3.135, 0.712, 1.16, 0.044, 0.006)
-  rod(stone, [3.255, 0.748, 1.389], [3.071, 0.739, 1.275], 0.009)
-  cyl(stone, 3.255, 0.725, 1.389, 0.027, 0.05)
-  plant(3.11, 0.624, 0.668, 1.18, cream)
-  box(ink, 3.145, 0.775, 1.786, 0.239, 0.299, 0.224, 0.018)
-  for (const y of [0.867, 0.738]) {
-    cyl(charcoal, 3.023, y, 1.786, y > 0.8 ? 0.046 : 0.076, 0.012, 1, [0, 0, pi / 2])
-    cyl(ink, 3.014, y, 1.786, y > 0.8 ? 0.028 : 0.046, 0.012, 1, [0, 0, pi / 2])
-  }
-  print(3.369, 1.671, 1.235, 1.015, 1.086, -1, 3)
+  createCatPole({ box, cyl, rod, ball, shadow, block })
+  print(3.369, 1.676, 0.558, 0.617, 0.689, -1, 3)
   // Entry off the kitchen, with a fluted oak door and recessed light.
   box(dark, 4, 1.104, 7.571, 0.985, 2.207, 0.07)
   box(teak, 4, 1.069, 7.528, 0.907, 2.138, 0.034)

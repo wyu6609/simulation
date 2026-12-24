@@ -127,7 +127,7 @@ test('the monitor browses projects and keeps its page through zoom and walking',
   await zoom.click()
   await expect(zoom).toHaveAttribute('aria-pressed', 'false')
   await page.locator('#pose').click()
-  await expect(page.locator('#pose')).toContainText('Sit down')
+  await expect(page.locator('#pose')).toContainText('Desk View')
   await expect(page.locator('#monitor')).toBeHidden(ready)
   await expect(zoom).toBeHidden()
   await page.locator('#pose').click()
@@ -139,7 +139,7 @@ test('the monitor browses projects and keeps its page through zoom and walking',
 
 test('the direct portfolio link opens a separate tab while walking', async ({ page }) => {
   await page.keyboard.press('e')
-  await expect(page.locator('#pose')).toContainText('Sit down')
+  await expect(page.locator('#pose')).toContainText('Desk View')
   await opensSite(page)
 })
 
@@ -230,6 +230,7 @@ test.describe('touch', () => {
     await page.getByRole('button', { name: 'Close controls' }).tap()
     await page.locator('#pose').tap()
     await expect(page.locator('#joy')).toBeVisible()
+    await expect(page.locator('#pose')).toContainText('Desk View')
     await expect(page.locator('#monitor')).toBeHidden(ready)
     const joy = await page.locator('#joy').boundingBox()
     const before = await patch(page)

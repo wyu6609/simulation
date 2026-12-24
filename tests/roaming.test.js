@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { createInterior } from '../src/interior.js'
+import { poleLanding, windowHammock } from '../src/catPole.js'
 import { hammockPost } from '../src/hammocks.js'
 import { createRoamer } from '../src/roaming.js'
 
@@ -15,7 +16,7 @@ function roamer(random) {
   return { root, shadow, tick: (dt, pet) => move(root, dt, pet) }
 }
 
-test('Bean clears the furniture, visits each room and lands on both cat trees', () => {
+test('Bean clears the furniture, visits each room and lands on all three trees and the glass hammock', () => {
   const scene = new THREE.Scene()
   const obstacles = [
     ...createInterior(scene),
@@ -32,6 +33,7 @@ test('Bean clears the furniture, visits each room and lands on both cat trees', 
       let calls = 0
       const { root, tick } = roamer(() => (calls++ === 0 ? first : rest))
       const visits = new Set()
+      const landings = []
       const before = root.position.clone()
       const facing = root.quaternion.clone()
       let scurried = false
@@ -67,8 +69,29 @@ test('Bean clears the furniture, visits each room and lands on both cat trees', 
             visits.add(tree)
           }
         }
+        if (x > 2.4 && z < 1.5 && y > 0.1) {
+          if (Math.hypot(x - poleLanding.x, z - poleLanding.z) < 0.225)
+            assert.ok(y >= poleLanding.y - 1e-6, 'clears the pole cushion')
+          if (Math.abs(z - 0.526) < 0.055) assert.ok(y > 1.407, 'clears the front rail on both jumps')
+          if (leap) continue
+          const perch = z < 0.6 ? windowHammock : poleLanding
+          if (landings.at(-1) !== perch) {
+            assert.ok(root.position.distanceTo(perch) < 1e-6)
+            down.ray.origin.set(x, y + 0.04, z)
+            const [hit] = down.intersectObject(scene.getObjectByName('Apartment'))
+            assert.ok(hit && Math.abs(hit.point.y - y) < 1e-5, 'lands on the rendered perch')
+            landings.push(perch)
+          }
+          if (sit === 1 && !visits.has(perch)) {
+            if (perch === windowHammock) assert.ok(Math.cos(root.rotation.y) < -0.99, 'looks out the window')
+            visits.add(perch)
+          }
+        }
       }
-      assert.deepEqual(visits, new Set(['bedroom', 'kitchen', 'foyer', 'bath', 'window', 'kitchen side']))
+      assert.deepEqual(landings.slice(0, 3), [poleLanding, windowHammock, poleLanding])
+      assert.deepEqual(visits, new Set([
+        'bedroom', 'kitchen', 'foyer', 'bath', 'window', 'kitchen side', poleLanding, windowHammock,
+      ]))
       assert.equal(scurried, rest < 0.5)
     }
   }

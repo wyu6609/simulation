@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { poleLanding, windowHammock } from './catPole.js'
 
 const { PI, sin, cos, atan2, sqrt } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
@@ -18,6 +19,12 @@ const trees = [
     yaw: 2.13,
   },
 ]
+const pole = {
+  approach: [lounge, [0.89, 2.36], [1.69, 1.96], [1.9, 1.19]],
+  top: new THREE.Vector3().copy(poleLanding),
+  yaw: -2.35,
+  next: { top: new THREE.Vector3().copy(windowHammock), yaw: PI },
+}
 
 const reverse = (points) => [...points].reverse()
 const join = (a, b) => [...a, ...b.slice(1)]
@@ -40,7 +47,8 @@ function* routes(random) {
     const bedside = [4.17, 1.48 + random() * 0.53]
     const bed = [lounge, [1.15, 2.51], [2.52, 2.87], [3.55, 2.9], [4.1, 2.64], bedside]
     yield { points: first.approach, tree: first }
-    yield { points: join(reverse(first.approach), bed) }
+    yield { points: join(reverse(first.approach), pole.approach), tree: pole }
+    yield { points: [pole.approach.at(-1), [2.02, 2.36], ...bed.slice(2)] }
     yield { points: join(reverse(bed), second.approach), tree: second }
 
     const exit = reverse(second.approach)
@@ -97,6 +105,8 @@ function* animate(pose, random) {
   function jump(from, to) {
     // A ballistic arc that clears both the platform rim and the dangling toy.
     const rise = to.y - from.y
+    const startWalk = pose.walk, startSit = pose.sit
+    const tuck = from === pole.next.top
     const apex = 0.24,
       gravity = 9.81
     const duration = sqrt((2 * (Math.abs(rise) + apex)) / gravity) + sqrt((2 * apex) / gravity)
@@ -108,10 +118,26 @@ function* animate(pose, random) {
         position.y += 0.5 * gravity * duration ** 2 * t * (1 - t)
         pose.leap = t === 1 ? 0 : sin(PI * t)
         pose.pitch = -pose.leap * Math.sign(rise) * 0.43
-        pose.walk = 0.52 + 0.48 * pose.leap
+        pose.walk = lerp(lerp(startWalk, tuck ? 0 : 0.52, t), 1, pose.leap)
+        pose.sit = lerp(startSit, tuck ? 1 : 0, t) * (1 - pose.leap)
         pose.surface = t < 0.5 ? from.y : to.y
       },
     }
+  }
+
+  // Retrace each hop so Bean uses the pole's cushion on the way down too.
+  function* visit(tree) {
+    const base = position.clone()
+    const aim = heading(tangent.subVectors(tree.top, base))
+    yield turn(aim, 0.52, 0)
+    yield jump(base, tree.top)
+    yield turn(tree.yaw, 0, 1)
+    yield { duration: tree.next ? 1.6 + 0.9 * random() : 2.6 + 2.5 * random() }
+    if (tree.next) yield* visit(tree.next)
+    // Keep the tail curled while pivoting beside the glass or the post.
+    const tuck = tree === pole || tree === pole.next
+    yield turn(aim + PI, tuck ? 0 : 0.52, tuck ? 1 : 0)
+    yield jump(tree.top, base)
   }
 
   for (const { points, tree } of routes(random)) {
@@ -144,16 +170,8 @@ function* animate(pose, random) {
         pose.phase = phase + 2 * PI * (normal / 0.32 + fast / 0.47)
       },
     }
-    if (tree) {
-      const base = position.clone()
-      const aim = heading(tangent.subVectors(tree.top, base))
-      yield turn(aim, 0.52, 0)
-      yield jump(base, tree.top)
-      yield turn(tree.yaw, 0, 1)
-      yield { duration: 2.6 + 2.5 * random() }
-      yield turn(aim + PI, 0.52, 0)
-      yield jump(tree.top, base)
-    } else {
+    if (tree) yield* visit(tree)
+    else {
       yield turn(pose.yaw, 0, random() < 0.68 ? 1 : 0)
       yield { duration: 1.1 + 2.3 * random() }
     }

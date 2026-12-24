@@ -115,7 +115,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
       view.animate([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260 })
     }
     controls.classList.toggle('walking', walking)
-    pose.querySelector('span').textContent = walking ? 'Sit down' : 'Stand up'
+    pose.querySelector('span').textContent = walking ? 'Desk View' : 'Stand up'
     byId('move').hidden = joy.hidden = !walking
     pose.blur()
     view.focus({ preventScroll: true })

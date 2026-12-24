@@ -48,7 +48,7 @@ test('the living room, bedroom and both kitchen aisles connect to the chair', ()
   ])
 })
 
-test('the bedroom door slides behind the turntable and clears a crossing in both directions', () => {
+test('the bedroom door slides behind the cat pole and clears a crossing in both directions', () => {
   const door = createBedroomDoor(new THREE.Scene())
   const player = { x: 1.9, z: 2.9 }
   const walls = [...obstacles, door.obstacle]
@@ -66,7 +66,7 @@ test('the bedroom door slides behind the turntable and clears a crossing in both
       const front = door.obstacle.z + door.obstacle.d / 2
       assert.ok(Math.abs(front - door.mesh.position.z) < 1e-6)
       if (Math.abs(player.x - 3.45) < 0.12) {
-        assert.ok(front < 2.4, 'panel and brass pull retract toward the vinyl console')
+        assert.ok(front < 2.4, 'panel and brass pull retract toward the cat pole')
         door.toggle(player)
       }
     }
@@ -162,6 +162,8 @@ const hits = [
   ['bedroom rear wall', 3.76, 2.9, 0, 10, 3.76, 4.23 - radius],
   ['desk', 0.76, 2.02, 0, -10, 0.76, 1.02 + radius],
   ['hammock mount', 1.88, 0.48, -10, 0, 1.30 + radius, 0.48],
+  ['cat pole', 1.88, 1.21, 10, 0, 2.55 - radius, 1.21],
+  ['window hammock', 1.88, 0.33, 10, 0, 2.26 - radius, 0.33],
   ['chair', 0, 2.02, 0, -10, 0, 1.685 + radius],
   ['couch', 0.76, 2.3, -10, 0, -2.44 + radius, 2.3],
   ['bed', 0.76, 2.9, 10, 0, 4.7445 - radius, 2.9],
