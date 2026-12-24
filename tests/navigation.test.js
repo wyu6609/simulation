@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { createBedroomDoor, createInterior } from '../src/interior.js'
-import { atFrontDoor, movePlayer } from '../src/navigation.js'
+import { atCouch, atFrontDoor, movePlayer } from '../src/navigation.js'
 import { hammockPost } from '../src/hammocks.js'
 
 const obstacles = [
@@ -48,8 +48,19 @@ test('the living room, bedroom and both kitchen aisles connect to the chair', ()
   ])
 })
 
-test('the bedroom window corner is clear beside the two matching lamps', () => {
+test('the bedroom window corner is clear', () => {
   followRoute([[0.76, 2.9], [4.161, 2.9], [4.161, 0.572], [4.161, 0.26]])
+})
+
+test('the couch action only appears near the cushions and facing the seat', () => {
+  const player = { ...spawn(), yaw: Math.PI / 2 }
+  assert.equal(atCouch(player), false)
+  walk(player, -3, 0, 60)
+  assert.equal(atCouch(player), true)
+  assert.equal(atCouch({ ...player, yaw: 0 }), false)
+  assert.equal(atCouch({ ...player, yaw: -Math.PI / 2 }), false)
+  assert.equal(atCouch({ ...player, z: 1.1 }), false)
+  assert.equal(atCouch({ ...player, z: 3.75 }), false)
 })
 
 test('the bedroom door slides behind the cat pole and clears a crossing in both directions', () => {

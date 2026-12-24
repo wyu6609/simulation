@@ -113,15 +113,15 @@ export function createPlayerBody(scene) {
   }
 
   return function update(camera, state, time, dt) {
-    const { player, walking, distance, transition } = state
-    const standing = !walking ? 0 : transition ? smoothstep(transition.t, 0, 0.49) : 1
+    const { player, walking, distance, transition, resting } = state
+    const standing = !walking || resting ? 0 : transition ? smoothstep(transition.t, 0, 0.49) : 1
     const yaw = camera.rotation.y
     const turn = Math.atan2(sin(yaw), cos(yaw))
     const swivel = smoothstep(Math.abs(turn), 0.38, 1.34)
-    const facing = turn * lerp(swivel, 1, standing)
-    const reach = (1 - swivel) * (1 - smoothstep(standing, 0, 0.3))
+    const facing = resting ? -PI / 2 : turn * lerp(swivel, 1, standing)
+    const reach = resting ? 0 : (1 - swivel) * (1 - smoothstep(standing, 0, 0.3))
     const release = smoothstep(standing, 0.1, 1)
-    const free = walking && !transition
+    const free = walking && !transition && !resting
     const dx = player.x - previous.x
     const dz = player.z - previous.y
     const travel = free && wasWalking ? hypot(dx, dz) : 0
@@ -138,7 +138,7 @@ export function createPlayerBody(scene) {
     if (speed < 0.001) speed = 0
 
     const phase = (distance / (2 * stepLength)) % 1
-    const height = lerp(0.599, 0.902 - speed * (0.014 + 0.014 * cos(4 * PI * phase)), standing)
+    const height = lerp(resting ? 0.568 : 0.599, 0.902 - speed * (0.014 + 0.014 * cos(4 * PI * phase)), standing)
     const offset = lerp(0.195, 0.204, standing)
     root.position.set(camera.position.x + offset * sin(facing), height, camera.position.z + offset * cos(facing))
     root.rotation.y = facing - PI / 2

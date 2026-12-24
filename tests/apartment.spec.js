@@ -217,8 +217,50 @@ test('cat and monitor have separate interaction targets, dragging the screen ope
   await expect(page.locator('#portfolio')).toBeVisible()
 })
 
+async function useCouch(page, mobile) {
+  const sit = page.locator('#couch')
+  const pose = page.locator('#pose')
+  const move = page.locator(mobile ? '#joy' : '#move')
+  const press = (button, key) => mobile ? button.tap() : page.keyboard.press(key)
+  await expect(sit).toBeHidden()
+  await press(pose, 'e')
+  await expect(move).toBeVisible()
+  // Look down the clear aisle from the desk. Movement stops at the
+  // cushions, so this works with slow software rendering on CI too.
+  await page.keyboard.press('r')
+  const { width, height } = page.viewportSize()
+  await page.mouse.move(width * 0.85, height / 2)
+  await page.mouse.down()
+  await page.mouse.move(width * 0.85 - Math.max(590, width) * Math.PI / 7.6, height / 2)
+  await page.mouse.up()
+  await page.keyboard.down('w')
+  try {
+    await expect(sit).toBeVisible(ready)
+  } finally {
+    await page.keyboard.up('w')
+  }
+  await press(sit, 'f')
+  await expect(pose).toContainText('Stand up')
+  await expect(sit).toBeHidden()
+  await expect(move).toBeHidden()
+  await expect(page.locator('#monitor')).toBeHidden()
+  if (mobile) await page.setViewportSize({ width: height, height: width })
+  await press(pose, 'e')
+  await expect(move).toBeVisible()
+  await expect(pose).toContainText('Desk View')
+  await press(pose, 'e')
+  await waitForMonitor(page)
+}
+
+test('sit on the couch with F and stand back up with E', async ({ page }) => {
+  await useCouch(page, false)
+})
+
 test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  test('tap to sit on the couch, rotate, stand and return to the desk', async ({ page }) => {
+    await useCouch(page, true)
+  })
   test('phone can use the monitor, stand, walk with a joystick and sit', async ({ page }) => {
     const logo = await page.locator('.identity').boundingBox()
     const link = await page.locator('#portfolio').boundingBox()

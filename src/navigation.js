@@ -1,6 +1,11 @@
 const radius = 0.2
 export const stepLength = 0.52
 
+// Face the cushions from the clear aisle between the two cat trees.
+export function atCouch({ x, z, yaw }) {
+  return x >= -2.25 && x < -1.05 && z > 1.32 && z < 3.31 && Math.sin(yaw) > 0.64
+}
+
 // Only offer the exit directly in front of the apartment door.
 export function atFrontDoor({ x, z }) {
   return Math.abs(x - 4) <= 0.493 && Math.abs(z - 6.808) <= 0.665
