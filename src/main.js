@@ -10,6 +10,7 @@ import { createComputer } from './computer.js'
 import { createDesk } from './desk.js'
 import { displays } from './displays.js'
 import { setupControls } from './controls.js'
+import { createPlayerBody } from './player/body.js'
 
 const view = document.querySelector('#view')
 const loading = document.querySelector('#loading')
@@ -104,6 +105,7 @@ async function start() {
   const desk = createDesk(scene, textures)
   const pets = createCats(scene)
   const companion = createCompanion(scene)
+  const player = createPlayerBody(scene)
   const light = lightApartment(scene, renderer, touch)
   const computer = createComputer(desk.screen, camera, view)
   const game = setupControls({ view, camera, desk, pets, computer, obstacles: [...obstacles, ...desk.obstacles] })
@@ -140,6 +142,7 @@ async function start() {
     last = now
     time += dt
     game.update(dt)
+    player(camera, game.state, time, dt)
     light(environment(time, dt))
     pets.update(time, dt, camera.position)
     camera.updateMatrixWorld()

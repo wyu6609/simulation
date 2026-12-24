@@ -12,6 +12,8 @@ The layout adapts the [Southampton one-bedroom plan in Newport](https://openlab.
 
 Four grey tabbies and the companion are based on the cats and passenger from [Pearl Garage](https://github.com/wyu6609/pearl-garage). At the kitchen island, Miso sits beside the MacBook watching her type. Look for Bean racing through the rooms or jumping up to either cat tree.
 
+Look down to see the first-person player in the original Pearl Garage fleece, dark jeans and Air Max sneakers. Hands rest on the keyboard and mouse at the desk, move back to the lap when you turn away and swing with your stride when you walk.
+
 ## Controls
 
 | Action | Desktop | Touch |

@@ -22,7 +22,20 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
     transition = null,
     drag = null,
     distance = 0,
-    bob = 0
+    bob = 0,
+    baseFov = 0
+  const state = {
+    player,
+    get walking() {
+      return walking
+    },
+    get distance() {
+      return distance
+    },
+    get transition() {
+      return transition
+    },
+  }
   reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
@@ -60,7 +73,8 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
       // Keep the same look offset from the screen when the phone rotates.
       player.pitch = clamp(seat.pitch + (player.pitch - oldPitch), -1.42, 1.42)
     }
-    camera.fov = walking ? lerp(69, 64, narrow) : fov
+    baseFov = walking ? lerp(69, 64, narrow) : fov
+    camera.fov = baseFov
     if (transition) transition.toFov = camera.fov
     camera.updateProjectionMatrix()
   }
@@ -84,7 +98,7 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
     if (walking) computer.stand()
     else computer.sit(reduced.checked)
     desk.seat.visible = walking && reduced.checked
-    const start = { ...player }
+    const start = { ...player, z: camera.position.z }
     Object.assign(player, walking ? standing : seat)
     if (walking) player.yaw = lerp(standing.yaw, 1.63, smoothstep(1.3 - camera.aspect, 0, 0.75))
     const fov = camera.fov
@@ -252,11 +266,22 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
       camera.updateProjectionMatrix()
       if (t === 1) transition = null
     } else {
-      camera.position.set(player.x, player.y + offset, player.z)
+      // Lean over the keyboard only when looking into the lap. Keep the
+      // normal, responsive monitor framing and standing eye position intact.
+      const down = smoothstep(-player.pitch, 0.58, 1.29)
+      const portrait = 1 - smoothstep(camera.aspect, 0.48, 0.78)
+      const lean = walking ? 0 : down * smoothstep(Math.cos(player.yaw), 0, 0.8)
+      camera.position.set(player.x, player.y + offset, lerp(player.z, 1.23 + 0.09 * portrait, lean))
       camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ')
+      // Leave room for both sleeves in portrait when looking down.
+      const fov = baseFov + (walking ? 11 : 8) * portrait * down
+      if (camera.fov !== fov) {
+        camera.fov = fov
+        camera.updateProjectionMatrix()
+      }
     }
   }
   resize(view.clientWidth / view.clientHeight)
   computer.sit(reduced.checked)
-  return { resize, update }
+  return { resize, update, state }
 }
