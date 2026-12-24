@@ -221,70 +221,6 @@ function builder(scene) {
   return { add, box, ball, cyl, rod, shadow, quad, led, zone, finish }
 }
 
-// Build the pocket door in its own batch. Local z=0 is the leading edge.
-export function createBedroomDoor(scene) {
-  const panel = new THREE.Group()
-  const { box, finish } = builder(panel)
-  const width = 1.29, open = 2.382, resting = 2.704, closed = 3.531
-  box(0xa76540, 0, 1.107, -width / 2, 0.043, 2.17, width, 0.004)
-  box(0x75422e, 0, 1.107, -0.009, 0.046, 2.17, 0.018, 0.002)
-  // Matched veneers and flush brass finger pulls on the two faces.
-  for (const side of [-1, 1]) {
-    const plank = (width - 0.018) / 7
-    for (let i = 0; i < 7; i++) {
-      const z = -0.018 - plank * (i + 0.5)
-      box([0xae704b, 0xb0744d, 0xaa6743][i % 3], side * 0.022, 1.107, z, 0.002, 2.162, plank - 0.002)
-      box(0xb7774b, side * 0.023, 1.107, z - 0.079, 0.001, 2.16, 0.004)
-    }
-    box(0xd5a364, side * 0.025, 1.015, -0.064, 0.006, 0.171, 0.049, 0.003)
-    box(0x593730, side * 0.028, 1.015, -0.064, 0.002, 0.139, 0.03)
-    box(0xf2c782, side * 0.03, 1.015, -0.05, 0.003, 0.146, 0.005)
-  }
-  finish()
-  const mesh = panel.children[0]
-  mesh.name = 'Bedroom pocket door'
-  mesh.matrixAutoUpdate = true
-  scene.add(mesh)
-  const obstacle = { x: 3.45, z: 0, w: 0.06, d: width }
-  function place(edge) {
-    mesh.position.set(obstacle.x, 0, edge)
-    obstacle.z = edge - width / 2
-  }
-  place(resting)
-  let target = resting, from = resting, progress = 1, hold = 0, approach = 1.14
-  const near = (p, distance) => Math.abs(p.x - obstacle.x) < distance && Math.abs(p.z - 2.9) < 0.97
-  function slide(to) {
-    if (to === target) return
-    from = mesh.position.z
-    target = to
-    progress = 0
-  }
-  return {
-    mesh, obstacle,
-    toggle(player) {
-      // Leave room to close it from the narrow aisle at the foot of the bed.
-      // Reopen if the player then steps toward the threshold.
-      if (target === closed) hold = 2
-      else approach = THREE.MathUtils.clamp(Math.abs(player.x - obstacle.x) - 0.08, 0.43, 1.14)
-      slide(target === closed ? open : closed)
-    },
-    update(dt, player, cats, reduced) {
-      // Clear the threshold from either side and wait for the cat's tail.
-      const catNear = cats.some(({ root }) => near(root.position, 1.32))
-      const occupied = near(player, 1.32) || catNear
-      hold = occupied ? 0.75 : Math.max(0, hold - dt)
-      if (target === closed && (near(player, approach) || catNear)) slide(open)
-      if (target !== closed) slide(hold > 0 ? open : resting)
-      if (progress === 1) return
-      const duration = target === open
-        ? Math.min(approach / 2.6, 0.17 + 0.23 * Math.abs(target - from))
-        : 0.18 + 0.38 * Math.abs(target - from)
-      progress = reduced ? 1 : Math.min(1, progress + dt / duration)
-      place(THREE.MathUtils.lerp(from, target, THREE.MathUtils.smoothstep(progress, 0, 1)))
-    },
-  }
-}
-
 // Update just the segment colors in the existing light fixture batch.
 function connectClocks(clock, segments, colors) {
   const on = new THREE.Color(0x91efdf)
@@ -485,6 +421,14 @@ export function createInterior(scene, clock = createClock()) {
   box(teak, 3.45, 2.25, 2.9, 0.15, 0.086, 1.42, 0.009)
   box(dark, 3.45, 2.202, 2.9, 0.053, 0.012, 1.26)
   box(honey, 3.45, 0.009, 2.9, 0.15, 0.015, 1.3)
+  // Keep the bedroom panel parked in its pocket. Only the pull and
+  // leading edge are exposed, leaving a permanent opening for the cat.
+  box(teak, 3.45, 1.107, 2.316, 0.043, 2.17, 0.132, 0.004)
+  block(3.45, 2.316, 0.06, 0.132)
+  for (const side of [-1, 1]) {
+    box(honey, 3.45 + side * 0.023, 1.015, 2.318, 0.006, 0.171, 0.049, 0.003)
+    box(dark, 3.45 + side * 0.027, 1.015, 2.318, 0.003, 0.139, 0.03)
+  }
   zone('Bedroom')
   for (const x of [3.54, 5.21, 6.91]) box(ink, x, 1.425, 0.037, 0.074, 2.85, 0.075)
   for (const y of [0.175, 2.76]) box(ink, 5.22, y, 0.043, 3.46, y < 1 ? 0.35 : 0.18, 0.09)

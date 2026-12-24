@@ -3,7 +3,7 @@ import { createSkyline } from './skyline.js'
 import { createWeather } from './weather.js'
 import { createClock } from './clock.js'
 import { createPrecipitation } from './precipitation.js'
-import { createBedroomDoor, createInterior } from './interior.js'
+import { createInterior } from './interior.js'
 import { createCats } from './cats.js'
 import { createCompanion } from './companion.js'
 import { createComputer } from './computer.js'
@@ -112,7 +112,6 @@ async function start() {
   scene.add(exterior)
   const environment = createEnvironment(exterior, touch, clock)
   const obstacles = createInterior(scene, clock)
-  const bedroomDoor = createBedroomDoor(scene)
   const mirror = createMirror(scene, touch)
   const desk = createDesk(scene, textures)
   const pets = createCats(scene)
@@ -124,8 +123,8 @@ async function start() {
   const sound = createSound()
   const computer = createComputer(desk.screen, camera, view, sound)
   const game = setupControls({
-    view, camera, desk, pets, computer, sound, bedroomDoor, blockers: visibility.blockers,
-    obstacles: [...obstacles, ...desk.obstacles, bedroomDoor.obstacle],
+    view, camera, desk, pets, computer, sound, blockers: visibility.blockers,
+    obstacles: [...obstacles, ...desk.obstacles],
   })
   const resolution = createResolution(touch)
   const frames = createFrameClock()

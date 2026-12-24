@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
-import { createBedroomDoor, createInterior } from '../src/interior.js'
+import { createInterior } from '../src/interior.js'
 import { atCouch, atFrontDoor, movePlayer, nearbyRest, restSpots } from '../src/navigation.js'
 import { hammockPost } from '../src/hammocks.js'
 
@@ -89,55 +89,16 @@ test('rest prompts exclude occupied seats, distant furniture and other rooms', (
   ]) assert.equal(nearbyRest({ x, z, yaw }), null, `at (${x}, ${z})`)
 })
 
-test('the bedroom door slides behind the cat pole and clears a crossing in both directions', () => {
-  const door = createBedroomDoor(new THREE.Scene())
-  const player = { x: 1.9, z: 2.9 }
-  const walls = [...obstacles, door.obstacle]
-  const resting = door.mesh.position.z
-  door.toggle(player)
-  for (let i = 0; i < 12; i++) door.update(1 / 15, player, [], false)
-  assert.ok(door.mesh.position.z > 3.5)
-  const probe = { ...player }
-  movePlayer(probe, 2, 0, walls)
-  at(probe, 3.45 - radius - 0.03, 2.9, 'closed door')
-  for (const sign of [1, -1]) {
-    for (let i = 0; i < 36; i++) {
-      door.update(1 / 30, player, [], false)
-      movePlayer(player, sign * 0.07, 0, walls)
-      const front = door.obstacle.z + door.obstacle.d / 2
-      assert.ok(Math.abs(front - door.mesh.position.z) < 1e-6)
-      if (Math.abs(player.x - 3.45) < 0.12) {
-        assert.ok(front < 2.4, 'panel and brass pull retract toward the cat pole')
-        door.toggle(player)
-      }
-    }
-    at(player, sign > 0 ? 4.42 : 1.9, 2.9, 'walking through the door')
-    if (sign > 0) {
-      door.toggle(player)
-      door.update(0.1, player, [], true)
-      assert.ok(door.mesh.position.z > 3.5, 'can close the door from inside the bedroom')
+test('the parked bedroom panel always leaves the aisle clear in both directions', () => {
+  for (const z of [2.62, 2.9, 3.31]) {
+    const player = { x: 2.88, z }
+    for (let i = 0; i < 5; i++) {
+      walk(player, 1.25, 0, 8)
+      at(player, 4.13, z, 'enter')
+      walk(player, -1.25, 0, 8)
+      at(player, 2.88, z, 'leave')
     }
   }
-  for (let i = 0; i < 60; i++) door.update(1 / 30, player, [], false)
-  assert.equal(door.mesh.position.z, resting)
-})
-
-test('the pocket door waits for the roaming cat and respects reduced motion', () => {
-  const door = createBedroomDoor(new THREE.Scene())
-  const player = spawn()
-  const cat = { root: { position: { x: 2.25, z: 2.89 } } }
-  door.toggle(player)
-  door.update(1 / 60, player, [], true)
-  assert.ok(door.mesh.position.z > 3.5)
-  for (let i = 0; i < 38; i++) {
-    door.update(1 / 30, player, [cat], false)
-    cat.root.position.x += 0.06
-    if (i > 19) assert.ok(door.mesh.position.z < 2.4)
-  }
-  door.update(0.4, player, [], false)
-  assert.ok(door.mesh.position.z < 2.4)
-  door.update(0.5, player, [], true)
-  assert.ok(door.mesh.position.z > 2.4 && door.mesh.position.z < 2.9)
 })
 
 test('walk through the foyer to the bath and back to the chair', () => {
