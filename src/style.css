@@ -410,6 +410,20 @@ dialog label {
 dialog label {
   margin-top: 16px;
 }
+.conditions {
+  margin-top: 18px;
+  border-top: 1px solid #fff2d23d;
+  padding-top: 14px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.conditions strong,
+.conditions small {
+  display: block;
+}
+.conditions strong { color: var(--sun); }
+.conditions small { color: #c4bdd7; margin-top: 4px; }
+.conditions a { color: inherit; text-decoration: underline; }
 h2 {
   font: 700 20px 'Silkscreen';
   color: var(--sun);

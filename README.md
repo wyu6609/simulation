@@ -2,7 +2,9 @@
 
 [Explore the apartment](https://wyu6609.github.io/simulation/) · [Visit William Yu's portfolio](https://yuwilliam.com/)
 
-A first-person, retro Three.js tour of a one-bedroom apartment in Newport, Jersey City. Start at the desk on the eighth floor, overlooking a stylized Hudson River and Lower Manhattan at sunset. A ferry crosses the water while four cats nap, stretch and roam the living room.
+A first-person, retro Three.js tour of a one-bedroom apartment in Newport, Jersey City. Start at the desk on the eighth floor, overlooking a stylized Hudson River and Lower Manhattan. A ferry crosses the water while four cats nap, stretch and roam the living room.
+
+The sky, city lights, apartment lighting and Hudson reflections follow Jersey City sunrise and sunset. Cloud cover, wind, fog, rain and snow use [Open-Meteo](https://open-meteo.com/) model data, adapted under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Open **?** for the local time and current conditions. The app requests fixed Newport coordinates without asking for visitor location. It refreshes every 15 minutes while active and uses cached reports for up to three hours. If weather data is unavailable, daylight still follows the sun using a local approximation.
 
 Sit at the desk and watch a pixel cursor launch William's live portfolio on the curved 38-inch display. Browse the actual site without leaving the room. Both displays sit on articulated arms. Clouds drift over a waving meadow on the portrait screen. Look right to find two cats in hammocks clamped to the desk. The yellow link at the top opens the portfolio in a new tab from anywhere in the apartment, including when WebGL is unavailable.
 

@@ -4,6 +4,9 @@ test.use({ reducedMotion: 'reduce' })
 
 test.beforeEach(async ({ page }) => {
   if (!process.env.SIMULATION_URL) {
+    await page.route('https://api.open-meteo.com/**', (route) =>
+      route.fulfill({ json: { current: { weather_code: 63, temperature_2m: 56, cloud_cover: 100 } } }),
+    )
     await page.route('https://www.yuwilliam.com/**', (route) =>
       route.fulfill({ contentType: 'text/html', body: '<h1>William Yu</h1>' }),
     )

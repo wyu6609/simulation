@@ -17,6 +17,9 @@ test.beforeEach(async ({ page, context }) => {
   })
   // Exercise a real cross-origin browsing context without a network dependency in CI.
   if (!live) {
+    await context.route('https://api.open-meteo.com/**', (route) =>
+      route.fulfill({ json: { current: { weather_code: 71, temperature_2m: 29, cloud_cover: 92 } } }),
+    )
     await context.route('https://www.yuwilliam.com/**', (route) => {
       const url = route.request().url()
       if (url !== destination && url !== projectsURL) return route.fulfill({ status: 404 })

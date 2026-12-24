@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { cityShader, skyMaterial, cityMaterial } from './atmosphere.js'
 
 // Heights relative to the living-room floor. Cylinders give the distant islands
 // a continuous silhouette, even when looking along the glass from the bedroom.
@@ -27,47 +28,13 @@ function rectangle(ctx, color, x, y, w, h) {
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h))
 }
 
-function sky(random) {
+function cloudBanks(random) {
   const width = 3072,
     horizon = 768,
     unit = width / TAU
   const ctx = bitmap(width, horizon + 32)
   const rect = (...args) => rectangle(ctx, ...args)
-  const sx = width / 2 + Math.round(SUN * unit),
-    sy = horizon - 98
-  const gradient = ctx.createLinearGradient(0, horizon, 0, horizon - 420)
-  for (const [n, color] of [
-    [0, '#ffe190'],
-    [0.13, '#ffac82'],
-    [0.25, '#f58496'],
-    [0.39, '#b47abd'],
-    [0.56, '#786bb0'],
-    [0.85, '#514987'],
-    [1, '#353774'],
-  ]) {
-    gradient.addColorStop(n, color)
-  }
-  rect(gradient, 0, 0, width, horizon + 32)
-  for (let i = 0; i < 1900; i++) {
-    const x = random() * width,
-      y = random() * (horizon - 174)
-    rect('#ffd8dc85', x, y, 1, 1)
-    if (random() < 0.04) {
-      rect('#ffe6cb', x - 1, y, 3, 1)
-      rect('#ffe6cb', x, y - 1, 1, 3)
-    }
-  }
-  const halo = ctx.createRadialGradient(sx, sy, 29, sx, sy, 217)
-  halo.addColorStop(0, '#ffe976')
-  halo.addColorStop(0.2, '#ffc165bd')
-  halo.addColorStop(0.6, '#ff98684a')
-  halo.addColorStop(1, '#ff884200')
-  rect(halo, sx - 218, sy - 218, 436, 436)
-  for (let y = -31; y <= 31; y++) {
-    const r = Math.round(Math.sqrt(31.3 ** 2 - y * y))
-    rect(y > 23 ? '#fff3ab' : '#fffad2', sx - r, sy + y, 2 * r, 1)
-  }
-
+  const sx = width / 2 + Math.round(SUN * unit)
   // Build each bank of clouds from overlapping pixel ellipses. Layering the
   // same lobes at successively higher offsets leaves stepped, sunlit edges.
   function cloud(x, elevation, w, h, colors) {
@@ -132,7 +99,9 @@ function sky(random) {
   bank(210, 218, 249, 44, mauve)
   bank(453, 183, 299, 61, mauve)
   bank(95, 319, 483, 40, mauve)
-  return pixels(ctx)
+  const map = pixels(ctx)
+  map.wrapS = THREE.RepeatWrapping
+  return map
 }
 
 function island(random, layer) {
@@ -176,7 +145,7 @@ function island(random, layer) {
       rect('#91487473', light, j, lit, 1)
       for (let i = 1; i < w - 1; i += 3) {
         const n = random()
-        if (n < 0.2) rect(n < 0.075 ? '#ffe798' : '#ffac76', x + i, j, pitch - 2, 1)
+        if (n < 0.32) rect(n < 0.14 ? '#ffe798' : '#ffac76', x + i, j, pitch - 2, 1)
       }
     }
   }
@@ -228,22 +197,16 @@ function island(random, layer) {
     rect('#343461', 0, base - 4, width, 9)
     for (let i = 0; i < width; i += 4) rect('#ffc37a', i, base, random() * 3, 1)
   }
-  const glow = ctx.createRadialGradient(sx, 118, 15, sx, 118, 233)
-  glow.addColorStop(0, '#ffac5a96')
-  glow.addColorStop(1, '#ff956400')
-  ctx.globalCompositeOperation = 'source-atop'
-  rect(glow, sx - 235, 0, 470, height)
   return pixels(ctx)
 }
 
-function hudson(reflection, clock) {
+function hudson(reflection, sky) {
   const water = new THREE.Mesh(
     new THREE.PlaneGeometry(2600, 2600),
     new THREE.ShaderMaterial({
       uniforms: {
         city: { value: reflection },
-        time: clock,
-        bearing: { value: SUN },
+        ...sky,
         radius: { value: ISLAND },
       },
       vertexShader: `
@@ -256,7 +219,8 @@ function hudson(reflection, clock) {
       fragmentShader: `
         varying vec3 point;
         uniform sampler2D city;
-        uniform float time, bearing, radius;
+        uniform float radius;
+        ${cityShader}
         float hash(vec2 p) {
           vec3 p3 = fract(p.xyx * .1031);
           p3 += dot(p3, p3.yzx + 33.33);
@@ -271,15 +235,22 @@ function hudson(reflection, clock) {
           float flux = hash(vec2(line, 5.));
           float wave = hash(vec2(floor(angle*63. + flux*7. + time*(flux-.5)), line));
           float light = smoothstep(.02, .4, slope);
-          vec3 water = mix(vec3(.96,.58,.56), vec3(.28,.34,.60), light);
+          vec3 farWater = tint(vec3(.56,.83,.96),vec3(.96,.58,.56),vec3(.15,.20,.40));
+          vec3 nearWater = tint(vec3(.13,.46,.69),vec3(.28,.34,.60),vec3(.045,.08,.21));
+          vec3 water = mix(farWater, nearWater, light);
           vec2 uv = vec2(.5 + angle/6.2831853 + (wave-.5)*.007,
             (slope + ray.y/radius) * 2.54648 + (wave-.5)*.085);
           vec4 building = texture2D(city, clamp(uv, 0., 1.));
-          water = mix(water, sRGBTransferOETF(building).rgb, .58 * building.a);
+          vec3 reflected = facade(building.rgb, angle, .5);
+          water = mix(water, reflected, (.58 - phase.z*.05) * building.a);
           float path = abs(angle - bearing) + abs(wave-.5)*.24;
           water += (wave - .5) * .14;
-          water = mix(water, vec3(1.,.69,.37), .75*(1.-smoothstep(.02,.32,path)));
-          if (path < .07 + .024*sin(time*2.+flux*11.)) water = vec3(1.,.94,.69);
+          vec3 sparkle = tint(vec3(.94,1.,1.),vec3(1.,.94,.69),vec3(.64,.79,1.));
+          vec3 halo = tint(vec3(.7,.95,1.),vec3(1.,.69,.37),vec3(.32,.42,.76));
+          float clear = (1.-gloom) * (1.-.65*phase.x);
+          water = mix(water, halo, clear*.75*(1.-smoothstep(.02,.32,path)));
+          if (path < .07 + .024*sin(time*2.+flux*11.)) water = mix(water,sparkle,clear);
+          water = mix(water, mist, .48*fog * (1. - light) + .13*gloom);
           gl_FragColor = sRGBTransferEOTF(vec4(water, 1.));
           #include <colorspace_fragment>
         }
@@ -450,39 +421,64 @@ function shore(random) {
 }
 
 export function createSkyline(scene) {
+  const sky = {
+    phase: { value: new THREE.Vector3() },
+    time: { value: 0 },
+    bearing: { value: SUN },
+    drift: { value: 0 },
+    clouds: { value: 0 },
+    fog: { value: 0 },
+    gloom: { value: 0 },
+    mist: { value: new THREE.Vector3() },
+  }
   let seed = 143
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(1800, 96, 36, Math.PI / 2, TAU, 0, (TAU * 800) / 3072),
-    new THREE.MeshBasicMaterial({ map: sky(random), side: THREE.BackSide }),
+    skyMaterial(cloudBanks(random), sky),
   )
   dome.scale.x = -1
   scene.add(dome)
   const layers = [1150, ISLAND, 655].map((radius, layer) => {
     const height = (TAU * radius) / 16
     const map = island(random, layer)
+    // Preserve single-pixel windows instead of blending them into the facade.
+    map.minFilter = THREE.NearestFilter
+    map.generateMipmaps = false
     const band = new THREE.Mesh(
       new THREE.CylinderGeometry(radius, radius, height, 128, 1, true),
-      new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, alphaTest: 0.4 }),
+      cityMaterial(map, sky, layer),
     )
     band.position.y = RIVER + height / 2
     band.scale.x = -1
     scene.add(band)
     return map
   })
-  const clock = { value: 0 },
-    boat = ferry()
-  scene.add(
-    hudson(layers[1], clock),
-    boat,
-    highRise(random, -77, 74, 18),
-    highRise(random, 91, 90, 15),
-    shore(random),
-  )
-  function update(time) {
-    clock.value = time
+  const boat = ferry()
+  const surroundings = new THREE.Group()
+  surroundings.add(boat, highRise(random, -77, 74, 18), highRise(random, 91, 90, 15), shore(random))
+  scene.add(hudson(layers[1], sky), surroundings)
+  const ambient = new THREE.Color()
+  const materials = []
+  surroundings.traverse((obj) => {
+    if (obj.isMesh) materials.push([obj.material, obj.material.color.clone()])
+  })
+  return function update(time, dt, weather) {
+    const { day, dusk, night, clouds, fog, wind, rain, snow } = weather
+    const gloom = Math.max(fog, rain, snow, THREE.MathUtils.smoothstep(clouds, 0.45, 1))
+    sky.phase.value.set(day, dusk, night)
+    sky.time.value = time
+    sky.drift.value += (wind * 0.00019 + 0.00004) * dt
+    sky.clouds.value = clouds
+    sky.fog.value = fog
+    sky.gloom.value = gloom
+    sky.mist.value.set(
+      0.73 * day + 0.92 * dusk + 0.22 * night,
+      0.81 * day + 0.69 * dusk + 0.26 * night,
+      0.88 * day + 0.68 * dusk + 0.42 * night,
+    )
+    ambient.setRGB(1 - 0.64 * night - 0.12 * gloom, 1 - 0.49 * night + 0.21 * day, 1 - 0.15 * night + 0.3 * day)
+    for (const [material, color] of materials) material.color.copy(color).multiply(ambient)
     boat.position.set(((time * 4 + 275) % 640) - 320, RIVER + 3.45 + 0.07 * Math.sin(time * 2), -146)
   }
-  update(0)
-  return update
 }

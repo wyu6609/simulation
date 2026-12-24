@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { createSkyline } from './skyline.js'
+import { createWeather } from './weather.js'
+import { createPrecipitation } from './precipitation.js'
 import { createInterior } from './interior.js'
 import { createCats } from './cats.js'
 import { createCompanion } from './companion.js'
@@ -13,7 +15,8 @@ const view = document.querySelector('#view')
 const loading = document.querySelector('#loading')
 
 function lightApartment(scene, renderer, compact) {
-  scene.add(new THREE.HemisphereLight(0xffefd9, 0x9787c0, 1.95))
+  const ambient = new THREE.HemisphereLight(0xffefd9, 0x9787c0, 1.95)
+  scene.add(ambient)
   const sun = new THREE.DirectionalLight(0xffce90, 2.25)
   sun.position.set(4.2, 5.2, -6)
   sun.target.position.set(0, 0, 3)
@@ -35,7 +38,53 @@ function lightApartment(scene, renderer, compact) {
   scene.add(bounce)
   const monitor = new THREE.PointLight(0x9eb5ff, 0.18, 1.5, 1.8)
   monitor.position.set(0, 1.13, 0.82)
-  scene.add(monitor)
+  const pendants = new THREE.PointLight(0xffce8a, 0, 3.3, 1.7)
+  pendants.position.set(-0.24, 2.07, 5.02)
+  scene.add(monitor, pendants)
+  const daylight = new THREE.Color(0xfff4dd)
+  const sunset = new THREE.Color(0xffce90)
+  const moonlight = new THREE.Color(0x8cafff)
+  return function update({ day, night, clouds, fog }) {
+    const overcast = Math.max(fog, clouds)
+    sun.color.copy(sunset).lerp(daylight, day).lerp(moonlight, night)
+    sun.intensity = (2.25 - 1.38 * night) * (1 - 0.8 * overcast)
+    ambient.color.setRGB(1 - night * 0.51, 0.86 + 0.1 * day - 0.35 * night, 0.71 + day * 0.29 + 0.17 * night)
+    ambient.intensity = 1.95 - 0.51 * night - 0.19 * overcast
+    bounce.intensity = 0.78 + 0.56 * night
+    monitor.intensity = 0.18 + 0.35 * night
+    pendants.intensity = 0.27 + 1.3 * night + 0.44 * overcast
+  }
+}
+
+function createEnvironment(scene, touch) {
+  const sky = createSkyline(scene)
+  const precipitate = createPrecipitation(scene, touch)
+  const getWeather = createWeather()
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+  const outside = { ...getWeather() }
+  const factors = ['day', 'dusk', 'night', 'clouds', 'wind', 'fog', 'rain', 'snow']
+  let last
+  return function update(time, dt) {
+    const target = getWeather()
+    if (last !== target) {
+      last = target
+      const status =
+        target.source === 'offline'
+          ? 'Weather unavailable'
+          : target.label + ' · ' + target.temperature + '°F' + (target.source === 'cached' ? ' (cached)' : '')
+      document.querySelector('#localTime').textContent = 'Jersey City · ' + clock.format()
+      document.querySelector('#weather').textContent = status
+    }
+    const blend = 1 - Math.exp(-dt * 1.65)
+    for (const key of factors) outside[key] += (target[key] - outside[key]) * blend
+    sky(time, dt, outside)
+    precipitate(time, outside)
+    return outside
+  }
 }
 
 async function start() {
@@ -50,12 +99,12 @@ async function start() {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0xf7a68c)
   const textures = await displays()
-  const sky = createSkyline(scene)
+  const environment = createEnvironment(scene, touch)
   const obstacles = createInterior(scene)
   const desk = createDesk(scene, textures)
   const pets = createCats(scene)
   const companion = createCompanion(scene)
-  lightApartment(scene, renderer, touch)
+  const light = lightApartment(scene, renderer, touch)
   const computer = createComputer(desk.screen, camera, view)
   const game = setupControls({ view, camera, desk, pets, computer, obstacles: [...obstacles, ...desk.obstacles] })
   // Keep the DOM and live portfolio at native resolution. Only the game's
@@ -91,7 +140,7 @@ async function start() {
     last = now
     time += dt
     game.update(dt)
-    sky(time)
+    light(environment(time, dt))
     pets.update(time, dt, camera.position)
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
