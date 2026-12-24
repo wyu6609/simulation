@@ -201,12 +201,15 @@ test.describe('touch', () => {
     expect(logo.x + logo.width).toBeLessThan(link.x)
     await waitForMonitor(page)
     const panel = await page.locator('#monitor').boundingBox()
-    expect(panel.width / page.viewportSize().width).toBeGreaterThan(0.86)
-    expect(panel.height / page.viewportSize().height).toBeGreaterThan(0.53)
+    expect(panel.width / page.viewportSize().width).toBeGreaterThan(0.88)
+    expect(panel.width / page.viewportSize().width).toBeLessThan(0.96)
+    expect(panel.height / page.viewportSize().height).toBeLessThan(0.2)
+    expect(panel.width / panel.height).toBeCloseTo(2.4, 0)
     expect(panel.x).toBeGreaterThan(0)
     expect(panel.x + panel.width).toBeLessThan(page.viewportSize().width)
     const site = await (await page.locator('#desktopSite').elementHandle()).contentFrame()
     await expect(site.getByRole('heading', { name: /William Yu/ })).toBeVisible(ready)
+    expect(await site.evaluate(() => [innerWidth, innerHeight])).toEqual([1440, 600])
     const point = await projectsPoint(page, true)
     await page.touchscreen.tap(point.x, point.y)
     await expect.poll(() => new URL(site.url()).pathname, ready).toMatch(/^\/projects\/?$/)
@@ -260,13 +263,18 @@ test.describe('touch', () => {
     await page.locator('#pose').tap()
     await expect(page.locator('#joy')).toBeHidden()
     await waitForMonitor(page)
+    await expect
+      .poll(async () => (await page.locator('#monitor').boundingBox()).height)
+      .toBeCloseTo(panel.height, 0)
     await expect(page.locator('#portfolio')).toBeVisible()
     await page.setViewportSize({ width: 844, height: 390 })
     await expect(page.locator('#pose')).toBeInViewport()
     await expect(page.locator('#portfolio')).toBeInViewport()
     await expect
       .poll(async () => (await page.locator('#monitor').boundingBox()).width, ready)
-      .toBeGreaterThan(560)
+      .toBeGreaterThan(360)
+    expect((await page.locator('#monitor').boundingBox()).width).toBeLessThan(415)
+    expect(await site.evaluate(() => [innerWidth, innerHeight])).toEqual([1440, 600])
     expect(site.isDetached()).toBe(false)
     expect(new URL(site.url()).pathname).toMatch(/^\/projects\/?$/)
     if (!live) {
@@ -350,15 +358,16 @@ test.describe('high-density touch layouts', () => {
               const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
               if (selector !== '.identity' && !node.contains(hit)) issues.push(selector + ' cannot receive touch')
               if (selector === '#monitor') {
-                const portrait = height > width
-                const minWidth = portrait ? width * 0.9 : Math.min(width * 0.63, (height - 148) * 2.4)
-                if (rect.width < minWidth || rect.height < Math.min(height * 0.51, height - 151))
-                  issues.push('monitor is too small')
+                // Allow for the curve and perspective while keeping all four edges visible.
+                const expectedWidth = Math.min(width * 0.93, height * 0.4 * 2.4)
+                if (
+                  Math.abs(rect.width - expectedWidth) > expectedWidth * 0.07 ||
+                  Math.abs(rect.width / rect.height - 2.4) > 0.12
+                )
+                  issues.push('unexpected framing of the ultrawide monitor')
                 const frame = node.querySelector('iframe')
-                if (frame.clientWidth > rect.width * 1.45)
-                  issues.push('browser text is scaled too far down')
-                if (frame.clientWidth > width * 1.2 && portrait)
-                  issues.push('portrait site still renders a desktop viewport')
+                if (frame.clientWidth !== 1440 || frame.clientHeight !== 600)
+                  issues.push('in-game website has lost its desktop layout')
                 for (const [x, y] of [
                   [0.1, 0.08],
                   [0.9, 0.08],

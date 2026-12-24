@@ -64,20 +64,22 @@ test('walk through the foyer to the bath and back to the chair', () => {
   ])
 })
 
-test('the exterior wall continues behind the pantry', () => {
-  // The pantry now blocks the last approach to the left wall. Test the
-  // structural boundary in isolation and the furnished room below.
-  const westWall = obstacles.filter(({ x, w }) => x + w / 2 <= -3.4 + 1e-8)
-  const player = { x: -1.88, z: 5.96 }
-  movePlayer(player, -10, 0, westWall)
-  at(player, -3.4 + radius, 5.96, 'left wall')
+test('the refrigerator is accessible all the way to the left wall', () => {
+  followRoute([
+    [0.76, 2.9],
+    [-1.88, 2.9],
+    [-1.88, 5.96],
+    [-3.18, 5.96],
+    [-3.18, 6.5],
+  ])
 })
 
 // Hit each face head-on. A one-frame displacement exceeds the full apartment
 // length, so merely testing the destination would tunnel through the walls.
 const hits = [
   ['Hudson window', 1.88, 2.02, 0, -10, 1.88, radius],
-  ['pantry', -1.88, 5.96, -10, 0, -2.966 + radius, 5.96],
+  ['kitchen side wall', -1.88, 5.96, -10, 0, -3.4 + radius, 5.96],
+  ['refrigerator', -3.18, 5.96, 0, 10, -3.18, 6.762 - radius],
   ['bedroom partition', 0.76, 4.03, 10, 0, 3.4 - radius, 4.03],
   ['bedroom exterior wall', 5.2, 0.52, 10, 0, 6.95 - radius, 0.52],
   ['bedroom rear wall', 4.17, 2.9, 0, 10, 4.17, 4.5 - radius],

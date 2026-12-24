@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as THREE from 'three'
+import { createInterior } from '../src/interior.js'
+import { hammockPost } from '../src/hammocks.js'
+import { createRoamer } from '../src/roaming.js'
+
+function roamer(random) {
+  const root = new THREE.Group()
+  const shadow = new THREE.Mesh()
+  root.scale.setScalar(0.942)
+  root.add(shadow)
+  const move = createRoamer(shadow, random)
+  move(root, 0)
+  return { root, shadow, tick: (dt, pet) => move(root, dt, pet) }
+}
+
+test('Bean clears the furniture, visits each room and lands on both cat trees', () => {
+  const scene = new THREE.Scene()
+  const obstacles = [
+    ...createInterior(scene),
+    hammockPost,
+    { x: 0, z: 0.6, w: 2.1, d: 0.84 },
+    { x: 0, z: 1.395, w: 0.6, d: 0.58 },
+  ]
+  const down = new THREE.Raycaster()
+  down.ray.direction.set(0, -1, 0)
+
+  // Exercise both tree orders and both directions around the kitchen island.
+  for (const first of [0.25, 0.8]) {
+    for (const rest of [0.25, 0.8]) {
+      let calls = 0
+      const { root, tick } = roamer(() => (calls++ === 0 ? first : rest))
+      const visits = new Set()
+      const before = root.position.clone()
+      const facing = root.quaternion.clone()
+      let scurried = false
+      for (let frame = 0; frame < 90 * 30; frame++) {
+        const { leap, sit, scurry } = tick(1 / 30)
+        const { x, y, z } = root.position
+        const stride = Math.hypot(x - before.x, z - before.z)
+        assert.ok(stride < 0.1 && Math.abs(y - before.y) < 0.22, 'continuous movement')
+        assert.ok(facing.angleTo(root.quaternion) < 0.32, 'smooth turns')
+        if (scurry > 0.8 && stride * 30 > 1.6) scurried = true
+        before.copy(root.position)
+        facing.copy(root.quaternion)
+
+        if (y < 0.1) {
+          for (const box of obstacles) {
+            const dx = Math.abs(x - box.x) - box.w / 2
+            const dz = Math.abs(z - box.z) - box.d / 2
+            assert.ok(dx > 0.26 || dz > 0.26, 'no wall or furniture intersects the cat')
+          }
+          if (x > 4 && z < 2.2) visits.add('bedroom')
+          if (x < -1.7 && z > 6) visits.add('kitchen')
+          if (x > 3.7 && x < 4.3 && z > 5) visits.add('foyer')
+          if (x > 5 && z > 6) visits.add('bath')
+        }
+        if (x < -2.55) {
+          const tree = z < 1 ? 'window' : 'kitchen side'
+          const top = tree === 'window' ? 1.413 : 1.689
+          assert.ok(y >= top - 1e-6, 'clears the rim on ascent and descent')
+          if (sit === 1 && !leap && !visits.has(tree)) {
+            down.ray.origin.set(x, 2.5, z)
+            const [hit] = down.intersectObject(scene.getObjectByName('Apartment'))
+            assert.ok(Math.abs(hit.point.y - y) < 1e-5, 'paws rest on the rendered cushion')
+            visits.add(tree)
+          }
+        }
+      }
+      assert.deepEqual(visits, new Set(['bedroom', 'kitchen', 'foyer', 'bath', 'window', 'kitchen side']))
+      assert.equal(scurried, rest < 0.5)
+    }
+  }
+})
+
+test('a pet pauses a walk but lets a jump finish before holding the perch', () => {
+  const { root, shadow, tick } = roamer(() => 0.25)
+  tick(0.6)
+  const before = root.position.clone()
+  assert.equal(tick(1, 1).sit, 1)
+  assert.ok(root.position.equals(before))
+  for (let frame = 0; frame < 6 * 60; frame++) {
+    if (tick(1 / 60).leap > 0.5) break
+  }
+  assert.equal(shadow.visible, false)
+  for (let i = 0; i < 60; i++) tick(1 / 60, 1)
+  assert.equal(shadow.visible, true)
+  assert.ok(Math.abs(root.position.y - 1.413) < 1e-6)
+  tick(8)
+  assert.ok(root.position.y < 0.1, 'resumes roaming')
+})

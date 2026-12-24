@@ -5,6 +5,7 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { lap, sofaPose } from './sofa.js'
 const { clamp } = T.MathUtils
 const vec = (...args) => new T.Vector3(...args)
 const down = vec(0, -1, 0)
@@ -12,7 +13,7 @@ const down = vec(0, -1, 0)
 const { PI, sin, cos, abs } = Math
 const { lerp, smoothstep } = T.MathUtils
 // Metres, sole to crown in the upright rest pose. The hair mesh extends
-// 121 mm above the head origin. The joint lengths stay independent of the mattress.
+// 121 mm above the head origin.
 const passengerHeight = 64 * 0.0254
 const upperScale = 0.964
 const neckHeight = 0.531
@@ -26,9 +27,9 @@ const pearl = 0xfaf3e3
 const thread = 0xb59579
 
 // Piping and satin highlights are per-vertex, with no extra cloth textures.
-const ruby = 0x9d1432
-const lapel = 0xb72140
-const pipingColor = 0x140f1c
+const sapphire = 0x3069c4
+const lapel = 0x5089d9
+const pipingColor = 0xc4e2ff
 
 // Body sections in millimetres, one indexed mesh per joint. The origin of
 // each moving part is its anatomical hinge, not the centre of its geometry.
@@ -159,7 +160,7 @@ function pajamaTop(_, patch, piping) {
     const drape = fold * (1 - smoothstep(y, 320, 510)) + 3 * ripple
     return [x - (depth + drape) * cos(a), y, (width + drape) * sin(a), 1 + 0.038 * drape]
   }
-  patch(ruby, 44, rows.length - 1, (u, v) => cut(rows[Math.round(v * (rows.length - 1))], u))
+  patch(sapphire, 44, rows.length - 1, (u, v) => cut(rows[Math.round(v * (rows.length - 1))], u))
   const seam = rows.slice(0, 12).map((row) => cut(row, 0).slice(0, 3))
   piping(
     pipingColor,
@@ -226,7 +227,7 @@ function cuff(loft, y, depth, width) {
       [y - 14, depth + 1, width + 1],
       [y - 12, depth - 15, width - 15],
     ],
-    ruby,
+    sapphire,
     20,
   )
 }
@@ -244,7 +245,7 @@ function sleeve(loft) {
       [-133, 61, 56],
       [-154, 60, 56],
     ],
-    ruby,
+    sapphire,
     20,
   )
   cuff(loft, -154, 60, 56)
@@ -260,7 +261,7 @@ function pajamaShorts(loft) {
       [-134, 86, 82],
       [-175, 88, 83],
     ],
-    ruby,
+    sapphire,
     20,
   )
   cuff(loft, -175, 88, 83)
@@ -507,7 +508,7 @@ function makePassengerBody(face) {
         [27, 106, 157],
         [78, 93, 143],
       ],
-      ruby,
+      sapphire,
       28,
     ),
   )
@@ -1433,16 +1434,20 @@ function solver() {
   }
 }
 
-// The lumbar pillow supports the raised shoulders between the duvet and
-// the white head pillow. Low-opacity ellipse gradients anchor limbs to linen.
+// A bolster behind the shoulders and a throw pillow under the head bridge
+// the gap to the armrest. Contact shadows follow the seat and woven throw.
 function contacts(root) {
-  const pillow = new T.Mesh(
-    new RoundedBoxGeometry(0.48, 0.165, 0.57, 2, 0.081),
-    new T.MeshLambertMaterial({ color: 0x94a895 }),
-  )
-  pillow.position.set(0.352, -0.028, 0)
-  pillow.rotation.z = 0.33
-  root.add(pillow)
+  function pillow(x, y, width, height, color) {
+    const cushion = new T.Mesh(
+      new RoundedBoxGeometry(width, height, 0.495, 3, height * 0.46),
+      new T.MeshLambertMaterial({ color }),
+    )
+    cushion.position.set(x, y, 0)
+    cushion.rotation.z = 0.33
+    root.add(cushion)
+  }
+  pillow(0.327, -0.052, 0.445, 0.168, 0x94b2a1)
+  pillow(0.645, 0.003, 0.451, 0.287, 0xffdea0)
   const positions = [],
     colors = [],
     indices = []
@@ -1456,10 +1461,10 @@ function contacts(root) {
       indices.push(first, first + 1 + ((i + 1) % 20), first + 1 + i)
     }
   }
-  ellipse(-0.006, 0.669, 0, 0.345, 0.275)
-  ellipse(-0.192, 0.669, 0.078, 0.158, 0.114)
-  ellipse(-0.613, 0.706, 0.04, 0.261, 0.151)
-  ellipse(-0.825, 0.706, 0.012, 0.116, 0.081)
+  ellipse(-0.006, 0.461, 0, 0.345, 0.275)
+  ellipse(-0.192, 0.461, 0.078, 0.158, 0.114)
+  ellipse(-0.692, 0.513, 0.04, 0.195, 0.151)
+  ellipse(-0.825, 0.513, 0.012, 0.097, 0.081)
   const geo = new T.BufferGeometry()
   geo.setIndex(indices)
   geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
@@ -1476,13 +1481,14 @@ function contacts(root) {
   root.add(mesh)
 }
 
-// Recline along the bed's X axis. The wrists are solved in the hip frame
+// Recline along the sofa. The wrists are solved in the hip frame
 // so the screen stays still and the petting hand follows the cat's back.
 export function createCompanion(scene) {
   const face = makePassengerHead()
   const { root, spine, neck, left, right } = makePassengerBody(face)
   root.name = 'Companion'
-  root.position.set(5.83, 0.764, 2.842)
+  root.position.copy(sofaPose)
+  root.rotation.y = sofaPose.yaw
   scene.add(root)
   const phone = makePassengerPhone(left.wrist)
   contacts(root)
@@ -1494,7 +1500,7 @@ export function createCompanion(scene) {
     hand = new T.Quaternion()
   const phoneAngle = new T.Euler(0, 0, 0, 'YZX')
   const restAngle = new T.Euler(0, 0, 0, 'ZXY')
-  const incline = 0.37
+  const { incline } = sofaPose
   for (const limb of [left, right]) {
     const bent = limb === right
     // The lower heel compresses the throw and the raised ankle rests across it.
@@ -1557,12 +1563,12 @@ export function createCompanion(scene) {
     const cycle = (time + 0.5) % 3.52
     const stroke = smoothstep(cycle, 0, 1.65) - smoothstep(cycle, 1.66, 2.7)
     const lift = sin(PI * smoothstep(cycle, 1.63, 2.77))
-    const along = lerp(-0.017, 0.073, stroke)
-    const normal = 0.149 + 0.023 * lift - 0.01 * stroke
+    const along = lerp(0.003, -0.061, stroke)
+    const normal = 0.149 + 0.023 * lift + 0.011 * stroke
     aim.set(
-      0.253 + along * cos(incline) - normal * sin(incline),
-      0.211 + along * sin(incline) + normal * cos(incline),
-      -0.055 + 0.006 * shift,
+      lap.x + along * cos(incline) - normal * sin(incline),
+      lap.y + along * sin(incline) + normal * cos(incline),
+      lap.z - 0.028 + 0.006 * shift,
     )
     hand.setFromEuler(restAngle.set(-PI / 2 - 0.32 + 0.18 * stroke, 0, incline - PI / 2))
     reach(right, -0.55, -0.75, -0.64)

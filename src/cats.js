@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { hammocks } from './hammocks.js'
+import { chestCat } from './sofa.js'
+import { createRoamer } from './roaming.js'
 
 const { sin, cos, PI } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
@@ -24,9 +26,9 @@ const coats = [
   },
   {
     name: 'Miso',
-    base: 0x958980,
-    shade: 0x504b4c,
-    bib: 0xfff7e8,
+    base: 0x909bac,
+    shade: 0x414b59,
+    bib: 0xe4e9f0,
     eyes: 0xb6c38a,
     collar: 0x999fa7,
     blaze: 3.6,
@@ -288,18 +290,18 @@ function sculpt(rig, id) {
   return { torso, head, ears, lids, legs, tail, heart }
 }
 
-function poseLegs(legs, walk, sit, phase, desk) {
+function poseLegs(legs, walk, sit, phase, desk, leap, scurry) {
   for (const { side, front, thigh, shin, foot } of legs) {
     // Diagonal pairs alternate. Only lift a paw on its return stroke.
     const a = phase + (side > 0 ? PI : 0) + (front ? 0 : PI + 0.46)
-    const lift = Math.max(0, sin(a)) * walk
-    const stride = -cos(a) * 7.7 * walk
+    const lift = Math.max(0, sin(a)) * walk * (1 - leap)
+    const stride = -cos(a) * (7.7 + 1.6 * scurry) * walk * (1 - leap)
     const x = side * (front ? 4.86 : 5.97)
     const z = front ? 9.3 : -10
     const shoulderY = 8.43 + walk * 9.1 + sit * (front ? 11.4 : 0.55)
     const toeZ = z + stride + (front ? (10 + (desk ? side * 2 : 0)) * (1 - walk - sit) : 6 * (1 - walk))
-    const toeY = 2.24 + lift * 3.76
-    const elbowY = lerp(4.52, 10.6, walk + (front ? sit : 0)) + lift * 2
+    const toeY = 2.24 + lift * 3.76 + leap * 4
+    const elbowY = lerp(4.52, 10.6, walk + (front ? sit : 0)) + lift * 2 + leap * 2
     const elbowZ = lerp(z, toeZ, 0.44) + (front ? -1.73 : -2.72) * walk
     thigh.position.set(x, shoulderY, z)
     shin.position.set(x, elbowY, elbowZ)
@@ -328,41 +330,6 @@ function sleepingPaws(legs, breath) {
     shin.rotation.x = Math.atan2(knee - pawZ, -2)
     foot.position.set(x, height + 2, pawZ)
     foot.rotation.set(front ? 2.54 : -2.7, side * 0.2, 0.1 * side)
-  }
-}
-
-// Bean patrols between the rug and the sofa, clear of the desk chair.
-function patrol() {
-  const path = new THREE.CatmullRomCurve3(
-    [
-      [0.56, 2.56],
-      [1.22, 2.34],
-      [1.5, 3.24],
-      [1.13, 3.71],
-      [0.48, 3.42],
-    ].map(([x, z]) => new THREE.Vector3(-x, 0, z)),
-    true,
-  )
-  const tangent = new THREE.Vector3()
-  const lap = path.getLength()
-  let clock = 1.4
-  return (root, dt, pet) => {
-    clock += dt * (1 - pet)
-    // Each half lap takes seven seconds, with a pause to sit or nap.
-    const leg = Math.floor(clock / 14),
-      t = Math.min(clock % 14, 7)
-    const ramp = 0.75
-    const ease = (v) => (v < ramp ? (v * v) / (2 * ramp) : v - ramp / 2)
-    const fraction = t < 3.5 ? ease(t) / (7 - ramp) : 1 - ease(7 - t) / (7 - ramp)
-    const distance = (leg + fraction) * 0.5
-    path.getPointAt(distance % 1, root.position)
-    // The rug is 13 mm above the floor and ends at x = 1.065.
-    root.position.y = 0.013
-    path.getTangentAt(distance % 1, tangent)
-    root.rotation.y = Math.atan2(tangent.x, tangent.z)
-    const walk = smoothstep(Math.min(t, 7 - t), 0, ramp)
-    const sit = leg % 2 === 0 ? 1 - walk : 0
-    return { walk, sit, phase: (distance * lap * 2 * PI) / 0.32 }
   }
 }
 
@@ -395,16 +362,16 @@ function makeCat(id, material, contact) {
   shadow.position.y = 0.003
   shadow.raycast = () => {}
   root.add(shadow)
-  const move = id === 2 && patrol()
+  const move = id === 2 && createRoamer(shadow)
   if (watching || bellyUp) {
     const { x, y, z, yaw } = hammocks[bellyUp ? 1 : 0]
     root.position.set(x, y, z)
     root.rotation.y = yaw
     shadow.scale.set(0.88, 0.83, 1)
   } else if (onChest) {
-    // Miso rests on the slope of the pajama shirt, facing the foot of the bed.
-    root.position.set(6.083, 0.975, 2.81)
-    root.rotation.set(0, -PI / 2, 0.37, 'ZYX')
+    const { x, y, z, pitch, yaw } = chestCat
+    root.position.set(x, y, z)
+    root.rotation.set(pitch, yaw, 0, 'YXZ')
     root.scale.setScalar(0.76)
     shadow.scale.set(0.72, 0.69, 1)
   }
@@ -415,17 +382,17 @@ function makeCat(id, material, contact) {
     sincePet += dt
     const t = time + id * 4.41
     const love = smoothstep(sincePet, 0, 0.24) * (1 - smoothstep(sincePet, 1.18, 1.93))
-    const { walk, sit, phase } = move ? move(root, dt, love) : { walk: 0, sit: 0, phase: 0 }
+    const { walk, sit, phase, leap = 0, scurry = 0 } = move ? move(root, dt, love) : { walk: 0, sit: 0, phase: 0 }
     const rest = 1 - walk - sit
     const sleep = watching ? 0 : bellyUp ? 1 : rest * smoothstep(sin(t * 0.39), -0.88, -0.29) * (1 - love)
     const breath = sin(t * 2.68)
-    const bob = 0.53 * walk * sin(phase * 2)
+    const bob = (0.53 + scurry * 0.32) * walk * sin(phase * 2) * (1 - leap)
     torso.position.y = 9.1 + 8.65 * walk + 4.86 * sit + bob + 0.19 * breath
     torso.rotation.x = -0.49 * sit
     if (bellyUp) torso.rotation.z = PI - 0.15
     torso.scale.y = 1 + 0.018 * breath
     if (bellyUp) sleepingPaws(legs, breath)
-    else poseLegs(legs, walk, sit, phase, watching)
+    else poseLegs(legs, walk, sit, phase, watching, leap, scurry)
     head.position.set(
       0,
       12.06 + 9.7 * walk + 13.16 * sit - 2.65 * sleep + bob + 0.23 * breath + 2.28 * love,
@@ -443,7 +410,7 @@ function makeCat(id, material, contact) {
         rate,
       )
     }
-    const pitch = watching ? elevation : (onChest ? -0.64 : -0.08) - sit * 0.25 + 0.31 * sleep
+    const pitch = watching ? elevation : (onChest ? 0.09 : -0.08) - sit * 0.25 + 0.31 * sleep
     head.rotation.set(
       pitch + sin(t * 1.51) * 0.028 - love * 0.22,
       (watching ? gaze : 0.18 * sin(t * 0.81)) + 0.14 * love,

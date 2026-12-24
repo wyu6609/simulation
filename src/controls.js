@@ -32,28 +32,26 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
     camera.aspect = aspect
     const narrow = clamp((1.65 - aspect) / 1.2, 0, 1)
     const oldPitch = seat.pitch
-    const close = touch.matches || view.clientWidth <= 680 || view.clientHeight <= 510 || aspect < 1
+    const mobile = touch.matches || view.clientWidth <= 680 || view.clientHeight <= 510 || aspect < 1
     let fov
-    if (close) {
-      // Aim at the glass itself. Frame its height, letting the ultrawide
-      // extend beyond the phone rather than backing the viewer away.
+    if (mobile) {
+      // Fit both ends of the curved display in portrait. In landscape leave
+      // space at the sides for the second monitor and hammock cats.
       const center = desk.screen.getWorldPosition(new THREE.Vector3())
-      const portrait = 1 - smoothstep(aspect, 0.7, 1.25)
-      const distance = 0.83 + 0.05 * portrait
+      const portrait = 1 - smoothstep(aspect, 0.55, 1.25)
+      const distance = 1.04 + 0.2 * portrait
       seat.x = center.x
-      seat.y = center.y + 0.065 + 0.14 * portrait
+      seat.y = center.y + 0.18
       seat.z = center.z + distance
       seat.pitch = -Math.atan2(seat.y - center.y, distance)
-      const target = lerp(0.61, 0.6, portrait)
-      const height = view.clientHeight
-      const fraction = Math.min(target, Math.max(0.38, 1 - 148 / height))
-      const span = desk.screen.geometry.parameters.height / fraction
+      const { geometry } = desk.screen
+      const edge = geometry.attributes.position
+      const projectedWidth = (2 * Math.abs(edge.getX(0)) * distance) / (distance - edge.getZ(0))
+      const span = Math.max(projectedWidth / (aspect * 0.93), geometry.parameters.height / 0.4)
       fov = THREE.MathUtils.radToDeg(2 * Math.atan(span / (2 * distance)))
-      computer.resize(span * aspect)
     } else {
       Object.assign(seat, { x: 0, y: 1.295, z: 1.63, pitch: deskPitch })
       fov = lerp(58, 68, narrow)
-      computer.resize(null)
     }
     if (!walking) {
       player.z = seat.z

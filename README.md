@@ -8,7 +8,7 @@ Sit at the desk and watch a pixel cursor launch William's live portfolio on the 
 
 The layout adapts the [Southampton one-bedroom plan in Newport](https://openlab.citytech.cuny.edu/urban-design-reference/files/2014/08/NEWPORT-JERSEY-CITY-CINDY-AND-CYNTHIA-ALONZO-.pdf#page=27). The living room and bedroom share the river frontage. Walk past the white kitchen island into the foyer to find the bathroom behind the bedroom.
 
-Four grey tabbies and the companion are based on the cats and passenger from [Pearl Garage](https://github.com/wyu6609/pearl-garage). In the bedroom she relaxes with her phone and pets Miso.
+Four grey tabbies and the companion are based on the cats and passenger from [Pearl Garage](https://github.com/wyu6609/pearl-garage). She relaxes on the couch in blue pajamas, scrolling her phone and petting Miso. Look for Bean racing through the rooms or jumping up to either cat tree.
 
 ## Controls
 
@@ -36,7 +36,7 @@ npm ci
 npm run dev
 ```
 
-Vite builds relative asset paths for hosting under `/simulation/`. A single live iframe is projected into the curved screen outline while seated. On phones, the camera moves closer and a responsive window fits the visible part of the glass. The frame stays mounted during rotation and while walking so the next visit resumes where you left off. Zoom switches the same frame to a larger reading view. The launch screen uses the pixel avatar from [yuwilliam.com](https://yuwilliam.com/). The live site requires a network connection.
+Vite builds relative asset paths for hosting under `/simulation/`. The curved monitor projects a single live 1440 × 600 desktop iframe. On phones, the seated camera fits the entire monitor in portrait and includes both displays in landscape. The frame stays mounted during rotation and while walking so the next visit resumes where you left off. Zoom switches the same frame to a larger reading view. The launch screen uses the pixel avatar from [yuwilliam.com](https://yuwilliam.com/). The live site requires a network connection.
 
 ## Verification
 

@@ -1,0 +1,200 @@
+import * as THREE from 'three'
+
+const { PI, sin, cos, atan2, sqrt } = Math
+const { lerp, smoothstep, clamp } = THREE.MathUtils
+
+// Each approach begins on the lounge rug and ends at a clear takeoff spot.
+// The destinations are the centers of the round cushions in interior.js.
+const rug = [-0.87, 2.76]
+const trees = [
+  {
+    approach: [rug, [-1.48, 2.18], [-1.51, 1.13], [-1.77, 0.58]],
+    top: new THREE.Vector3(-2.989, 1.413, 0.525),
+    yaw: 0.96,
+  },
+  {
+    approach: [rug, [-1.32, 3.14], [-1.46, 3.78], [-1.77, 4.04]],
+    top: new THREE.Vector3(-2.989, 1.689, 4.113),
+    yaw: 2.13,
+  },
+]
+
+const reverse = (points) => [...points].reverse()
+const join = (a, b) => [...a, ...b.slice(1)]
+
+// Vary the tree order and the direction around the island. The waypoints
+// guide the splines through the open bedroom, foyer and bathroom doors.
+function* routes(random) {
+  const fridge = [-2.06, 6.12]
+  const bath = [
+    [3.87, 5.42],
+    [4.84, 5.44],
+    [5.42, 5.65],
+    [5.54, 6.25],
+  ]
+  const left = [rug, [-1.79, 3.51], [-1.98, 4.91], fridge]
+  const aisle = [fridge, [-1.15, 6.33], [1.42, 6.34], [2.71, 5.66], ...bath]
+  const right = [rug, [0.69, 3.04], [1.8, 3.69], [2.05, 4.95], [2.84, 5.42], ...bath]
+  while (true) {
+    const [first, second] = random() < 0.5 ? trees : reverse(trees)
+    const bedside = [4.17, 1.48 + random() * 0.53]
+    const bed = [rug, [1.15, 2.51], [2.52, 2.87], [3.55, 2.9], [4.1, 2.64], bedside]
+    yield { points: first.approach, tree: first }
+    yield { points: join(reverse(first.approach), bed) }
+    yield { points: join(reverse(bed), second.approach), tree: second }
+
+    const exit = reverse(second.approach)
+    if (random() < 0.5) {
+      // Continue down the sofa side instead of doubling back across the rug.
+      const points =
+        second === trees[1] ? [exit[0], [-1.88, 5.06], fridge] : [...exit.slice(0, -1), ...left.slice(1)]
+      yield { points }
+      yield { points: aisle }
+      yield { points: reverse(right) }
+    } else {
+      yield { points: join(exit, right) }
+      yield { points: reverse(aisle) }
+      yield { points: reverse(left) }
+    }
+  }
+}
+
+// Ease the paws over the rugs, sills, bathroom tiles and raised bath mat.
+function ground(x, z) {
+  const patch = (cx, cz, w, d) =>
+    smoothstep(Math.min(w / 2 - Math.abs(x - cx), d / 2 - Math.abs(z - cz)), -0.06, 0.06)
+  return Math.max(
+    0.016 * patch(-0.72, 2.86, 3.57, 2.55),
+    0.013 * patch(5.245, 2.433, 2.644, 2.721),
+    0.0165 * patch(3.45, 2.9, 0.15, 1.3),
+    0.018 * patch(4.56, 5.47, 0.155, 1.06),
+    0.014 * patch(5.785, 6.11, 2.33, 2.98),
+    0.045 * patch(5.62, 6.262, 1.18, 0.589),
+  )
+}
+
+const heading = ({ x, z }) => atan2(x, z)
+const shortestTurn = (from, to) => atan2(sin(to - from), cos(to - from))
+
+function* animate(pose, random) {
+  const { position } = pose
+  const tangent = new THREE.Vector3()
+
+  // Take the shortest turn while settling or getting up.
+  function turn(yaw, walk, sit) {
+    const from = pose.yaw
+    const angle = shortestTurn(from, yaw)
+    const startWalk = pose.walk,
+      startSit = pose.sit
+    return {
+      duration: 0.32 + Math.abs(angle) * 0.19,
+      sample(t) {
+        const u = smoothstep(t, 0, 1)
+        pose.yaw = from + u * angle
+        pose.walk = lerp(startWalk, walk, u)
+        pose.sit = lerp(startSit, sit, u)
+      },
+    }
+  }
+
+  function jump(from, to) {
+    // A ballistic arc that clears both the platform rim and the dangling toy.
+    const rise = to.y - from.y
+    const apex = 0.24,
+      gravity = 9.81
+    const duration = sqrt((2 * (Math.abs(rise) + apex)) / gravity) + sqrt((2 * apex) / gravity)
+    return {
+      duration,
+      airborne: true,
+      sample(t) {
+        position.lerpVectors(from, to, t)
+        position.y += 0.5 * gravity * duration ** 2 * t * (1 - t)
+        pose.leap = t === 1 ? 0 : sin(PI * t)
+        pose.pitch = -pose.leap * Math.sign(rise) * 0.43
+        pose.walk = 0.52 + 0.48 * pose.leap
+        pose.surface = t < 0.5 ? from.y : to.y
+      },
+    }
+  }
+
+  for (const { points, tree } of routes(random)) {
+    const curve = new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)))
+    const distance = curve.getLength(),
+      speed = 0.69 + random() * 0.15
+    // Blend extra distance into the walk for a brief, randomly timed sprint.
+    const extra = random() < 0.66 ? Math.min(distance * 0.4, 1.2 + random()) : 0
+    const ramp = 0.3,
+      duration = (distance - extra) / speed + ramp
+    const burst = extra * 1.1,
+      start = ramp + random() * (duration - 2 * ramp - burst)
+    const ease = (s) => (s < ramp ? (s * s) / (2 * ramp) : s - ramp / 2)
+    const phase = pose.phase
+    const yaw = heading(curve.getTangentAt(0, tangent))
+    if (pose.yaw === undefined) pose.yaw = yaw
+    else yield turn(yaw, 1, 0)
+    yield {
+      duration,
+      sample(t) {
+        const u = burst ? clamp((t * duration - start) / burst, 0, 1) : 0
+        const fast = extra * smoothstep(u, 0, 1)
+        const slow = speed * ease(Math.min(t, 1 - t) * duration)
+        const normal = t < 0.5 ? slow : distance - extra - slow
+        const fraction = clamp((normal + fast) / distance, 0, 1)
+        curve.getPointAt(fraction, position)
+        pose.surface = position.y = ground(position.x, position.z)
+        pose.yaw += shortestTurn(pose.yaw, heading(curve.getTangentAt(fraction, tangent)))
+        pose.scurry = 4 * u * (1 - u)
+        pose.phase = phase + 2 * PI * (normal / 0.32 + fast / 0.47)
+      },
+    }
+    if (tree) {
+      const base = position.clone()
+      const aim = heading(tangent.subVectors(tree.top, base))
+      yield turn(aim, 0.52, 0)
+      yield jump(base, tree.top)
+      yield turn(tree.yaw, 0, 1)
+      yield { duration: 2.6 + 2.5 * random() }
+      yield turn(aim + PI, 0.52, 0)
+      yield jump(tree.top, base)
+    } else {
+      yield turn(pose.yaw, 0, random() < 0.68 ? 1 : 0)
+      yield { duration: 1.1 + 2.3 * random() }
+    }
+  }
+}
+
+export function createRoamer(shadow, random = Math.random) {
+  const pose = { position: new THREE.Vector3(), walk: 1, sit: 0, phase: 0, pitch: 0, leap: 0, scurry: 0 }
+  const steps = animate(pose, random)
+  let step = steps.next().value,
+    elapsed = 0
+  shadow.material = shadow.material.clone()
+  return (root, dt, pet = 0) => {
+    // Finish a jump even when petted. Hold still on the landing instead.
+    elapsed += dt * (step.airborne ? 1 : 1 - pet)
+    while (elapsed >= step.duration) {
+      step.sample?.(1)
+      elapsed -= step.duration
+      step = steps.next().value
+    }
+    step.sample?.(elapsed / step.duration)
+    root.position.copy(pose.position)
+    root.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ')
+
+    // Counter-rotate the contact plane so it stays level beneath the paws.
+    const offset = (pose.surface + 0.004 - pose.position.y) / root.scale.y
+    shadow.position.set(0, offset * cos(pose.pitch), -offset * sin(pose.pitch))
+    shadow.rotation.x = -PI / 2 - pose.pitch
+    shadow.material.opacity = 1 - smoothstep(pose.leap, 0, 0.28)
+    shadow.visible = shadow.material.opacity > 0
+    shadow.scale.y = pose.surface > 1 ? 0.73 : 1
+    const pause = step.airborne ? 0 : pet
+    return {
+      walk: pose.walk * (1 - pause),
+      sit: lerp(pose.sit, 1, pause),
+      phase: pose.phase,
+      leap: pose.leap,
+      scurry: pose.scurry * (1 - pause),
+    }
+  }
+}

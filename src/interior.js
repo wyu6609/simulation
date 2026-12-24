@@ -430,10 +430,7 @@ export function createInterior(scene) {
   for (const side of [-1, 1]) {
     const z = 2.32 + side * 1.082
     box(sage, -2.91, 0.46, z, 0.95, 0.442, 0.178, 0.061)
-    if (side === 1) {
-      box(gold, -2.956, 0.637, z - 0.238, 0.224, 0.39, 0.415, 0.085, [-0.32, 0, 0.25])
-    } else {
-      // Lay the second pillow on the armrest to clear the seated elbow.
+    if (side === -1) {
       box(rust, -2.845, 0.742, z, 0.408, 0.152, 0.334, 0.068, [-0.08, 0.06, -0.027])
     }
   }
@@ -767,13 +764,6 @@ export function createInterior(scene) {
     ball(teak, 2.196 + i * 0.102, 1.336, 7.33, 0.038, 0.061, 0.015, [0, 0, -i * 0.32])
   }
   plant(2.997, 0.94, 7.282, 0.938, sage)
-  // Tall pantry beside the refrigerator.
-  block(-3.183, 5.974, 0.434, 1.18)
-  box(stone, -3.193, 1.222, 5.974, 0.414, 2.444, 1.18)
-  for (const side of [-1, 1]) {
-    box(0xfffaf2, -2.979, 1.263, 5.974 + side * 0.293, 0.035, 2.359, 0.575, 0.006)
-    box(brass, -2.935, 1.201, 5.974 + side * 0.062, 0.056, 0.29, 0.016)
-  }
   createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, plant, block })
 
   // Bedroom, layered bed linen and a walnut slat headboard.
