@@ -3,7 +3,7 @@ import { createSkyline } from './skyline.js'
 import { createInterior } from './interior.js'
 import { createCats } from './cats.js'
 import { createCompanion } from './companion.js'
-import { sofaPose } from './sofa.js'
+import { islandSeat } from './island.js'
 import { createComputer } from './computer.js'
 import { createDesk } from './desk.js'
 import { displays } from './displays.js'
@@ -80,7 +80,7 @@ async function start() {
   new ResizeObserver(resize).observe(view)
   window.addEventListener('resize', resize)
   resize()
-  const companionBounds = new THREE.Sphere(new THREE.Vector3().copy(sofaPose), 1.05)
+  const companionBounds = new THREE.Sphere(new THREE.Vector3().copy(islandSeat), 1.05)
   const frustum = new THREE.Frustum()
   const vp = new THREE.Matrix4()
   let last = performance.now(),
@@ -96,7 +96,7 @@ async function start() {
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     if (frustum.intersectsObject(desk.portrait)) textures.update(time)
-    // No skinning or phone-feed work while the sofa is behind the viewer.
+    // Skip typing and hair updates while the island is behind the viewer.
     if (frustum.intersectsSphere(companionBounds)) companion(time, dt)
     if (touch && dt > 0) {
       samples++

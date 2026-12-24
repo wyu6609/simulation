@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { texture } from './displays.js'
 import { hammocks, hammockPost } from './hammocks.js'
+import { addMacBook } from './macbook.js'
 
 // Curve the shell, glass and trim about the same axis. The middle of the panel
 // stays at z=0 and the sides wrap towards the player.
@@ -504,6 +505,7 @@ export function createDesk(scene, maps) {
   const { screen, portrait } = monitors(b, maps)
   peripherals(b)
   hammockMount(b)
+  addMacBook(b)
   pot(b, -0.908, 0.76, 0.346, 1.13)
   b.bake()
   const seat = new THREE.Group()

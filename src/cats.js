@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { hammocks } from './hammocks.js'
-import { chestCat } from './sofa.js'
+import { islandCat, islandSeat } from './island.js'
 import { createRoamer } from './roaming.js'
 
 const { sin, cos, PI } = Math
@@ -351,7 +351,7 @@ function makeCat(id, material, contact) {
   root.name = name
   root.scale.setScalar(size)
   const watching = id === 0,
-    onChest = id === 1,
+    onIsland = id === 1,
     bellyUp = id === 3
   const rig = buildRig(material)
   const { torso, head, ears, lids, legs, tail, heart } = sculpt(rig, id)
@@ -368,12 +368,10 @@ function makeCat(id, material, contact) {
     root.position.set(x, y, z)
     root.rotation.y = yaw
     shadow.scale.set(0.88, 0.83, 1)
-  } else if (onChest) {
-    const { x, y, z, pitch, yaw } = chestCat
-    root.position.set(x, y, z)
-    root.rotation.set(pitch, yaw, 0, 'YXZ')
-    root.scale.setScalar(0.76)
-    shadow.scale.set(0.72, 0.69, 1)
+  } else if (onIsland) {
+    root.position.copy(islandCat)
+    root.rotation.y = Math.atan2(islandSeat.x - islandCat.x, islandSeat.z - islandCat.z)
+    shadow.scale.set(0.8, 0.7, 1)
   }
   let sincePet = Infinity,
     gaze = 0.82,
@@ -382,7 +380,13 @@ function makeCat(id, material, contact) {
     sincePet += dt
     const t = time + id * 4.41
     const love = smoothstep(sincePet, 0, 0.24) * (1 - smoothstep(sincePet, 1.18, 1.93))
-    const { walk, sit, phase, leap = 0, scurry = 0 } = move ? move(root, dt, love) : { walk: 0, sit: 0, phase: 0 }
+    const {
+      walk,
+      sit,
+      phase,
+      leap = 0,
+      scurry = 0,
+    } = move ? move(root, dt, love) : { walk: 0, sit: onIsland ? 1 : 0, phase: 0 }
     const rest = 1 - walk - sit
     const sleep = watching ? 0 : bellyUp ? 1 : rest * smoothstep(sin(t * 0.39), -0.88, -0.29) * (1 - love)
     const breath = sin(t * 2.68)
@@ -410,10 +414,12 @@ function makeCat(id, material, contact) {
         rate,
       )
     }
-    const pitch = watching ? elevation : (onChest ? 0.09 : -0.08) - sit * 0.25 + 0.31 * sleep
+    // Miso follows the typist's hands, then looks up at her face again.
+    const glance = onIsland ? smoothstep(sin(t * 0.78), 0.18, 0.93) : 0
+    const pitch = watching ? elevation : -0.08 - sit * 0.25 + 0.31 * sleep + 0.78 * glance
     head.rotation.set(
       pitch + sin(t * 1.51) * 0.028 - love * 0.22,
-      (watching ? gaze : 0.18 * sin(t * 0.81)) + 0.14 * love,
+      (watching ? gaze : 0.13 * sin(t * 0.81) + 0.63 * glance) + 0.14 * love,
       headTilt + 0.063 * cos(t * 1.13) + 0.19 * love + 0.24 * sleep,
       'YXZ',
     )

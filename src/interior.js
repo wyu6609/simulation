@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { createBathroom } from './bathroom.js'
+import { islandSeat } from './island.js'
 
 // Local units are meters. Coordinates at a wall refer to the finished interior face.
 // Bake the small, static props into one indexed batch per surface type.
@@ -430,7 +431,9 @@ export function createInterior(scene) {
   for (const side of [-1, 1]) {
     const z = 2.32 + side * 1.082
     box(sage, -2.91, 0.46, z, 0.95, 0.442, 0.178, 0.061)
-    if (side === -1) {
+    if (side === 1) {
+      box(gold, -2.956, 0.637, z - 0.238, 0.224, 0.39, 0.415, 0.085, [-0.32, 0, 0.25])
+    } else {
       box(rust, -2.845, 0.742, z, 0.408, 0.152, 0.334, 0.068, [-0.08, 0.06, -0.027])
     }
   }
@@ -534,12 +537,12 @@ export function createInterior(scene) {
     trim = 0x495062
   block(0, 5.25, 2.67, 1.024)
   shadow(0, 5.25, 2.47, 0.868, 0.002, 0.51, 0.206)
-  box(dark, 0, 0.435, 5.28, 2.43, 0.87, 0.825)
-  box(teak, 0, 0.486, 5.285, 2.541, 0.785, 0.88)
+  box(dark, 0, 0.435, 5.34, 2.43, 0.87, 0.705)
+  box(teak, 0, 0.486, 5.345, 2.541, 0.785, 0.76)
   // Waterfall quartz cheeks frame the warm oak fluting on the living room side.
   for (const side of [-1, 1]) box(quartz, side * 1.303, 0.435, 5.25, 0.062, 0.87, 1.024, 0.006)
   for (let i = -19; i <= 19; i++)
-    box(i % 2 === 0 ? honey : 0xba7346, i * 0.0645, 0.488, 4.835, 0.049, 0.774, 0.037)
+    box(i % 2 === 0 ? honey : 0xba7346, i * 0.0645, 0.488, 4.955, 0.049, 0.774, 0.037)
   for (let i = -2; i <= 2; i++) {
     box(lacquer, i * 0.501, 0.482, 5.73, 0.492, 0.78, 0.028, 0.005)
     box(trim, i * 0.501, 0.799, 5.753, 0.185, 0.016, 0.038)
@@ -567,25 +570,35 @@ export function createInterior(scene) {
   cyl(sage, 0.802, 1.021, 5.002, 0.054, 0.18, 0.84)
   cyl(brass, 0.802, 1.127, 5.002, 0.019, 0.054)
   box(brass, 0.779, 1.154, 5.002, 0.08, 0.012, 0.023)
-  cyl(cream, -0.808, 0.997, 5.206, 0.113, 0.13, 2)
+  // Keep the bowl on the far side of the sink, clear of the keyboard.
+  const fruitX = 0.986,
+    fruitZ = 5.436
+  cyl(cream, fruitX, 0.997, fruitZ, 0.113, 0.13, 2)
   for (let i = 0; i < 8; i++) {
-    const x = -0.808 + 0.124 * Math.sin(i * 2.39),
-      z = 5.206 + 0.124 * Math.cos(i * 2.39)
+    const x = fruitX + 0.124 * Math.sin(i * 2.39),
+      z = fruitZ + 0.124 * Math.cos(i * 2.39)
     const y = 1.062 + 0.051 * (i > 4)
     ball([gold, rust, 0x9fbc4a, 0xe47631][i % 4], x, y, z, 0.068, 0.073, 0.067)
     rod(walnut, [x, y + 0.061, z], [x + 0.01, y + 0.085, z], 0.005)
   }
-  ball(gold, -0.816, 1.142, 5.206, 0.08, 0.081, 0.081)
+  ball(gold, fruitX, 1.142, fruitZ, 0.08, 0.081, 0.081)
   for (const side of [-1, 1]) {
-    const x = side * 0.806,
-      z = 4.579
-    block(x, z, 0.431, 0.414)
+    const seated = side === -1
+    const x = seated ? islandSeat.x : 0.806,
+      z = seated ? islandSeat.z : 4.579
+    if (seated) block(x, z + 0.087, 0.57, 0.66)
+    else block(x, z, 0.431, 0.414)
     shadow(x, z, 0.256, 0.264)
     for (const a of [-1, 1])
       for (const b of [-1, 1]) {
         rod(ink, [x + a * 0.173, 0.012, z + b * 0.165], [x + a * 0.108, 0.638, z + b * 0.108], 0.017)
       }
-    rod(brass, [x - 0.148, 0.225, z - 0.147], [x + 0.148, 0.225, z - 0.147], 0.014)
+    if (seated) {
+      for (const s of [-1, 1]) rod(ink, [x + s * 0.146, 0.275, z + 0.141], [x + s * 0.176, 0.275, 4.72], 0.012)
+      rod(brass, [x - 0.176, 0.275, 4.72], [x + 0.176, 0.275, 4.72], 0.015)
+    } else {
+      rod(brass, [x - 0.148, 0.225, z - 0.147], [x + 0.148, 0.225, z - 0.147], 0.014)
+    }
     cyl(walnut, x, 0.631, z, 0.211, 0.07)
     cyl(moss, x, 0.684, z, 0.215, 0.061)
     cyl(ink, x, 2.821, 5.26, 0.079, 0.052)

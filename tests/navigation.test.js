@@ -89,6 +89,7 @@ const hits = [
   ['couch', 0.76, 2.3, -10, 0, -2.44 + radius, 2.3],
   ['bed', 0.76, 2.9, 10, 0, 4.7445 - radius, 2.9],
   ['island', 0, 2.9, 0, 10, 0, 4.738 - radius],
+  ['occupied stool', -0.806, 2.9, 0, 10, -0.806, 4.102 - radius],
   ['counter', 0, 6.28, 0, 10, 0, 6.934 - radius],
   ['foyer entrance wall', 4, 5.47, 0, 10, 4, 7.6 - radius],
   ['bathroom partition', 4, 6.35, 10, 0, 4.5 - radius, 6.35],

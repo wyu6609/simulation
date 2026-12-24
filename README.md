@@ -8,7 +8,7 @@ Sit at the desk and watch a pixel cursor launch William's live portfolio on the 
 
 The layout adapts the [Southampton one-bedroom plan in Newport](https://openlab.citytech.cuny.edu/urban-design-reference/files/2014/08/NEWPORT-JERSEY-CITY-CINDY-AND-CYNTHIA-ALONZO-.pdf#page=27). The living room and bedroom share the river frontage. Walk past the white kitchen island into the foyer to find the bathroom behind the bedroom.
 
-Four grey tabbies and the companion are based on the cats and passenger from [Pearl Garage](https://github.com/wyu6609/pearl-garage). She relaxes on the couch in blue pajamas, scrolling her phone and petting Miso. Look for Bean racing through the rooms or jumping up to either cat tree.
+Four grey tabbies and the companion are based on the cats and passenger from [Pearl Garage](https://github.com/wyu6609/pearl-garage). At the kitchen island, Miso sits beside the MacBook watching her type. Look for Bean racing through the rooms or jumping up to either cat tree.
 
 ## Controls
 
