@@ -3,11 +3,69 @@ import * as THREE from 'three'
 const { sin, cos, PI } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
 
+// Pearl Garage's four travel cats, in src/model/tripCats.js order.
+// The collars echo their carrier shells. Give even the darkest coat tabby bars.
 const coats = [
-  { name: 'Mochi', base: 0xff9d41, shade: 0xc85c22, bib: 0xffefd1, eyes: 0x66cfaf, collar: 0x249f99 },
-  { name: 'Miso', base: 0x9995ad, shade: 0x4e485c, bib: 0xfff4ef, eyes: 0xadd66e, collar: 0xff824e },
-  { name: 'Bean', base: 0x35354c, shade: 0x242032, bib: 0xfff7e7, eyes: 0xffc956, collar: 0xfd5976 },
-  { name: 'Yuzu', base: 0xfff2e1, shade: 0x603f41, bib: 0xfffaf0, eyes: 0x94cf73, collar: 0x5789e6 },
+  {
+    name: 'Mochi',
+    base: 0x57545a,
+    shade: 0x2b2932,
+    bib: 0xfffaf0,
+    eyes: 0xbebd8f,
+    collar: 0x83c6e6,
+    blaze: 6.1,
+    sock: 4.4,
+    pupil: 1.58,
+    tilt: -0.034,
+    ear: 0.072,
+    size: 1,
+    width: 1,
+  },
+  {
+    name: 'Miso',
+    base: 0x958980,
+    shade: 0x504b4c,
+    bib: 0xfff7e8,
+    eyes: 0xb6c38a,
+    collar: 0x999fa7,
+    blaze: 3.6,
+    sock: 2.7,
+    pupil: 1.72,
+    tilt: -0.207,
+    ear: 0.045,
+    size: 0.964,
+    width: 0.93,
+  },
+  {
+    name: 'Bean',
+    base: 0x746e68,
+    shade: 0x38343a,
+    bib: 0xe0d4bf,
+    eyes: 0xbbc495,
+    collar: 0xf48b3e,
+    blaze: 0,
+    sock: 11,
+    pupil: 1.97,
+    tilt: -0.065,
+    ear: 0.155,
+    size: 0.942,
+    width: 0.88,
+  },
+  {
+    name: 'Yuzu',
+    base: 0x908883,
+    shade: 0x4c484c,
+    bib: 0xfffcf5,
+    eyes: 0xcbbc91,
+    collar: 0xe6dcd2,
+    blaze: 4.3,
+    sock: 6.4,
+    pupil: 1.62,
+    tilt: 0.035,
+    ear: 0.356,
+    size: 0.992,
+    width: 0.97,
+  },
 ]
 
 // Model in centimetres. Each part uses a single rigid bone, so the face,
@@ -87,10 +145,9 @@ function buildRig(material) {
 
 function sculpt(rig, id) {
   const { joint, add, oval, line } = rig
-  const { base, shade, bib, eyes, collar } = coats[id]
+  const { base, shade, bib, eyes, collar, blaze, sock, pupil } = coats[id]
   const ink = 0x241728,
-    pink = 0xff8c96,
-    apricot = 0xed9145
+    pink = 0xff98a1
   const torso = joint(),
     head = joint(),
     lids = joint(head),
@@ -98,14 +155,13 @@ function sculpt(rig, id) {
   const ears = [],
     legs = [],
     tail = []
-  const tabby = id < 2,
-    calico = id === 3
+  const plain = blaze === 0
+  const chin = plain ? new THREE.Color(base).lerp(new THREE.Color(bib), 0.46) : bib
   const coat = (x, y, z) => {
-    if (y < -4) return bib
-    if (calico && x * x + (z + 6) ** 2 < 112) return shade
-    if (calico && x > 1 && z > 4) return apricot
+    if (y < -4) return chin
     const ring = Math.floor((Math.acos(clamp((z + 1.8) / 16.9, -1, 1)) * 20) / PI)
-    if (tabby && y > 1 && ring > 3 && ring < 17 && ring % 3 === 0) return shade
+    const flank = ring > 3 && ring < 17 && (ring + id) % (plain ? 2 : 3) === 0
+    if (y > 0 && (Math.abs(x) < 1.45 || (flank && y > 1.3 * sin(ring)))) return shade
     return base
   }
   const back = new THREE.SphereGeometry(1, 20, 20)
@@ -117,37 +173,32 @@ function sculpt(rig, id) {
       .rotateX(PI / 2)
       .translate(0, 0, -1.8),
   )
-  oval(torso, bib, 0, 0, 8.5, 7.5, 7.3, 7.8, 0, 12)
+  oval(torso, chin, 0, 0, 8.5, 7.5, 7.3, 7.8, 0, 12)
   oval(torso, collar, 0, 3.5, 9, 8.3, 2.6, 7.5, 0, 12)
   oval(torso, 0xffc046, 0, 2.1, 16.6, 1.55, 1.65, 1.3)
   line(torso, 0x995034, 0.16, [-0.9, 2, 17.65], [0.9, 2, 17.65])
 
-  const faceColor = (x, y) => {
-    if (y < -4.55 || (id === 2 && Math.abs(x) < 1.7 && y < 3)) return bib
-    if (calico && x < -2 && y > -2) return shade
-    if (calico && x > 2 && y > -2) return apricot
+  const faceColor = (x, y, z) => {
+    const a = Math.abs(x)
+    if (z > 0 && y < -1.7 - 0.37 * a) return chin
+    if (!plain && z > 0 && y < blaze && a < 0.55 + (blaze - y) * 0.34) return bib
+    if (y > 3.2 && a < 0.72) return shade
     return base
   }
-  oval(head, faceColor, 0, 0, 0, 10.6, 8.7, 8.6, 0, 20)
-  if (tabby) {
-    // The tapered M on the forehead wraps over the brow.
-    for (const i of [-1, 0, 1]) {
-      const stripe = new THREE.SphereGeometry(1, 8, 6)
-      stripe
-        .scale(0.83, 2.92, 0.59)
-        .rotateX(-0.87)
-        .rotateZ(-0.22 * i)
-      add(head, shade, stripe.translate(2.35 * i, 6.41, 5.64 - Math.abs(i) * 0.31))
-    }
-  }
+  oval(head, faceColor, 0, 0, 0, 10.6, 8.7, 8.6, 0, 32)
   for (const s of [-1, 1]) {
+    const stripe = new THREE.SphereGeometry(1, 8, 6)
+    stripe
+      .scale(0.83, 2.92, 0.59)
+      .rotateX(-0.87)
+      .rotateZ(-0.22 * s)
+    add(head, shade, stripe.translate(2.35 * s, 6.41, 5.33))
     const ear = joint(head)
     ears.push(ear)
-    const fur = calico ? (s < 0 ? shade : apricot) : base
     const outer = new THREE.ConeGeometry(5.05, 9.9, 5)
     add(
       ear,
-      fur,
+      base,
       outer
         .scale(1, 1, 0.76)
         .rotateZ(-s * 0.33)
@@ -167,13 +218,13 @@ function sculpt(rig, id) {
     const x = s * 4.32
     oval(lids, ink, x, 0, 7.5, 2.47, 2.86, 1.14, 0, 12)
     oval(lids, eyes, x, -0.27, 7.84, 2.22, 2.36, 1.07, 0, 12)
-    oval(lids, ink, x, 0.33, 8.34, 1.88, 2, 0.95, 0, 12)
+    oval(lids, ink, x, 0.33, 8.34, pupil, 2, 0.95, 0, 12)
     oval(lids, 0xffffff, x - 0.68, 1.18, 9.12, 0.73, 0.75, 0.31)
     oval(lids, 0xfff5dc, x + 0.89, -0.67, 9.14, 0.35, 0.35, 0.21)
     for (const a of [-1, 1]) {
       line(head, ink, 0.26, [x, 0.28, 8.35], [x + a * 1.83, -0.42, 8.14])
     }
-    oval(head, bib, s * 1.79, -2.73, 7.82, 2.79, 2.07, 1.38, 0, 12)
+    oval(head, chin, s * 1.79, -2.73, 7.82, 2.79, 2.07, 1.38, 0, 12)
     oval(head, 0xf38074, s * 6.83, -2.2, 6.11, 1.23, 0.53, 0.74)
     const smile = [
       [0, -2.43, 9.38],
@@ -182,10 +233,8 @@ function sculpt(rig, id) {
     ]
     line(head, ink, 0.17, smile[0], smile[1])
     line(head, ink, 0.17, smile[1], smile[2])
-    if (tabby) {
-      for (let i = 0; i < 2; i++) {
-        oval(head, shade, s * 8.97, 0.11 - i * 2.07, 3.53, 1.35, 0.48, 1.61, s * 0.24)
-      }
+    for (let i = 0; i < 2; i++) {
+      oval(head, shade, s * 8.97, 0.11 - i * 2.07, 3.53, 1.35, 0.48, 1.61, s * 0.24)
     }
     for (const i of [-1, 0, 1]) {
       line(head, 0xfff5dc, 0.091, [s * 4.6, -3 + i * 0.55, 7.67], [s * (12.4 - i * i), -3.69 + i * 2.47, 3.81])
@@ -201,18 +250,20 @@ function sculpt(rig, id) {
         shin = joint(),
         foot = joint()
       legs.push({ front, side, thigh, shin, foot })
-      const thighColor = calico && !front ? apricot : base
-      oval(thigh, thighColor, 0, -4, 0, front ? 3.25 : 4.85, 7.5, front ? 3.53 : 5.51)
-      oval(shin, base, 0, -4, 0, 2.87, 6.1, 2.88)
-      oval(foot, bib, 0, 0.1, 0, 3.28, 2.36, 4, 0, 12)
+      const bars = (_, y) => (y < -3.8 && y > -6.7 ? shade : base)
+      const cuff = (x, y) => (y < -sock ? bib : bars(x, y))
+      const paw = plain ? base : bib
+      oval(thigh, bars, 0, -4, 0, front ? 3.25 : 4.85, 7.5, front ? 3.53 : 5.51, 0, 12)
+      oval(shin, cuff, 0, -4, 0, 2.87, 6.1, 2.88, 0, 12)
+      oval(foot, paw, 0, 0.1, 0, 3.28, 2.36, 4, 0, 12)
       for (const i of [-1, 0, 1]) {
-        oval(foot, bib, i * 1.68, -0.46, 2.94 - i * i * 0.46, 1.32, 1.4, 1.37)
+        oval(foot, paw, i * 1.68, -0.46, 2.94 - i * i * 0.46, 1.32, 1.4, 1.37)
       }
     }
   }
   for (let i = 0; i < 12; i++) {
     const bone = joint()
-    const color = i >= 10 ? bib : i % 4 < 2 ? (calico ? apricot : base) : shade
+    const color = i >= 10 || i % 4 >= 2 ? shade : base
     const radius = 2.58 - i * 0.065
     const band = new THREE.CylinderGeometry(radius - 0.065, radius, 2.9, 8)
     add(bone, color, band.rotateX(-PI / 2).translate(0, 0, -1.45))
@@ -306,13 +357,15 @@ function shadowMaterial() {
 
 function makeCat(id, material, contact) {
   const root = new THREE.Group()
-  const name = coats[id].name
+  const { name, size, width, tilt: headTilt, ear: earAngle } = coats[id]
   root.name = name
+  root.scale.setScalar(size)
   const desk = id === 0,
     sofa = id === 1
   const rig = buildRig(material)
   const { torso, head, ears, lids, legs, tail, heart } = sculpt(rig, id)
   rig.finish(root)
+  head.scale.x = width
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.64), contact)
   shadow.rotation.x = -PI / 2
   shadow.position.y = 0.003
@@ -349,14 +402,14 @@ function makeCat(id, material, contact) {
     head.rotation.set(
       pitch + sin(t * 1.51) * 0.028 - love * 0.22,
       (desk ? 0.73 : 0) + 0.18 * sin(t * 0.81) + 0.14 * love,
-      0.063 * cos(t * 1.13) + 0.19 * love + 0.24 * sleep,
+      headTilt + 0.063 * cos(t * 1.13) + 0.19 * love + 0.24 * sleep,
       'YXZ',
     )
     ears.forEach((ear, i) => {
       const s = i * 2 - 1
       const twitch = Math.max(0, sin(t * 1.31 + i * 3)) ** 50
       ear.position.set(6.61 * s, 5.62, 0.6)
-      ear.rotation.z = -s * (0.21 * sleep + 0.27 * twitch + 0.34 * love)
+      ear.rotation.z = -s * (earAngle + 0.21 * sleep + 0.27 * twitch + 0.34 * love)
     })
     const blink = smoothstep(cos(1.54 * t - 3.4), 0.97, 0.998)
     lids.scale.y = Math.max(0.003, 1 - Math.max(blink, sleep, love))

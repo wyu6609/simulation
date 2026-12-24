@@ -9,7 +9,7 @@
   --light: #fff6d9;
   --sun: #ffda80;
   --gutter: clamp(16px, 2.45vw, 40px);
-  --bottom: max(24px, env(safe-area-inset-bottom));
+  --bottom: max(24px, calc(8px + env(safe-area-inset-bottom)));
   font:
     500 14px/1.3 'IBM Plex Mono',
     monospace;
@@ -72,8 +72,127 @@ input:focus-visible {
 #view.action {
   cursor: pointer;
 }
+#monitor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1440px;
+  height: 600px;
+  transform-origin: 0 0;
+  overflow: hidden;
+  pointer-events: none;
+  touch-action: auto;
+  isolation: isolate;
+}
+#desktopSite {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: white;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s;
+}
+#monitor.online #desktopSite {
+  opacity: 1;
+  pointer-events: auto;
+}
+#screenCursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  filter: drop-shadow(4px 5px 0 #17102a66);
+}
+#screenCursor:after {
+  content: '';
+  position: absolute;
+  left: -24px;
+  top: -24px;
+  width: 40px;
+  height: 40px;
+  border: 6px solid #fff4b3;
+  border-radius: 50%;
+  animation: click-flash 0.33s 1.64s both;
+}
+@keyframes click-flash {
+  from {
+    transform: scale(0.1);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  to {
+    transform: scale(4);
+    opacity: 0;
+  }
+}
+#monitor .opening {
+  display: none;
+}
+#monitor.waiting:not(.online) .opening {
+  display: grid;
+  place-items: center;
+  padding: 8%;
+  background: #14172e;
+  font-size: 32px;
+  text-align: center;
+  position: absolute;
+  inset: 0;
+}
+#monitor.zoomed {
+  inset: max(108px, 12vh) max(4vw, env(safe-area-inset-left)) max(110px, 12vh);
+  width: auto;
+  height: auto;
+  transform: none !important;
+  clip-path: none !important;
+  border: 7px solid var(--ink);
+  border-radius: 12px;
+  background: var(--ink);
+  box-shadow:
+    0 0 0 200vmax #120a25a6,
+    0 8px 28px #120a2550;
+  z-index: 2;
+}
+#monitor.zoomed .opening {
+  font-size: 16px !important;
+}
+#zoom:hover {
+  color: var(--sun);
+}
+#zoom[aria-pressed='true'] {
+  color: var(--sun);
+}
+#controls.zoomed .drag {
+  display: none;
+}
+@media (max-width: 680px), (max-height: 500px) {
+  #monitor.zoomed {
+    inset: max(72px, calc(62px + env(safe-area-inset-top))) max(10px, env(safe-area-inset-right))
+      max(78px, calc(64px + env(safe-area-inset-bottom))) max(10px, env(safe-area-inset-left));
+  }
+  #controls:not(.walking) .drag {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  #controls:not(.walking) .drag {
+    display: none;
+  }
+  #zoom svg {
+    display: none;
+  }
+}
 #game {
   background: linear-gradient(#775893, #f8998a 45%, #251e34);
+}
+@supports (height: 100dvh) {
+  #view,
+  #game {
+    height: 100dvh;
+  }
 }
 #game:after {
   position: absolute;
@@ -88,15 +207,15 @@ input:focus-visible {
 #controls,
 header {
   position: absolute;
-  left: max(var(--gutter), env(safe-area-inset-left));
-  right: max(var(--gutter), env(safe-area-inset-right));
+  left: max(var(--gutter), calc(8px + env(safe-area-inset-left)));
+  right: max(var(--gutter), calc(8px + env(safe-area-inset-right)));
   display: flex;
   align-items: center;
   pointer-events: none;
   z-index: 2;
 }
 header {
-  top: max(var(--gutter), env(safe-area-inset-top));
+  top: max(var(--gutter), calc(8px + env(safe-area-inset-top)));
   justify-content: space-between;
 }
 .identity {
@@ -260,6 +379,7 @@ kbd {
 }
 dialog {
   color: inherit;
+  touch-action: pan-y;
   max-width: min(94vw, 430px);
   width: 100%;
   padding: 24px;
@@ -357,7 +477,7 @@ input[type='checkbox'] {
 }
 @media (max-width: 680px), (max-height: 500px) {
   :root {
-    --bottom: max(16px, env(safe-area-inset-bottom));
+    --bottom: max(16px, calc(7px + env(safe-area-inset-bottom)));
     --gutter: 14px;
     font-size: 12px;
   }

@@ -6,7 +6,7 @@ const byId = (id) => document.getElementById(id)
 const deskPitch = -0.169
 const standing = { x: 0.76, z: 2.02, y: 1.62, yaw: 2.12, pitch: -0.26 }
 
-export function setupControls({ view, camera, desk, pets, obstacles }) {
+export function setupControls({ view, camera, desk, pets, computer, obstacles }) {
   const controls = byId('controls'),
     pose = byId('pose'),
     joy = byId('joy')
@@ -23,6 +23,7 @@ export function setupControls({ view, camera, desk, pets, obstacles }) {
     distance = 0,
     bob = 0
   reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  computer.sit(reduced.checked)
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
   const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root)]
@@ -30,17 +31,23 @@ export function setupControls({ view, camera, desk, pets, obstacles }) {
     camera.aspect = aspect
     const narrow = clamp((1.65 - aspect) / 1.2, 0, 1)
     const oldPitch = seat.pitch
-    seat.z = 1.63 + 0.73 * narrow * narrow
-    seat.pitch = deskPitch + 0.112 * narrow
+    // Hold the central display at about 90% of a portrait phone's width.
+    // Pan to reach the outer desk instead of squeezing it all into one shot.
+    const phone = smoothstep(1 - aspect, 0, 0.55)
+    const short = view.clientHeight <= 510 && aspect > 1.4
+    seat.z = 1.63 + 0.22 * phone - (short ? 0.09 : 0)
+    seat.x = 0.015 * phone
+    seat.pitch = deskPitch + 0.033 * phone
     if (!walking) {
       player.z = seat.z
+      player.x = seat.x
       if (Math.abs(player.pitch - oldPitch) < 0.05) player.pitch = seat.pitch
     }
     camera.fov = walking
-      ? lerp(69, 82, narrow)
+      ? lerp(69, 64, narrow)
       : Math.min(
-          88,
-          Math.max(lerp(58, 74, narrow), (2 * Math.atan(0.817 / ((seat.z - 0.63) * aspect)) * 180) / Math.PI),
+          86,
+          Math.max(lerp(58, 68, narrow), (2 * Math.atan(0.49 / ((seat.z - 0.53) * aspect)) * 180) / Math.PI),
         )
     if (transition) transition.toFov = camera.fov
     camera.updateProjectionMatrix()
@@ -62,9 +69,12 @@ export function setupControls({ view, camera, desk, pets, obstacles }) {
     if (manual.open) return
     clear()
     walking = !walking
+    if (walking) computer.stand()
+    else computer.sit(reduced.checked)
     desk.seat.visible = walking && reduced.checked
     const start = { ...player }
     Object.assign(player, walking ? standing : seat)
+    if (walking) player.yaw = lerp(standing.yaw, 1.63, smoothstep(1.3 - camera.aspect, 0, 0.75))
     const fov = camera.fov
     resize(camera.aspect)
     transition = null
@@ -113,6 +123,7 @@ export function setupControls({ view, camera, desk, pets, obstacles }) {
     'ArrowDown',
     'ArrowUp',
     'KeyE',
+    'KeyZ',
     'KeyR',
   ]
   window.addEventListener('keydown', (e) => {
@@ -121,6 +132,8 @@ export function setupControls({ view, camera, desk, pets, obstacles }) {
     if (manual.open || !handled.includes(e.code)) return
     e.preventDefault()
     if (e.code === 'KeyE' && !e.repeat) changePose()
+    if (!walking && !e.repeat && (e.code === 'KeyZ' || (e.code === 'KeyR' && computer.zoomed)))
+      computer.toggleZoom()
     if (e.code === 'KeyR') {
       player.yaw = 0
       player.pitch = walking ? -0.13 : seat.pitch
@@ -142,7 +155,7 @@ export function setupControls({ view, camera, desk, pets, obstacles }) {
     // Block interaction through walls, the chair or other opaque furnishings.
     const threshold = found.distance - 0.005
     if (walking && ray.intersectObjects(blockers, false).some((i) => i.distance < threshold)) return null
-    if (found.object === desk.screen) return byId('portfolio')
+    if (found.object === desk.screen) return desk.screen
     let obj = found.object
     while (obj.parent && !hitTargets.includes(obj)) obj = obj.parent
     return pets.cats.find((cat) => cat.root === obj)
@@ -175,7 +188,10 @@ export function setupControls({ view, camera, desk, pets, obstacles }) {
     const target = !drag.moved && hit(e.clientX, e.clientY)
     drag = null
     if (target?.pet) target.pet()
-    else if (target) target.click()
+    else if (target === desk.screen) {
+      if (walking) changePose()
+      else computer.open()
+    }
   })
   view.addEventListener('lostpointercapture', () => {
     drag = null
@@ -201,7 +217,7 @@ export function setupControls({ view, camera, desk, pets, obstacles }) {
   joy.addEventListener('lostpointercapture', stopStick)
   const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
   function update(dt) {
-    if (!manual.open) {
+    if (!manual.open && !computer.zoomed) {
       look(axis('ArrowRight', 'ArrowLeft') * dt * 1.9, axis('ArrowDown', 'ArrowUp') * dt * 1.4)
       if (walking) {
         const forward = axis('KeyW', 'KeyS') - stick.y

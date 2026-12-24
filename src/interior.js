@@ -415,11 +415,12 @@ export function createInterior(scene) {
   for (const side of [-1, 1]) {
     const z = 2.32 + side * 1.082
     box(sage, -2.91, 0.46, z, 0.95, 0.442, 0.178, 0.061)
-    box(side === 1 ? gold : rust, -2.956, 0.637, z - side * 0.238, 0.224, 0.39, 0.415, 0.085, [
-      -side * 0.32,
-      0,
-      0.25,
-    ])
+    if (side === 1) {
+      box(gold, -2.956, 0.637, z - 0.238, 0.224, 0.39, 0.415, 0.085, [-0.32, 0, 0.25])
+    } else {
+      // Lay the second pillow on the armrest to clear the seated elbow.
+      box(rust, -2.845, 0.742, z, 0.408, 0.152, 0.334, 0.068, [-0.08, 0.06, -0.027])
+    }
   }
   box(cream, -2.687, 0.483, 3.009, 0.517, 0.051, 0.442, 0.023)
   box(cream, -2.424, 0.341, 3.009, 0.04, 0.3, 0.442, 0.012)

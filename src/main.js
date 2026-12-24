@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { createSkyline } from './skyline.js'
 import { createInterior } from './interior.js'
 import { createCats } from './cats.js'
+import { createCompanion } from './companion.js'
+import { createComputer } from './computer.js'
 import { createDesk } from './desk.js'
 import { displays } from './displays.js'
 import { setupControls } from './controls.js'
@@ -9,7 +11,7 @@ import { setupControls } from './controls.js'
 const view = document.querySelector('#view')
 const loading = document.querySelector('#loading')
 
-function lightApartment(scene, renderer) {
+function lightApartment(scene, renderer, compact) {
   scene.add(new THREE.HemisphereLight(0xffefd9, 0x9787c0, 1.95))
   const sun = new THREE.DirectionalLight(0xffce90, 2.25)
   sun.position.set(4.2, 5.2, -6)
@@ -21,7 +23,8 @@ function lightApartment(scene, renderer) {
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
   sun.castShadow = true
-  sun.shadow.mapSize.set(2048, 2048)
+  const shadowSize = compact ? 1024 : 2048
+  sun.shadow.mapSize.set(shadowSize, shadowSize)
   Object.assign(sun.shadow.camera, { left: -7, right: 7, bottom: -5, top: 5, near: 0.5, far: 22 })
   sun.shadow.normalBias = 0.009
   sun.shadow.bias = -0.00024
@@ -35,10 +38,11 @@ function lightApartment(scene, renderer) {
 }
 
 async function start() {
+  const touch = window.matchMedia('(any-pointer: coarse)').matches
   const renderer = new THREE.WebGLRenderer({
     canvas: view,
     antialias: false,
-    powerPreference: 'high-performance',
+    powerPreference: touch ? 'default' : 'high-performance',
   })
   const camera = new THREE.PerspectiveCamera(58, 1, 0.018, 3000)
   camera.rotation.order = 'YXZ'
@@ -49,20 +53,38 @@ async function start() {
   const obstacles = createInterior(scene)
   const desk = createDesk(scene, textures)
   const pets = createCats(scene)
-  lightApartment(scene, renderer)
-  const game = setupControls({ view, camera, desk, pets, obstacles: [...obstacles, ...desk.obstacles] })
+  const companion = createCompanion(scene)
+  obstacles.push({ x: -2.31, z: 1.69, w: 0.35, d: 0.37 })
+  lightApartment(scene, renderer, touch)
+  const computer = createComputer(desk.screen, camera, view)
+  const game = setupControls({ view, camera, desk, pets, computer, obstacles: [...obstacles, ...desk.obstacles] })
+  // Keep the DOM and live portfolio at native resolution. Only the game's
+  // drawing buffer adapts to performance, with a lower cap on high-DPI phones.
+  let quality = 1,
+    samples = 0,
+    seconds = 0
+  function sizeBuffer(w, h) {
+    const pixels = touch ? 850_000 : 1_670_000
+    const scale = quality * Math.min(devicePixelRatio, Math.sqrt(pixels / (w * h)), touch ? 1.45 : 1)
+    renderer.setSize(Math.round(w * scale), Math.round(h * scale), false)
+  }
   function resize() {
     const w = view.clientWidth,
       h = view.clientHeight
-    const scale = Math.min(devicePixelRatio, Math.sqrt(1_670_000 / (w * h)), w < 760 ? 1.55 : 1)
-    renderer.setSize(Math.round(w * scale), Math.round(h * scale), false)
+    if (!w || !h) return
+    samples = seconds = 0
+    sizeBuffer(w, h)
     game.resize(w / h)
   }
   window.addEventListener('resize', resize)
   resize()
+  const companionBounds = new THREE.Sphere(new THREE.Vector3(-2.55, 0.75, 1.7), 1)
+  const frustum = new THREE.Frustum()
+  const vp = new THREE.Matrix4()
   let last = performance.now(),
     time = 0
   function draw(now) {
+    if (document.hidden) return
     const dt = Math.min(0.085, Math.max(0, (now - last) * 0.001))
     last = now
     time += dt
@@ -70,7 +92,25 @@ async function start() {
     textures.update()
     sky(time)
     pets.update(time, dt)
+    camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    // No skinning or phone-feed work while the sofa is behind the viewer.
+    if (frustum.intersectsSphere(companionBounds)) companion(time, dt)
+    if (touch && dt > 0) {
+      samples++
+      seconds += dt
+      if (samples >= 30 && seconds >= 1.5) {
+        const fps = samples / seconds
+        const next = fps < 29 ? Math.max(0.68, quality - 0.16) : fps > 53 ? Math.min(1, quality + 0.08) : quality
+        if (quality !== next) {
+          quality = next
+          sizeBuffer(view.clientWidth, view.clientHeight)
+        }
+        samples = seconds = 0
+      }
+    }
     renderer.render(scene, camera)
+    computer.project()
   }
   draw(last)
   loading.hidden = true

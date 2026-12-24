@@ -4,21 +4,25 @@
 
 A first-person, retro Three.js tour of a one-bedroom apartment in Newport, Jersey City. Start at the desk on the eighth floor, overlooking a stylized Hudson River and Lower Manhattan at sunset. A ferry crosses the water while four cats nap, stretch and roam the living room.
 
-The curved 38-inch display opens William's portfolio. The portrait monitor shows Eastern time. The yellow link at the top works from anywhere in the apartment, including when WebGL is unavailable.
+Sit at the desk and watch a pixel cursor launch William's live portfolio on the curved 38-inch display. Browse the actual site without leaving the room. The portrait monitor shows Eastern time. The yellow link at the top opens the portfolio in a new tab from anywhere in the apartment, including when WebGL is unavailable.
+
+Four grey tabbies and the companion scrolling through her phone on the couch are based on the cats and passenger from [Pearl Garage](https://github.com/wyu6609/pearl-garage).
 
 ## Controls
 
 | Action | Desktop | Touch |
 | --- | --- | --- |
 | Stand up or return to the desk | E or the bottom button | Tap the bottom button |
-| Look | Drag or use arrow keys | Swipe |
+| Look | Drag outside the screen or use arrow keys | Swipe outside the screen |
 | Walk | WASD | Left joystick |
 | Pet a cat | Click | Tap |
-| Visit the portfolio | Click the curved display or the yellow link | Tap either |
+| Browse on the monitor | Click or scroll on screen | Tap or swipe on screen |
+| Enlarge the monitor | Z or Zoom in | Tap Zoom in |
+| Open the full website | Click the yellow link | Tap the yellow link |
 | Settings | ? | Tap ? |
 | Recenter | R | Return to the desk |
 
-Settings include look sensitivity, reduced camera motion and fullscreen where the browser supports it.
+After browsing, click outside the monitor to give keyboard focus back to the game. The bottom buttons work in both modes. Settings include look sensitivity, reduced camera motion and fullscreen where the browser supports it.
 
 ## Development
 
@@ -29,7 +33,7 @@ npm ci
 npm run dev
 ```
 
-The app is static. Vite builds relative asset paths for hosting under `/simulation/`. Textures, geometry, lighting, cat animation and hit testing run in the browser. The portfolio portrait is a local copy of the pixel avatar from [yuwilliam.com](https://yuwilliam.com/).
+Vite builds relative asset paths for hosting under `/simulation/`. A single live iframe is projected into the curved screen outline while seated. It stays mounted while walking so the next visit resumes where you left off. Zoom switches the same frame to a responsive reading view. The launch screen uses the pixel avatar from [yuwilliam.com](https://yuwilliam.com/). The live site requires a network connection.
 
 ## Verification
 
@@ -40,7 +44,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The navigation tests exercise the collision bounds of the rendered apartment. Playwright tests the production build on desktop and a simulated touch phone. Local builds intercept the outgoing portfolio tab to verify its destination. Set `SIMULATION_URL` to the published URL, including its trailing slash, to test Pages and verify that the real portfolio homepage opens.
+The navigation tests exercise the collision bounds of the rendered apartment. Playwright covers desktop and emulated touch devices, including high-density displays, rotation and two-finger controls. Local runs use an isolated page in the monitor. Set `SIMULATION_URL` to the published URL, including its trailing slash, to verify the live portfolio, its Projects page and the external link.
 
 ## Deployment
 

@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test'
 
-const destination = 'https://yuwilliam.com/'
-const live = Boolean(process.env.SIMULATION_URL)
+const destination = 'https://www.yuwilliam.com/'
+const projectsURL = new URL('/projects', destination).href
+const live = process.env.SIMULATION_URL
 const errors = new WeakMap()
+const ready = { timeout: 25_000 }
 
 test.beforeEach(async ({ page, context }) => {
   errors.set(page, [])
@@ -13,11 +15,25 @@ test.beforeEach(async ({ page, context }) => {
   page.on('response', (r) => {
     if (r.status() >= 400) errors.get(page).push(r.status() + ' ' + r.url())
   })
-  // Confirm the tab destination without pulling a second website into CI.
-  if (!live) await context.route(destination, (route) => route.fulfill({ body: 'Portfolio' }))
-  await page.goto('./')
+  // Exercise a real cross-origin browsing context without a network dependency in CI.
+  if (!live) {
+    await context.route('https://www.yuwilliam.com/**', (route) => {
+      const url = route.request().url()
+      if (url !== destination && url !== projectsURL) return route.fulfill({ status: 404 })
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><link rel="icon" href="data:,"><style>
+          body { margin: 0; min-height: 200vh; font: 24px system-ui; text-align: center }
+          nav { padding: 24px }
+        </style><nav><a href="/projects">Projects</a></nav>
+        <h1>${url === projectsURL ? 'Projects' : 'William Yu'}</h1>`,
+      })
+    })
+  }
+  await page.goto(live || './', { waitUntil: 'domcontentloaded' })
   await expect(page.locator('#controls')).toBeVisible({ timeout: 25_000 })
   await expect(page.locator('#portfolio')).toHaveAttribute('href', destination)
+  await expect(page.locator('#portfolio')).toHaveAttribute('target', '_blank')
   await expect(page.locator('#view')).toBeVisible()
 })
 
@@ -25,17 +41,36 @@ test.afterEach(async ({ page }) => {
   expect(errors.get(page)).toEqual([])
 })
 
-async function opensSite(page, action) {
-  // Both controls open an isolated tab with noopener. Observe new tabs at the
-  // context level so a cross-origin navigation needs no opener relationship.
-  const [site] = await Promise.all([page.context().waitForEvent('page', { timeout: 30_000 }), action()])
-  if (live) {
-    await expect(site).toHaveURL('https://www.yuwilliam.com/', { timeout: 20_000 })
-    await expect(site.getByRole('heading', { name: /William Yu/ })).toBeVisible({ timeout: 20_000 })
-  } else {
-    await expect(site).toHaveURL(destination)
-  }
+async function opensSite(page) {
+  const [site] = await Promise.all([
+    page.context().waitForEvent('page', { timeout: 30_000 }),
+    page.locator('#portfolio').click(),
+  ])
+  await expect(site).toHaveURL(destination, ready)
+  await expect(site.getByRole('heading', { name: /William Yu/ })).toBeVisible(ready)
   await site.close()
+}
+
+async function waitForMonitor(page) {
+  await expect(page.locator('#monitor')).toBeVisible(ready)
+  await expect(page.locator('#screenCursor')).toBeHidden(ready)
+  await expect(page.locator('#monitor #desktopSite')).toBeInViewport(ready)
+}
+
+// Browser automation can misplace clicks inside perspective-transformed iframes.
+// Project the real in-frame link center through the same CSS transform as the browser.
+async function projectsPoint(page) {
+  const link = page.frameLocator('#desktopSite').getByRole('link', { name: 'Projects', exact: true }).first()
+  await expect(link).toBeVisible(ready)
+  const center = await link.evaluate((node) => {
+    const r = node.getBoundingClientRect()
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+  })
+  return page.locator('#monitor').evaluate((node, { x, y }) => {
+    const matrix = new DOMMatrix(getComputedStyle(node).transform)
+    const point = matrix.transformPoint({ x, y })
+    return { x: node.offsetLeft + point.x / point.w, y: node.offsetTop + point.y / point.w }
+  }, center)
 }
 
 // Read just the center patch at the next draw. A changing camera should replace
@@ -64,12 +99,44 @@ async function patch(page) {
   )
 }
 
-test('the curved screen and the persistent link both open the portfolio', async ({ page }) => {
+test('the monitor browses projects and keeps its page through zoom and walking', async ({ page }) => {
   await expect(page.locator('#pose')).toContainText('Stand up')
-  await opensSite(page, () => page.mouse.click(460, 405))
+  await waitForMonitor(page)
+  const frame = page.locator('#desktopSite')
+  const site = await (await frame.elementHandle()).contentFrame()
+  await expect(site.getByRole('heading', { name: /William Yu/ })).toBeVisible(ready)
+  expect(site.url()).toBe(destination)
+  const { x, y } = await projectsPoint(page)
+  await page.mouse.click(x, y)
+  await expect.poll(() => new URL(site.url()).pathname, ready).toMatch(/^\/projects\/?$/)
+  expect(page.context().pages()).toHaveLength(1)
+  if (!live) {
+    await expect(site.getByRole('heading', { name: 'Projects' })).toBeVisible()
+    await page.mouse.wheel(0, 400)
+    await expect.poll(() => site.evaluate(() => window.scrollY), ready).toBeGreaterThan(0)
+  }
+  const zoom = page.locator('#zoom')
+  const width = (await frame.boundingBox()).width
+  await zoom.click()
+  await expect(zoom).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(async () => (await frame.boundingBox())?.width, ready).toBeGreaterThan(width)
+  await zoom.click()
+  await expect(zoom).toHaveAttribute('aria-pressed', 'false')
+  await page.locator('#pose').click()
+  await expect(page.locator('#pose')).toContainText('Sit down')
+  await expect(page.locator('#monitor')).toBeHidden(ready)
+  await expect(zoom).toBeHidden()
+  await page.locator('#pose').click()
+  await waitForMonitor(page)
+  expect(site.isDetached()).toBe(false)
+  expect(new URL(site.url()).pathname).toMatch(/^\/projects\/?$/)
+  if (!live) expect(await site.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+})
+
+test('the direct portfolio link opens a separate tab while walking', async ({ page }) => {
   await page.keyboard.press('e')
   await expect(page.locator('#pose')).toContainText('Sit down')
-  await opensSite(page, () => page.locator('#portfolio').click())
+  await opensSite(page)
 })
 
 test('keyboard movement and drag change the scene, and sitting restores the desk', async ({ page }) => {
@@ -101,9 +168,10 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   expect(await patch(page)).toEqual(home)
 })
 
-test('cat and screen have separate interaction targets, dragging the screen does not open it', async ({
+test('cat and monitor have separate interaction targets, dragging the screen opens no new tab', async ({
   page,
 }) => {
+  await waitForMonitor(page)
   await page.mouse.move(1005, 535)
   await expect(page.locator('#view')).toHaveClass(/action/)
   await page.mouse.click(1005, 535)
@@ -118,34 +186,156 @@ test('cat and screen have separate interaction targets, dragging the screen does
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
-  test('phone can open the screen, stand, walk with a joystick and sit', async ({ page }) => {
+  test('phone can use the monitor, stand, walk with a joystick and sit', async ({ page }) => {
     const logo = await page.locator('.identity').boundingBox()
     const link = await page.locator('#portfolio').boundingBox()
     expect(logo.x + logo.width).toBeLessThan(link.x)
-    await opensSite(page, () => page.touchscreen.tap(175, 422))
+    await waitForMonitor(page)
+    const panel = await page.locator('#monitor').boundingBox()
+    expect(panel.width / page.viewportSize().width).toBeGreaterThan(0.86)
+    expect(panel.x).toBeGreaterThan(0)
+    expect(panel.x + panel.width).toBeLessThan(page.viewportSize().width)
+    if (!live) {
+      const { x, y } = await projectsPoint(page)
+      await page.touchscreen.tap(x, y)
+      await expect(page.frameLocator('#desktopSite').getByRole('heading', { name: 'Projects' })).toBeVisible(
+        ready,
+      )
+    }
+    await page.locator('#zoom').tap()
+    await expect(page.locator('#zoom')).toHaveAttribute('aria-pressed', 'true')
+    await page.locator('#zoom').tap()
+    await expect(page.locator('#zoom')).toHaveAttribute('aria-pressed', 'false')
     await page.locator('#help').tap()
     await page.locator('#reduce').check()
     await page.getByRole('button', { name: 'Close controls' }).tap()
     await page.locator('#pose').tap()
     await expect(page.locator('#joy')).toBeVisible()
+    await expect(page.locator('#monitor')).toBeHidden(ready)
     const joy = await page.locator('#joy').boundingBox()
     const before = await patch(page)
     const cdp = await page.context().newCDPSession(page)
     const touch = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
     const x = joy.x + joy.width / 2,
       y = joy.y + joy.height / 2
-    await touch('touchStart', [{ x, y }])
-    await touch('touchMove', [{ x, y: y - 35 }])
+    const stick = { id: 1, x, y }
+    const look = { id: 2, x: 310, y: 390 }
+    await touch('touchStart', [stick, look])
     try {
+      stick.y -= 35
+      await touch('touchMove', [stick, look])
       await expect.poll(() => patch(page), { timeout: 8000 }).not.toEqual(before)
+      // Keep the joystick finger down but centered to isolate the camera drag.
+      stick.y = y
+      await touch('touchMove', [stick, look])
+      const walked = await patch(page)
+      look.x -= 125
+      await touch('touchMove', [stick, look])
+      await expect.poll(() => patch(page), { timeout: 8000 }).not.toEqual(walked)
+      const turned = await patch(page)
+      // The second finger can still turn while the joystick is deflected.
+      stick.y -= 35
+      look.x += 105
+      look.y -= 45
+      await touch('touchMove', [stick, look])
+      const thumb = await page.locator('#joy span').boundingBox()
+      expect(thumb.y + thumb.height / 2).toBeLessThan(y - 15)
+      await expect.poll(() => patch(page), { timeout: 8000 }).not.toEqual(turned)
     } finally {
       await touch('touchEnd')
     }
     await page.locator('#pose').tap()
     await expect(page.locator('#joy')).toBeHidden()
+    await waitForMonitor(page)
     await expect(page.locator('#portfolio')).toBeVisible()
     await page.setViewportSize({ width: 844, height: 390 })
     await expect(page.locator('#pose')).toBeInViewport()
     await expect(page.locator('#portfolio')).toBeInViewport()
+  })
+})
+
+test.describe('high-density touch layouts', () => {
+  test.use({
+    viewport: { width: 320, height: 568 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 3,
+    reducedMotion: 'reduce',
+  })
+  test('the desk and walking controls fit phones and tablets in both orientations', async ({ page }) => {
+    test.setTimeout(120_000)
+    await waitForMonitor(page)
+    await expect(page.locator('#monitor')).toHaveClass(/\bonline\b/, ready)
+    const sizes = [
+      [320, 568],
+      [360, 800],
+      [375, 667],
+      [390, 844],
+      [430, 932],
+      [568, 320],
+      [844, 390],
+      [932, 430],
+      [768, 1024],
+      [1024, 768],
+    ]
+    // Keep one WebGL context and one live iframe. Turn around at the last size
+    // so testing the walking layout costs just one change of pose.
+    for (const walking of [false, true]) {
+      if (walking) {
+        await page.locator('#pose').tap()
+        await expect(page.locator('#joy')).toBeVisible()
+        await expect(page.locator('#monitor')).toBeHidden()
+      }
+      for (const [width, height] of walking ? [...sizes].reverse() : sizes) {
+        await page.setViewportSize({ width, height })
+        const issues = await page.evaluate(
+          async ({ width, height, walking }) => {
+            // Let resize and the next Three.js projection finish, then sample all geometry at once.
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            const issues = []
+            const canvas = document.querySelector('#view')
+            if (innerWidth !== width || innerHeight !== height || devicePixelRatio !== 3)
+              issues.push('unexpected viewport or pixel ratio')
+            if (canvas.clientWidth !== width || canvas.clientHeight !== height)
+              issues.push('canvas does not fill the viewport')
+            const targets = [
+              '.identity',
+              '#portfolio',
+              '#pose',
+              '#help',
+              ...(walking ? ['#joy'] : ['#zoom', '#monitor']),
+            ]
+            const boxes = []
+            for (const selector of targets) {
+              const node = document.querySelector(selector)
+              const rect = node.getBoundingClientRect()
+              const { left, top, right, bottom } = rect
+              if (
+                !rect.width ||
+                !rect.height ||
+                left < -1 ||
+                top < -1 ||
+                right > width + 1 ||
+                bottom > height + 1
+              )
+                issues.push(selector + ' hidden or clipped')
+              const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+              if (selector !== '.identity' && !node.contains(hit)) issues.push(selector + ' cannot receive touch')
+              if (selector === '#monitor' && width <= 430 && height > width && rect.width < width * 0.85)
+                issues.push('monitor occupies less than 85% of the portrait phone width')
+              for (const [name, other] of boxes) {
+                const dx = Math.min(right, other.right) - Math.max(left, other.left)
+                const dy = Math.min(bottom, other.bottom) - Math.max(top, other.top)
+                if (dx > 1 && dy > 1) issues.push(selector + ' overlaps ' + name)
+              }
+              boxes.push([selector, rect])
+            }
+            return issues
+          },
+          { width, height, walking },
+        )
+        expect(issues, `${width}x${height} ${walking ? 'walking' : 'seated'}`).toEqual([])
+      }
+    }
   })
 })

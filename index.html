@@ -20,6 +20,20 @@
         tabindex="0"
         aria-label="Apartment. Drag to look, press E to stand or return to the desk. Move using WASD or the on-screen joystick. Press ? for controls."
       ></canvas>
+      <div id="monitor" hidden>
+        <iframe
+          id="desktopSite"
+          title="William Yu's interactive portfolio"
+          allow="fullscreen"
+          tabindex="-1"
+        ></iframe>
+        <div id="screenCursor" aria-hidden="true" hidden>
+          <svg viewBox="0 0 32 38" width="60" height="72" shape-rendering="crispEdges">
+            <path d="M1 1v31l8-7 6 12 7-4-6-11h11Z" stroke="#13172b" stroke-width="3" fill="#fffde5" />
+          </svg>
+        </div>
+        <p class="opening">Opening portfolio…</p>
+      </div>
       <div class="status" id="loading" role="status"><span></span>Entering the apartment</div>
       <header>
         <div class="identity">
@@ -31,7 +45,7 @@
         </div>
         <a
           id="portfolio"
-          href="https://yuwilliam.com/"
+          href="https://www.yuwilliam.com/"
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Visit yuwilliam.com, opens in a new tab"
@@ -46,6 +60,12 @@
         <nav aria-label="Simulation controls">
           <div id="move" hidden><kbd>WASD</kbd> Move</div>
           <button type="button" id="pose" aria-keyshortcuts="e"><kbd>E</kbd><span>Stand up</span></button>
+          <button id="zoom" type="button" aria-pressed="false" aria-controls="desktopSite" aria-keyshortcuts="z">
+            <svg viewBox="0 0 18 18" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M2 7V2h5m4 0h5v5m0 4v5h-5m-4 0H2v-5" />
+            </svg>
+            <span>Zoom in</span>
+          </button>
           <div class="drag">
             <svg width="16" height="20" viewBox="0 0 16 20" fill="none" aria-hidden="true">
               <rect x="1.5" y="1.5" width="13" height="17" rx="6" stroke="currentColor" stroke-width="2" />
@@ -70,8 +90,12 @@
             <dd>WASD or touch joystick</dd>
             <dt>Pet a cat</dt>
             <dd>Tap or click the cat</dd>
-            <dt>Open portfolio</dt>
-            <dd>Click the curved screen</dd>
+            <dt>Use computer</dt>
+            <dd>Click or scroll on screen</dd>
+            <dt>Enlarge page</dt>
+            <dd>Z or Zoom in</dd>
+            <dt>Resume controls</dt>
+            <dd>Click outside the screen</dd>
             <dt>Center view</dt>
             <dd>R</dd>
           </dl>
