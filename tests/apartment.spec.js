@@ -171,6 +171,9 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   await page.locator('#reduce').check()
   await page.keyboard.press('Escape')
   const home = await patch(page)
+  const screen = page.locator('#monitor')
+  const framing = await screen.evaluate((node) => node.style.transform)
+  expect(framing).toBeTruthy()
   expect(home[3]).toBe(255)
   await page.keyboard.press('e')
   await expect(page.locator('#move')).toBeVisible()
@@ -190,7 +193,12 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   expect(await patch(page)).not.toEqual(walk)
   await page.keyboard.press('e')
   await expect(page.locator('#move')).toBeHidden()
-  expect(await patch(page)).toEqual(home)
+  // Adaptive resolution can change subpixel texture samples by a shade.
+  // The physical camera projection and the interactive panel must match exactly.
+  await expect(screen).toBeVisible(ready)
+  await expect.poll(() => screen.evaluate((node) => node.style.transform)).toBe(framing)
+  const restored = await patch(page)
+  expect(Math.max(...restored.map((value, i) => Math.abs(value - home[i])))).toBeLessThanOrEqual(2)
 })
 
 test('cat and monitor have separate interaction targets, dragging the screen opens no new tab', async ({
@@ -217,30 +225,32 @@ test('cat and monitor have separate interaction targets, dragging the screen ope
   await expect(page.locator('#portfolio')).toBeVisible()
 })
 
-async function useCouch(page, mobile) {
-  const sit = page.locator('#couch')
+async function useFurniture(page, mobile, action, yaw) {
+  const sit = page.locator('#rest')
   const pose = page.locator('#pose')
   const move = page.locator(mobile ? '#joy' : '#move')
   const press = (button, key) => mobile ? button.tap() : page.keyboard.press(key)
   await expect(sit).toBeHidden()
   await press(pose, 'e')
   await expect(move).toBeVisible()
-  // Look down the clear aisle from the desk. Movement stops at the
-  // cushions, so this works with slow software rendering on CI too.
+  // Aim from the desk either along the sofa aisle or through the bedroom
+  // doorway. Both routes end at the furniture, even on slow CI renderers.
   await page.keyboard.press('r')
   const { width, height } = page.viewportSize()
-  await page.mouse.move(width * 0.85, height / 2)
+  const start = width * (yaw > 0 ? 0.85 : 0.1)
+  await page.mouse.move(start, height / 2)
   await page.mouse.down()
-  await page.mouse.move(width * 0.85 - Math.max(590, width) * Math.PI / 7.6, height / 2)
+  await page.mouse.move(start - Math.max(590, width) * yaw / 3.8, height / 2)
   await page.mouse.up()
   await page.keyboard.down('w')
   try {
     await expect(sit).toBeVisible(ready)
+    await expect(sit).toContainText(action)
   } finally {
     await page.keyboard.up('w')
   }
   await press(sit, 'f')
-  await expect(pose).toContainText('Stand up')
+  await expect(pose).toContainText(action === 'Lie in bed' ? 'Get up' : 'Stand up')
   await expect(sit).toBeHidden()
   await expect(move).toBeHidden()
   await expect(page.locator('#monitor')).toBeHidden()
@@ -253,13 +263,16 @@ async function useCouch(page, mobile) {
 }
 
 test('sit on the couch with F and stand back up with E', async ({ page }) => {
-  await useCouch(page, false)
+  await useFurniture(page, false, 'Sit on couch', Math.PI / 2)
 })
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   test('tap to sit on the couch, rotate, stand and return to the desk', async ({ page }) => {
-    await useCouch(page, true)
+    await useFurniture(page, true, 'Sit on couch', Math.PI / 2)
+  })
+  test('walk through the pocket door, lie in bed and get up in landscape', async ({ page }) => {
+    await useFurniture(page, true, 'Lie in bed', -1.88)
   })
   test('phone can use the monitor, stand, walk with a joystick and sit', async ({ page }) => {
     const logo = await page.locator('.identity').boundingBox()

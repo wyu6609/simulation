@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { createBedroomDoor, createInterior } from '../src/interior.js'
-import { atCouch, atFrontDoor, movePlayer } from '../src/navigation.js'
+import { atCouch, atFrontDoor, movePlayer, nearbyRest, restSpots } from '../src/navigation.js'
 import { hammockPost } from '../src/hammocks.js'
 
 const obstacles = [
@@ -61,6 +61,32 @@ test('the couch action only appears near the cushions and facing the seat', () =
   assert.equal(atCouch({ ...player, yaw: -Math.PI / 2 }), false)
   assert.equal(atCouch({ ...player, z: 1.1 }), false)
   assert.equal(atCouch({ ...player, z: 3.75 }), false)
+})
+
+test('rest prompts follow the furniture in front of the player, including both sides of the bed', () => {
+  for (const [spot, x, z, yaw] of [
+    [restSpots.couch, -1.8, 2.3, Math.PI / 2],
+    [restSpots.stool, 0.81, 3.82, Math.PI],
+    [restSpots.toilet, 5.52, 6.87, -Math.PI / 2],
+    [restSpots.bed, 4.12, 2.9, -Math.PI / 2],
+    [restSpots.bed, 5.45, 1.12, Math.PI],
+    [restSpots.bed, 5.45, 3.75, 0],
+  ]) {
+    assert.equal(nearbyRest({ x, z, yaw }), spot, spot.id)
+    assert.equal(nearbyRest({ x, z, yaw: yaw + Math.PI }), null, spot.id)
+  }
+})
+
+test('rest prompts exclude occupied seats, distant furniture and other rooms', () => {
+  for (const [x, z, yaw] of [
+    [-0.806, 3.8, Math.PI], // occupied stool
+    [0.81, 2.65, Math.PI], // too far from the free stool
+    [0.81, 6.05, 0], // behind the island
+    [3.18, 1.88, -Math.PI / 2], // bedroom partition
+    [3.65, 2.92, -Math.PI / 2], // still in the pocket door's path
+    [5.45, 4.61, 0], // opposite side of the bedroom wall
+    [4.25, 6.87, -Math.PI / 2], // foyer beside the bathroom
+  ]) assert.equal(nearbyRest({ x, z, yaw }), null, `at (${x}, ${z})`)
 })
 
 test('the bedroom door slides behind the cat pole and clears a crossing in both directions', () => {

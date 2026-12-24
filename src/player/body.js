@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { makeWalker } from './walker.js'
-import { stepLength } from '../navigation.js'
+import { restSpots, stepLength } from '../navigation.js'
 
 const { sin, cos, PI, hypot } = Math
 const { clamp, lerp, smoothstep } = T.MathUtils
@@ -39,12 +39,14 @@ export function createPlayerBody(scene) {
     c.quaternion.slerp(second.invert().multiply(orientation), weight)
   }
 
-  function leg(limb, side, stride, lift, tilt, standing, height) {
+  function leg(limb, side, stride, lift, tilt, standing, height, resting) {
     const { hip, knee, ankle } = limb
     const rest = 1 - speed
+    const stool = resting === restSpots.stool
+    const floor = stool ? 0.23 : resting === restSpots.toilet ? 0.014 : 0
     end.set(
-      lerp(-0.52 + side * 0.038, -0.06 * rest - forward * stride, standing),
-      sole + lift - height,
+      lerp((stool ? -0.31 : -0.52) + side * 0.038, -0.06 * rest - forward * stride, standing),
+      sole + lift + floor - height,
       lerp(side * 0.178, side * 0.137 - 0.32 * sideways * stride, standing),
     )
     const thigh = -knee.position.y
@@ -112,13 +114,43 @@ export function createPlayerBody(scene) {
     articulate(shoulder, elbow, wrist, idle)
   }
 
+  // Rotate the skeleton onto its back. Local +Y now runs along the
+  // mattress toward the pillow, and the chest faces the ceiling.
+  function recline(camera, time) {
+    root.rotation.set(0, 0, -PI / 2)
+    root.position.set(5.74, 0.812, restSpots.bed.view.z)
+    spine.rotation.set(0, 0, 0.13 + 0.004 * sin(time * 1.45))
+    look(camera.rotation.x - PI / 2, time)
+    for (const limb of limbs) {
+      const { hip, knee, ankle, shoulder, elbow, wrist, upper, lower, hand } = limb
+      const side = limb === left ? 1 : -1
+      const bend = side === 1 ? 0.13 : 0.072
+      hip.rotation.set(-side * 0.076, 0, -bend)
+      knee.rotation.set(0, 0, 2 * bend + 0.115)
+      ankle.rotation.set(0, side * 0.31, 0.16)
+      // Rest the elbows on the duvet and turn the palms toward the lap.
+      joint.set(0.115, 0.213, side * 0.236)
+      end.set(-0.14, 0.087, side * 0.106)
+      direction.subVectors(end, joint)
+      joint.sub(shoulder.position)
+      elbow.position.y = -joint.length()
+      wrist.position.y = -direction.length()
+      upper.scale.y = -elbow.position.y / 0.315
+      lower.scale.y = -wrist.position.y / 0.265
+      orientation.setFromEuler(angles.set(side * 0.31, 0, 0.06))
+      articulate(shoulder, elbow, wrist)
+      hand.morphTargetInfluences[0] = 0.26
+      hand.morphTargetInfluences[1] = 0
+    }
+  }
+
   return function update(camera, state, time, dt) {
     const { player, walking, distance, transition, resting } = state
     const standing = !walking || resting ? 0 : transition ? smoothstep(transition.t, 0, 0.49) : 1
     const yaw = camera.rotation.y
     const turn = Math.atan2(sin(yaw), cos(yaw))
     const swivel = smoothstep(Math.abs(turn), 0.38, 1.34)
-    const facing = resting ? -PI / 2 : turn * lerp(swivel, 1, standing)
+    const facing = resting?.facing ?? turn * lerp(swivel, 1, standing)
     const reach = resting ? 0 : (1 - swivel) * (1 - smoothstep(standing, 0, 0.3))
     const release = smoothstep(standing, 0.1, 1)
     const free = walking && !transition && !resting
@@ -136,12 +168,20 @@ export function createPlayerBody(scene) {
     }
     speed = free ? lerp(speed, clamp(travel / Math.max(dt * 1.8, 0.001), 0, 1), ease) : 0
     if (speed < 0.001) speed = 0
+    const inBed = resting === restSpots.bed
+    if (left.sock.visible !== inBed) {
+      for (const limb of limbs) {
+        limb.shoe.visible = !inBed
+        limb.sock.visible = inBed
+      }
+    }
+    if (inBed) return recline(camera, time)
 
     const phase = (distance / (2 * stepLength)) % 1
-    const height = lerp(resting ? 0.568 : 0.599, 0.902 - speed * (0.014 + 0.014 * cos(4 * PI * phase)), standing)
+    const height = lerp(resting?.height ?? 0.599, 0.902 - speed * (0.014 + 0.014 * cos(4 * PI * phase)), standing)
     const offset = lerp(0.195, 0.204, standing)
     root.position.set(camera.position.x + offset * sin(facing), height, camera.position.z + offset * cos(facing))
-    root.rotation.y = facing - PI / 2
+    root.rotation.set(0, facing - PI / 2, 0)
     inverse.copy(root.quaternion).invert()
     spine.rotation.set(
       0.012 * speed * sin(2 * PI * phase),
@@ -159,7 +199,7 @@ export function createPlayerBody(scene) {
       const stride = speed * stepLength * (step < 0.5 ? 0.5 - 2 * step : smoothstep(swing, 0, 1) - 0.5)
       const lift = 0.086 * speed * sin(PI * swing)
       const tilt = 0.16 * speed * sin(2 * PI * swing)
-      leg(limb, side, stride, lift, tilt, standing, height)
+      leg(limb, side, stride, lift, tilt, standing, height, resting)
       arm(limb, side, stride, release, reach, time)
     }
   }

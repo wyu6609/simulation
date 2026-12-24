@@ -1,17 +1,22 @@
 import * as THREE from 'three'
-import { atCouch, atFrontDoor, movePlayer } from './navigation.js'
+import { atFrontDoor, movePlayer, nearbyRest, restSpots } from './navigation.js'
 import { setupFullscreen } from './fullscreen.js'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
 const byId = (id) => document.getElementById(id)
 const deskPitch = -0.169
 const standing = { x: 0.76, z: 2.02, y: 1.62, yaw: 2.12, pitch: -0.26 }
-const couch = { x: -2.61, z: 2.32, y: 1.25, yaw: -1.02, pitch: -0.14 }
+const restIcons = {
+  couch: 'M3 3h14v4h-3v4H6V7H3zM1 8h4v4h10V8h4v8h-2v2h-2v-2H5v2H3v-2H1z',
+  stool: 'M3 2h14v4H3zM5 7h2v5h6V7h2v11h-2v-4H7v4H5z',
+  toilet: 'M2 2h5v7H2zM2 10h16v2h-2v2h-3v4H5v-4H4v-2H2zM8 7h10v2H8z',
+  bed: 'M1 3h2v7h14V8h2v9h-2v-3H3v3H1zM4 6h4v3H4zM9 7h7v2H9z',
+}
 
 export function setupControls({ view, camera, desk, pets, computer, sound, bedroomDoor, obstacles, blockers }) {
   const controls = byId('controls'),
     pose = byId('pose'),
-    sit = byId('couch'),
+    restButton = byId('rest'),
     doorExit = byId('doorExit'),
     joy = byId('joy')
   const manual = byId('manual'),
@@ -22,6 +27,8 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
   const player = { ...seat }
   const stick = { x: 0, y: 0, id: null }
   let walking = false,
+    resting = null,
+    prompt = null,
     returnPoint = null,
     transition = null,
     drag = null,
@@ -35,7 +42,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
       return walking
     },
     get resting() {
-      return returnPoint !== null
+      return resting
     },
     get distance() {
       return distance
@@ -82,6 +89,9 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
       player.pitch = clamp(seat.pitch + (player.pitch - oldPitch), -1.42, 1.42)
     }
     baseFov = walking ? lerp(69, 64, narrow) : fov
+    // At pillow height keep both the feet and the room in view, even
+    // when rotating a phone without leaving the bed.
+    if (resting === restSpots.bed) baseFov = lerp(76, 86, narrow)
     camera.fov = baseFov
     if (transition) transition.toFov = camera.fov
     camera.updateProjectionMatrix()
@@ -100,31 +110,36 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
   }
   window.addEventListener('blur', clear)
   document.addEventListener('visibilitychange', clear)
-  function changeCouch() {
-    if (manual.open || (!returnPoint && sit.hidden)) return
+  function changeRest() {
+    if (manual.open || (!resting && (!prompt || restButton.hidden))) return
     clear()
     bob = 0
-    sit.hidden = true
-    if (returnPoint) {
+    restButton.hidden = true
+    if (resting) {
       // Step back into the same clear spot, looking out into the room.
-      Object.assign(player, returnPoint, { yaw: player.yaw, pitch: couch.pitch })
+      Object.assign(player, returnPoint, { yaw: player.yaw, pitch: -0.14 })
       returnPoint = null
+      resting = null
     } else {
       returnPoint = { ...player }
-      Object.assign(player, couch)
+      resting = prompt
+      Object.assign(player, resting.view)
     }
-    byId('move').hidden = joy.hidden = !!returnPoint
-    pose.querySelector('span').textContent = returnPoint ? 'Stand up' : 'Desk View'
+    prompt = null
+    resize(camera.aspect)
+    byId('move').hidden = joy.hidden = !!resting
+    pose.querySelector('span').textContent = resting === restSpots.bed ? 'Get up' : resting ? 'Stand up' : 'Desk View'
     if (!reduced.checked) view.animate([{ opacity: 0.25 }, { opacity: 1 }], { duration: 240 })
     view.focus({ preventScroll: true })
   }
-  sit.addEventListener('click', changeCouch)
+  restButton.addEventListener('click', changeRest)
   function changePose() {
     if (manual.open) return
-    if (returnPoint) return changeCouch()
+    if (resting) return changeRest()
     clear()
     walking = !walking
-    doorExit.hidden = sit.hidden = true
+    prompt = null
+    doorExit.hidden = restButton.hidden = true
     if (walking) computer.stand()
     else computer.sit(reduced.checked)
     desk.seat.visible = walking && reduced.checked
@@ -179,7 +194,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
     if (e.key === '?' && !e.repeat) return showHelp()
     if (e.code === 'KeyF' && !e.repeat && !manual.open) {
       if (!doorExit.hidden) return doorExit.click()
-      if (!sit.hidden) return sit.click()
+      if (!restButton.hidden) return restButton.click()
     }
     if (manual.open || !handled.includes(e.code)) return
     e.preventDefault()
@@ -187,8 +202,8 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
     if (!walking && !e.repeat && (e.code === 'KeyZ' || (e.code === 'KeyR' && computer.zoomed)))
       computer.toggleZoom()
     if (e.code === 'KeyR') {
-      player.yaw = returnPoint ? couch.yaw : 0
-      player.pitch = returnPoint ? couch.pitch : walking ? -0.13 : seat.pitch
+      player.yaw = resting?.view.yaw ?? 0
+      player.pitch = resting?.view.pitch ?? (walking ? -0.13 : seat.pitch)
     }
     keys.add(e.code)
   })
@@ -197,8 +212,8 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
   function look(x, y) {
     const speed = Number(sensitivity.value)
     player.yaw -= x * speed
-    if (returnPoint) player.yaw = clamp(player.yaw, -Math.PI + 0.12, -0.12)
-    player.pitch = clamp(player.pitch - y * speed, -1.42, 1.42)
+    if (resting) player.yaw = clamp(player.yaw, resting.facing - 1.45, resting.facing + 1.45)
+    player.pitch = clamp(player.pitch - y * speed, resting === restSpots.bed ? -0.22 : -1.42, 1.42)
   }
   function hit(x, y) {
     if (transition) return null
@@ -215,7 +230,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
       }
     }
     if (found.object === bedroomDoor.mesh) return walking ? bedroomDoor : null
-    if (found.object === desk.screen) return returnPoint ? null : desk.screen
+    if (found.object === desk.screen) return resting ? null : desk.screen
     let obj = found.object
     while (obj.parent && !hitTargets.includes(obj)) obj = obj.parent
     return pets.cats.find((cat) => cat.root === obj)
@@ -292,7 +307,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
     bedroomDoor.update(dt, player, pets.cats, reduced.checked)
     if (!manual.open && !computer.zoomed) {
       look(axis('ArrowRight', 'ArrowLeft') * dt * 1.9, axis('ArrowDown', 'ArrowUp') * dt * 1.4)
-      if (walking && !returnPoint) {
+      if (walking && !resting) {
         const forward = axis('KeyW', 'KeyS') - stick.y
         const side = axis('KeyD', 'KeyA') + stick.x
         const speed = (dt * 2.15) / Math.max(1, Math.hypot(forward, side))
@@ -305,11 +320,18 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
         bob = lerp(bob, walked > 0 ? 0.021 : 0, 1 - Math.exp(-dt * 11))
       }
     }
-    const busy = !walking || !!transition || manual.open || !!returnPoint
+    const busy = !walking || !!transition || manual.open || !!resting
     const hideExit = busy || !atFrontDoor(player)
-    const hideSit = busy || !atCouch(player)
+    const target = busy || !hideExit ? null : nearbyRest(player)
     if (doorExit.hidden !== hideExit) doorExit.hidden = hideExit
-    if (sit.hidden !== hideSit) sit.hidden = hideSit
+    if (target !== prompt) {
+      prompt = target
+      if (target) {
+        restButton.querySelector('span').textContent = target.label
+        restButton.querySelector('path').setAttribute('d', restIcons[target.id])
+      }
+      restButton.hidden = !target
+    }
     const offset = walking && !reduced.checked ? Math.sin(distance * 8) * bob : 0
     if (transition) {
       const { start, fromFov, toFov } = transition

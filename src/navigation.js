@@ -1,6 +1,49 @@
 const radius = 0.2
 export const stepLength = 0.52
 
+// Eye, pelvis and gaze are independent so looking around never swivels
+// the player's body through the cushions, counter or headboard.
+export const restSpots = {
+  couch: {
+    id: 'couch', label: 'Sit on couch', facing: -Math.PI / 2, height: 0.568,
+    view: { x: -2.61, z: 2.32, y: 1.25, yaw: -1.02, pitch: -0.14 },
+  },
+  stool: {
+    id: 'stool', label: 'Sit on stool', facing: Math.PI / 2, height: 0.817,
+    view: { x: 0.611, z: 4.47, y: 1.49, yaw: 1.78, pitch: -0.26 },
+  },
+  toilet: {
+    id: 'toilet', label: 'Sit on toilet', facing: Math.PI / 2, height: 0.61,
+    view: { x: 6.26, z: 6.87, y: 1.287, yaw: Math.PI / 2, pitch: -0.25 },
+  },
+  bed: {
+    id: 'bed', label: 'Lie in bed', facing: Math.PI / 2,
+    view: { x: 6.405, z: 2.76, y: 1.112, yaw: 1.55, pitch: 0.035 },
+  },
+}
+
+function facingTarget({ x, z, yaw }, tx, tz) {
+  const dx = tx - x, dz = tz - z
+  const distance = Math.hypot(dx, dz)
+  return distance < 1.37 && -Math.sin(yaw) * dx - Math.cos(yaw) * dz > 0.45 * distance
+}
+
+export function nearbyRest(player) {
+  const { x, z } = player
+  if (atCouch(player)) return restSpots.couch
+  if (x > 0 && x < 2.2 && z > 3.2 && z < 4.78 && facingTarget(player, 0.806, 4.579))
+    return restSpots.stool
+  if (x > 4.9 && x < 6.2 && z > 6.2 && z < 7.45 && facingTarget(player, 6.454, 6.87))
+    return restSpots.toilet
+  // Approach either side or the foot, but never trigger through the partition.
+  if (x > 3.7 && z < 4.04) {
+    const tx = Math.max(4.86, Math.min(x, 6.25))
+    const tz = Math.max(1.61, Math.min(z, 3.18))
+    if (facingTarget(player, tx, tz)) return restSpots.bed
+  }
+  return null
+}
+
 // Face the cushions from the clear aisle between the two cat trees.
 export function atCouch({ x, z, yaw }) {
   return x >= -2.25 && x < -1.05 && z > 1.32 && z < 3.31 && Math.sin(yaw) > 0.64

@@ -309,6 +309,15 @@ export function makeWalker() {
     ])
   })
   const shoe = makeAirMax(material)
+  const foot = tailor(material, (loft) => {
+    loft(sock, [
+      [35, 36, 34], [4, 46, 37, -5], [-14, 68, 41, -24],
+      [-30, 112, 47, -68], [-45, 132, 50, -89], [-57, 130, 49, -90],
+      [-73, 122, 45, -85], [-80, 88, 30, -68], [-81, 0, 0, -68],
+    ], 0.7)
+  })
+  foot.name = 'sock'
+  foot.visible = false
   upper.name = 'upper sleeve'
   lower.name = 'cuff'
   thigh.name = 'thigh'
@@ -330,6 +339,7 @@ export function makeWalker() {
       [hip, thigh],
       [knee, calf],
       [ankle, shoe],
+      [ankle, foot],
     ]) {
       const copy = mesh.clone()
       copy.scale.z = mesh === shoe ? 1 : s
@@ -343,6 +353,8 @@ export function makeWalker() {
       hip,
       knee,
       ankle,
+      shoe: ankle.children[0],
+      sock: ankle.children[1],
       hand: wrist.children[0],
       upper: shoulder.children[1],
       lower: elbow.children[1],

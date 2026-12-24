@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as THREE from 'three'
 import { createPlayerBody } from '../src/player/body.js'
+import { restSpots } from '../src/navigation.js'
 
 function setup() {
   const scene = new THREE.Scene()
@@ -11,7 +12,7 @@ function setup() {
   const mesh = (name) => scene.getObjectByName(name)
   const position = (name) => mesh(name).getWorldPosition(new THREE.Vector3())
   function frame(time = 0) {
-    camera.position.set(state.player.x, state.walking ? 1.62 : 1.295, state.player.z)
+    camera.position.set(state.player.x, state.resting?.view.y ?? (state.walking ? 1.62 : 1.295), state.player.z)
     camera.updateMatrixWorld()
     update(camera, state, time, 1 / 60)
     scene.updateMatrixWorld()
@@ -44,6 +45,60 @@ test('looking down shows both hands and grounded shoes on narrow screens at any 
       assert.ok(Math.abs(center.x) < 0.95 && Math.abs(center.y) < 0.95 && Math.abs(center.z) < 1, name)
       if (name.endsWith('Air Max')) assert.ok(Math.abs(bounds.min.y) < 0.003)
     }
+  }
+})
+
+test('seated hips stay on the stool and toilet when looking to either side', () => {
+  const { camera, state, frame, position } = setup()
+  state.walking = true
+  for (const [spot, x, z, seat] of [
+    [restSpots.stool, 0.806, 4.579, 0.715],
+    [restSpots.toilet, 6.454, 6.87, 0.505],
+  ]) {
+    state.resting = spot
+    state.player = { ...spot.view }
+    for (const offset of [-1, 1]) {
+      camera.rotation.set(-0.45, spot.facing + offset, 0, 'YXZ')
+      frame()
+      const hips = position('Player')
+      assert.ok(Math.hypot(x - hips.x, z - hips.z) < 0.15, spot.id)
+      assert.ok(Math.abs(hips.y - seat - 0.11) < 0.03, spot.id)
+    }
+  }
+})
+
+test('lying on the bed reclines the whole body toward the footboard and getting up restores it', () => {
+  const { camera, state, mesh, position, frame } = setup()
+  state.walking = true
+  state.resting = restSpots.bed
+  state.player = { ...state.resting.view }
+  camera.fov = 86
+  camera.updateProjectionMatrix()
+  camera.rotation.set(state.player.pitch, state.player.yaw, 0, 'YXZ')
+  frame()
+  const head = position('Player head')
+  const hips = position('Player')
+  assert.ok(head.x > 6.2 && head.x < 6.75 && head.y < 1.15)
+  assert.ok(hips.y > 0.67 && hips.y < 1 && head.x - hips.x > 0.5)
+  for (const side of ['Left', 'Right']) {
+    assert.equal(mesh(side + ' Air Max').visible, false)
+    assert.equal(mesh(side + ' sock').visible, true)
+    const foot = new THREE.Box3().setFromObject(mesh(side + ' sock'), true)
+    assert.ok(foot.min.x > 4.74 && hips.x - foot.max.x > 0.65)
+    assert.ok(foot.min.y >= 0.704 && foot.max.y < 1.15)
+    for (const point of [foot.getCenter(new THREE.Vector3()), position(side + ' hand')]) {
+      const screen = point.project(camera)
+      assert.ok(Math.abs(screen.x) < 1 && Math.abs(screen.y) < 1 && Math.abs(screen.z) < 1)
+    }
+  }
+  state.resting = null
+  state.player = { x: 4.12, z: 2.9 }
+  frame()
+  assert.ok(position('Player head').y > 1.5)
+  for (const side of ['Left', 'Right']) {
+    assert.equal(mesh(side + ' Air Max').visible, true)
+    assert.equal(mesh(side + ' sock').visible, false)
+    assert.ok(position(side + ' Air Max').y < 0.09)
   }
 })
 
