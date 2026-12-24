@@ -62,7 +62,8 @@ function fanBank(b, pc) {
 // Local +Z is the glass side and +X is the intake. Facing the intake
 // into the room puts the glass on the left, toward the chair.
 export function addGamingPC(b) {
-  const pc = b.group(0.646, 0, 0.79, -Math.PI / 2)
+  // The rear panel sits 8.5 cm in front of the window sill for the plugs.
+  const pc = b.group(0.646, 0, 0.44, -Math.PI / 2)
   const black = 0x141422,
     steel = 0x36384d,
     blue = 0x70eaff,
@@ -138,29 +139,28 @@ export function addGamingPC(b) {
     for (const y of [0.098, 0.462])
       b.cyl(pc, x, y, 0.146, 0.005, 0.005, 0.005, steel, 8).rotation.x = Math.PI / 2
 
-  // Both display cables enter the same enclosed crossbar
-  // under the desktop. A clipped sleeve leads down to the rear I/O.
+  // Terminate the two monitor leads at the actual GPU plugs, even when the
+  // tower moves. Return the strain reliefs in the desk's coordinate system.
+  panel(-0.226, 0.2, 0.004, 0.003, 0.051, 0.169, steel)
+  const displayPorts = [-0.052, -0.021].map((z) => {
+    panel(-0.238, 0.2, z, 0.024, 0.014, 0.021)
+    panel(-0.249, 0.2, z, 0.004, 0.015, 0.022, 0x58596a)
+    panel(-0.255, 0.2, z, 0.01, 0.011, 0.013)
+    return pc.localToWorld(new THREE.Vector3(-0.259, 0.2, z))
+  })
+  // Separate mains lead to the power strip under the rear edge.
+  panel(-0.239, 0.062, -0.102, 0.03, 0.025, 0.031)
+  panel(-0.19, 0.67, -0.121, 0.078, 0.044, 0.131)
+  panel(-0.19, 0.64, -0.102, 0.028, 0.028, 0.032, steel)
   b.pipe(
-    pc, black, 0.014,
-    [-0.331, 0.647, -0.061],
-    [-0.331, 0.602, -0.127],
-    [-0.255, 0.491, -0.132],
-    [-0.255, 0.173, -0.132],
+    pc, black, 0.005,
+    [-0.252, 0.062, -0.102],
+    [-0.279, 0.073, -0.102],
+    [-0.286, 0.13, -0.102],
+    [-0.286, 0.49, -0.102],
+    [-0.274, 0.548, -0.102],
+    [-0.196, 0.595, -0.102],
+    [-0.19, 0.63, -0.102],
   )
-  for (const y of [0.224, 0.443]) panel(-0.255, y, -0.146, 0.043, 0.021, 0.069, steel)
-  for (const [y, z] of [
-    [0.194, -0.052],
-    [0.194, -0.021],
-    [0.062, -0.04],
-  ]) {
-    panel(-0.235, y, z, 0.024, 0.017, 0.022, steel)
-    b.pipe(
-      pc, black, 0.005,
-      [-0.244, y, z],
-      [-0.288, y + 0.015, z - 0.016],
-      [-0.266, y + 0.067, -0.118],
-      [-0.255, y + 0.116, -0.132],
-    )
-  }
-  return fanBank(b, pc)
+  return { displayPorts, updateFans: fanBank(b, pc) }
 }

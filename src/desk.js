@@ -132,7 +132,7 @@ function link(b, from, to) {
   return [p, delta.length()]
 }
 
-function monitorArm(b, display, anchorX, bendX, bendY) {
+function monitorArm(b, display, anchorX, bendX, bendY, port, trackY) {
   clamp(b, anchorX, 0.18, 0)
   const base = new THREE.Vector3(anchorX, 0.827, 0.23)
   const elbow = new THREE.Vector3(bendX, bendY, 0.269)
@@ -162,25 +162,48 @@ function monitorArm(b, display, anchorX, bendX, bendY) {
       b.cyl(display, side * 0.05, y, -0.065, 0.004, 0.004, 0.003, 0x88889a, 6).rotation.x = Math.PI / 2
     }
   }
+  // Follow the arm past its clamp, then the clips under the back edge.
+  // The two leads stay on separate tracks until they turn down to the GPU.
+  const guide = anchorX + 0.067
+  b.box(display, 0, -0.074, -0.057, 0.021, 0.014, 0.024, 0x141420, 0.002)
   b.pipe(
     hardware,
-    0x111018,
-    0.005,
-    display.localToWorld(new THREE.Vector3(0, -0.066, -0.042)).toArray(),
+    0x242333,
+    0.004,
+    display.localToWorld(new THREE.Vector3(0, -0.074, -0.067)).toArray(),
     [wrist.x, wrist.y - 0.079, wrist.z],
     [elbow.x, elbow.y - 0.04, elbow.z],
-    [base.x, base.y - 0.033, 0.177],
-    [base.x, 0.74, 0.108],
-    [base.x, 0.658, 0.157],
-    [base.x, 0.653, 0.43],
+    [base.x - 0.042, 0.805, 0.223],
+    [base.x, 0.796, 0.178],
+    [guide - 0.012, 0.779, 0.131],
+    [guide, 0.742, 0.128],
+    [guide, trackY + 0.032, 0.148],
+    [guide + 0.031, trackY, 0.188],
+    [guide + 0.081, trackY, 0.192],
+    [port.x - 0.112, trackY, 0.192],
+    [port.x - 0.052, trackY, 0.19],
+    [port.x - 0.012, trackY - 0.02, 0.163],
+    [port.x, trackY - 0.071, 0.145],
+    [port.x, port.y + 0.068, 0.145],
+    [port.x, port.y + 0.013, port.z - 0.029],
+    [port.x, port.y, port.z - 0.014],
+    port.toArray(),
   )
 }
 
-function monitors(b, maps) {
+function monitors(b, maps, [mainPort, leftPort]) {
   const primary = b.group(0.015, 1.114, 0.473)
   const left = b.group(-0.625, 1.156, 0.638, 0.49)
-  monitorArm(b, primary, 0.22, -0.09, 0.887)
-  monitorArm(b, left, -0.389, -0.651, 0.919)
+  monitorArm(b, primary, 0.22, -0.09, 0.887, mainPort, 0.641)
+  monitorArm(b, left, -0.389, -0.651, 0.919, leftPort, 0.624)
+  const clips = b.group(0, 0, 0)
+  for (const x of [-0.135, 0.102, 0.407, 0.531]) {
+    b.box(clips, x, 0.659, 0.201, 0.018, 0.094, 0.007, 0x191924)
+    b.box(clips, x, 0.632, 0.192, 0.019, 0.035, 0.019, 0x3a3947, 0.004)
+  }
+  for (const y of [0.302, 0.482]) {
+    b.box(clips, (mainPort.x + leftPort.x) / 2, y, 0.145, 0.048, 0.014, 0.015, 0x353342, 0.003)
+  }
   // 38-inch, 24:10 G-SYNC screen with a 1.8 m curve, and a portrait 4K screen.
   const w = 0.898,
     h = 0.374
@@ -305,10 +328,18 @@ function peripherals(b) {
         const y = -164 + j * 33 + 48 * Math.sin(x * 0.01 + j * 0.24) + 28 * Math.cos(x * 0.018 - j * 0.27)
         ctx.lineTo(x, y)
       }
-      ctx.strokeStyle = j % 5 ? '#35334c' : '#504766'
+      ctx.strokeStyle = j % 5 ? '#322f46' : '#443c58'
       ctx.lineWidth = 2
       ctx.stroke()
     }
+    // Fade the contour lines to plain fabric where the wireless board sits.
+    const fabric = ctx.createRadialGradient(454, 226, 64, 454, 226, 185)
+    fabric.addColorStop(0, '#232137')
+    fabric.addColorStop(1, '#23213700')
+    ctx.scale(2, 1)
+    ctx.translate(-227, 0)
+    ctx.fillStyle = fabric
+    ctx.fillRect(227, 0, w / 2, h)
   })
   b.label(p, 0.006, 0.0061, 0.796, 0.955, 0.403, mat).rotation.x = -Math.PI / 2
   const updateKeys = mechanicalKeyboard(b, p)
@@ -339,8 +370,15 @@ function peripherals(b) {
     b.box(cup, 0.03 * sign, 0.068, 0.055, 0.014, 0.005, 0.005, 0xe58a69)
   }
   b.box(cup, 0, 0.071, 0.063, 0.019, 0.005, 0.003, 0x442238)
-  // Small near-field speaker.
-  const spk = b.group(0.552, 0, 0.426, -0.32, p)
+  // Aim both speakers at the chair, with the left behind the portrait panel.
+  speaker(b, p, -0.908, 0.346, 0.6)
+  speaker(b, p, 0.552, 0.426, -0.32)
+  return updateKeys
+}
+
+function speaker(b, p, x, z, yaw) {
+  const spk = b.group(x, 0, z, yaw, p)
+  b.shadow(spk, 0, 0.0004, 0, 0.235, 0.226)
   b.box(spk, 0, 0.11, 0, 0.135, 0.22, 0.129, 0x292639, 0.009)
   for (const [y, r] of [
     [0.08, 0.054],
@@ -350,43 +388,7 @@ function peripherals(b) {
     b.cyl(spk, 0, y, 0.072, r * 0.78, r * 0.85, 0.006, 0x4a4159).rotation.x = Math.PI / 2
     b.cyl(spk, 0, y, 0.076, r * 0.46, r * 0.38, 0.01, 0x1b1925).rotation.x = Math.PI / 2
   }
-  return updateKeys
-}
-
-function pot(b, x, y, z, size) {
-  const p = b.group(x, y, z, 0.6)
-  p.scale.setScalar(size)
-  b.shadow(p, 0, 0.002, 0, 0.41, 0.37)
-  b.cyl(p, 0, 0.083, 0, 0.114, 0.085, 0.166, 0xb55c47, 12)
-  b.cyl(p, 0, 0.16, 0, 0.124, 0.124, 0.034, 0xd9805d, 12)
-  b.cyl(p, 0, 0.178, 0, 0.11, 0.11, 0.005, 0x38273d, 12)
-  for (let i = 0; i < 19; i++) {
-    const theta = i * 2.4
-    const radius = 0.05 + (0.138 * (i % 7)) / 6
-    const h = 0.26 + (0.245 * ((i * 13) % 17)) / 16
-    const a = [radius * Math.sin(theta), h, radius * Math.cos(theta)]
-    b.pipe(
-      p,
-      0x345742,
-      0.004,
-      [0.012 * Math.sin(theta), 0.17, 0],
-      [a[0] * 0.36, 0.32 + (h - 0.4) * 0.4, a[2] * 0.36],
-      a,
-    )
-    const leaf = b.group(...a, theta, p)
-    leaf.rotation.x = 0.3 * Math.cos(theta)
-    const blade = b.put(
-      leaf,
-      new THREE.OctahedronGeometry(1),
-      [0x62904b, 0x397f58, 0x9caf4f, 0x518849][i % 4],
-      0,
-      0,
-      0.04,
-    )
-    blade.scale.set(0.051, 0.018, 0.112)
-    blade.rotation.x = 0.27 + Math.sin(theta) * 0.35
-    blade.rotation.z = 0.48 * Math.cos(i)
-  }
+  b.cyl(spk, 0.047, 0.018, 0.065, 0.002, 0.002, 0.003, 0x9efcff, 8, true).rotation.x = Math.PI / 2
 }
 
 function sling(b, bed, canvas, shade) {
@@ -526,12 +528,11 @@ export function createDesk(scene, maps) {
     ctx.fillText('  - +  M', 103, 44)
   })
   b.label(scene, 0.702, 0.696, 1.025, 0.169, 0.026, ctrl)
-  const { screen, portrait } = monitors(b, maps)
-  const updateFans = addGamingPC(b)
+  const { displayPorts, updateFans } = addGamingPC(b)
+  const { screen, portrait } = monitors(b, maps, displayPorts)
   const updateKeys = peripherals(b)
   hammockMount(b)
   addMacBook(b)
-  pot(b, -0.908, 0.76, 0.346, 1.13)
   b.bake()
   const seat = new THREE.Group()
   const seatBuilder = workbench(seat)
