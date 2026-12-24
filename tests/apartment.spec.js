@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 const destination = 'https://yuwilliam.com/'
+const live = Boolean(process.env.SIMULATION_URL)
 const errors = new WeakMap()
 
 test.beforeEach(async ({ page, context }) => {
@@ -13,7 +14,7 @@ test.beforeEach(async ({ page, context }) => {
     if (r.status() >= 400) errors.get(page).push(r.status() + ' ' + r.url())
   })
   // Confirm the tab destination without pulling a second website into CI.
-  await context.route(destination, (route) => route.fulfill({ body: 'Portfolio' }))
+  if (!live) await context.route(destination, (route) => route.fulfill({ body: 'Portfolio' }))
   await page.goto('./')
   await expect(page.locator('#controls')).toBeVisible({ timeout: 25_000 })
   await expect(page.locator('#portfolio')).toHaveAttribute('href', destination)
@@ -25,10 +26,15 @@ test.afterEach(async ({ page }) => {
 })
 
 async function opensSite(page, action) {
-  const popup = page.waitForEvent('popup', { timeout: 8_000 })
-  await action()
-  const site = await popup
-  await expect(site).toHaveURL(destination)
+  // Both controls open an isolated tab with noopener. Observe new tabs at the
+  // context level so a cross-origin navigation needs no opener relationship.
+  const [site] = await Promise.all([page.context().waitForEvent('page', { timeout: 30_000 }), action()])
+  if (live) {
+    await expect(site).toHaveURL('https://www.yuwilliam.com/', { timeout: 20_000 })
+    await expect(site.getByRole('heading', { name: /William Yu/ })).toBeVisible({ timeout: 20_000 })
+  } else {
+    await expect(site).toHaveURL(destination)
+  }
   await site.close()
 }
 

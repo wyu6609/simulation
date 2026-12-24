@@ -40,7 +40,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The navigation tests exercise the collision bounds of the rendered apartment. Playwright tests the production build on desktop and a simulated touch phone. Set `SIMULATION_URL` to the published URL, including its trailing slash, to run the same checks against Pages. The tests intercept the outgoing portfolio tab to verify its destination.
+The navigation tests exercise the collision bounds of the rendered apartment. Playwright tests the production build on desktop and a simulated touch phone. Local builds intercept the outgoing portfolio tab to verify its destination. Set `SIMULATION_URL` to the published URL, including its trailing slash, to test Pages and verify that the real portfolio homepage opens.
 
 ## Deployment
 

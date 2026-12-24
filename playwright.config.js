@@ -4,7 +4,7 @@ const live = process.env.SIMULATION_URL
 export default defineConfig({
   testDir: './tests',
   testMatch: '**/*.spec.js',
-  timeout: 60_000,
+  timeout: live ? 120_000 : 60_000,
   workers: 1,
   reporter: 'list',
   use: {
