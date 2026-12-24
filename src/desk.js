@@ -1,0 +1,386 @@
+import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { texture } from './displays.js'
+
+// Curve the shell, glass and trim about the same axis. The middle of the panel
+// stays at z=0 and the sides wrap towards the player.
+function curve(geometry, radius) {
+  const p = geometry.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const angle = p.getX(i) / radius
+    const r = radius - p.getZ(i)
+    p.setXYZ(i, Math.sin(angle) * r, p.getY(i), radius - Math.cos(angle) * r)
+  }
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+function workbench(scene) {
+  const solids = [],
+    leds = []
+  const solid = new THREE.MeshLambertMaterial({ vertexColors: true })
+  const led = new THREE.MeshBasicMaterial({ vertexColors: true })
+  const mesh = (parent, g, m, x, y, z) => {
+    const obj = new THREE.Mesh(g, m)
+    obj.position.set(x, y, z)
+    parent.add(obj)
+    return obj
+  }
+  const put = (parent, g, c, x, y, z, lit = false) => {
+    if (c.isMaterial) return mesh(parent, g, c, x, y, z)
+    const obj = mesh(parent, g, lit ? led : solid, x, y, z)
+    const color = new THREE.Color(c)
+    const attr = new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3)
+    for (let i = 0; i < attr.count; i++) attr.setXYZ(i, color.r, color.g, color.b)
+    g.setAttribute('color', attr)
+    ;(lit ? leds : solids).push(obj)
+    return obj
+  }
+  const box = (p, x, y, z, w, h, d, c, r = 0, lit = false) =>
+    put(p, r ? new RoundedBoxGeometry(w, h, d, 1, r) : new THREE.BoxGeometry(w, h, d), c, x, y, z, lit)
+  const cyl = (p, x, y, z, top, bottom, h, c, n = 20, lit = false) =>
+    put(p, new THREE.CylinderGeometry(top, bottom, h, n), c, x, y, z, lit)
+  const pipe = (p, c, r, ...points) => {
+    const path = new THREE.CatmullRomCurve3(points.map((pt) => new THREE.Vector3(...pt)))
+    return put(p, new THREE.TubeGeometry(path, points.length * 4, r, 6, false), c, 0, 0, 0)
+  }
+  const group = (x, y, z, yaw = 0, parent = scene) => {
+    const p = new THREE.Group()
+    p.position.set(x, y, z)
+    p.rotation.y = yaw
+    parent.add(p)
+    return p
+  }
+  const label = (p, x, y, z, w, h, map) => {
+    const mat = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false })
+    return put(p, new THREE.PlaneGeometry(w, h), mat, x, y, z)
+  }
+  const contact = texture(64, 64, (ctx) => {
+    const g = ctx.createRadialGradient(32, 32, 3, 32, 32, 32)
+    g.addColorStop(0, '#100921bc')
+    g.addColorStop(0.55, '#1a112c78')
+    g.addColorStop(1, '#19122500')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, 64, 64)
+  })
+  const shadow = (p, x, y, z, w, d) => {
+    const o = label(p, x, y, z, w, d, contact)
+    o.rotation.x = -Math.PI / 2
+    o.raycast = () => {}
+  }
+  function bake() {
+    // Preserve separate interactive and textured parts, batch the props.
+    scene.updateMatrixWorld(true)
+    for (const batch of [solids, leds]) {
+      if (!batch.length) continue
+      const geometries = batch.map((obj) => {
+        const g = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry
+        g.applyMatrix4(obj.matrixWorld)
+        obj.removeFromParent()
+        return g
+      })
+      const merged = new THREE.Mesh(mergeGeometries(geometries), batch[0].material)
+      merged.castShadow = merged.receiveShadow = batch === solids
+      scene.add(merged)
+      for (const g of geometries) g.dispose()
+    }
+  }
+  return { box, cyl, pipe, put, group, label, shadow, bake }
+}
+
+function balcony(b) {
+  const p = b.group(0, 0, 0)
+  const metal = 0x373246
+  for (const x of [-3.375, -2.17, -1.045, 1.045, 2.17, 3.375]) {
+    b.box(p, x, 1.425, 0, 0.055, 2.85, 0.1, metal)
+    b.box(p, x, 1.425, 0.052, 0.026, 2.85, 0.012, 0x584f5c)
+    b.box(p, x - 0.025, 1.425, -0.038, 0.005, 2.85, 0.01, 0xeaa184)
+  }
+  for (const y of [0.11, 2.785]) b.box(p, 0, y, -0.01, 6.8, 0.105, 0.095, metal)
+  b.box(p, 0, 0.07, 0, 6.8, 0.14, 0.19, 0xc99d86)
+  b.box(p, 0, 0.152, 0, 6.8, 0.028, 0.26, 0xf0c8aa)
+  b.box(p, 0, 2.78, 0.067, 6.8, 0.125, 0.16, 0xf0c3a2)
+  // Blinds gathered high above the window.
+  for (let i = 0; i < 7; i++) b.box(p, 0, 2.704 - i * 0.019, 0.092, 6.75, 0.01, 0.084, 0xe5ac8b)
+  for (const x of [-3.24, -3.11, 3.11, 3.24]) {
+    for (let i = 0; i < 7; i++) {
+      const offset = Math.sin(i * 0.56) * 0.034
+      b.cyl(p, x + offset, 1.375, 0.13 + i * 0.031, 0.073, 0.107, 2.75, i % 2 ? 0xb67e69 : 0xddab87, 8)
+    }
+  }
+}
+
+function monitors(b, maps) {
+  const primary = b.group(0.015, 1.114, 0.473)
+  const left = b.group(-0.625, 1.156, 0.638, 0.49)
+  for (const [p, depth] of [
+    [primary, 0.354],
+    [left, 0.396],
+  ]) {
+    const h = depth - 0.035
+    b.box(p, 0, -depth + 0.012, -0.064, 0.274, 0.023, 0.19, 0x171624, 0.006)
+    b.box(p, 0, -h / 2, -0.104, 0.065, h, 0.045, 0x252738, 0.006)
+    b.box(p, 0, -0.014, -0.09, 0.16, 0.088, 0.111, 0x14131f, 0.012)
+    b.shadow(p, 0, -depth + 0.001, -0.04, 0.52, 0.38)
+    b.pipe(
+      p,
+      0x171721,
+      0.005,
+      [0, -0.08, -0.095],
+      [0.053, -0.18, -0.139],
+      [0.039, -h, -0.2],
+      [0.121, -depth + 0.008, -0.29],
+    )
+  }
+  // 38-inch, 24:10 G-SYNC screen with a 1.8 m curve, and a portrait 4K screen.
+  const w = 0.898,
+    h = 0.374
+  b.put(primary, curve(new THREE.BoxGeometry(w + 0.027, h + 0.038, 0.048, 48), 1.8), 0x12121c, 0, -0.004, -0.024)
+  b.put(primary, curve(new THREE.BoxGeometry(w + 0.029, h + 0.04, 0.009, 48), 1.8), 0x35313f, 0, -0.004, -0.04)
+  const glass = new THREE.MeshBasicMaterial({ map: maps.main })
+  const screen = b.put(primary, curve(new THREE.PlaneGeometry(w, h, 48), 1.8), glass, 0, 0, 0.002)
+  screen.name = 'Portfolio'
+  const stripe = texture(1024, 32, (ctx) => {
+    ctx.font = '700 22px "IBM Plex Mono"'
+    ctx.fillStyle = '#b9b8c2'
+    ctx.textAlign = 'center'
+    ctx.fillText('L G', 512, 23)
+    ctx.fillStyle = '#a3df65'
+    ctx.fillRect(14, 7, 16, 16)
+    ctx.fillStyle = '#cacbd7'
+    ctx.textAlign = 'left'
+    ctx.font = '700 16px "IBM Plex Mono"'
+    ctx.fillText('G-SYNC', 36, 21)
+  })
+  b.put(
+    primary,
+    curve(new THREE.PlaneGeometry(0.863, 0.024, 48), 1.8),
+    new THREE.MeshBasicMaterial({ map: stripe, transparent: true, depthWrite: false }),
+    0,
+    -0.198,
+    0.004,
+  )
+  b.box(primary, 0.427, -0.198, 0.056, 0.007, 0.002, 0.002, 0x9efcff, 0, true)
+  b.box(left, 0, 0, -0.023, 0.365, 0.638, 0.048, 0x181727, 0.006)
+  b.box(left, 0, 0, -0.04, 0.366, 0.639, 0.01, 0x484352, 0.003)
+  b.put(
+    left,
+    new THREE.PlaneGeometry(0.339, 0.603),
+    new THREE.MeshBasicMaterial({ map: maps.portrait }),
+    0.002,
+    0,
+    0.002,
+  )
+  b.box(left, -0.165, -0.306, 0.002, 0.003, 0.004, 0.002, 0xa8ffff, 0, true)
+  return screen
+}
+
+function peripherals(b) {
+  const p = b.group(0, 0.76, 0)
+  b.box(p, 0.006, 0.003, 0.796, 0.963, 0.006, 0.412, 0x433e5a, 0.002)
+  const mat = texture(1024, 432, (ctx, w, h) => {
+    ctx.fillStyle = '#232137'
+    ctx.fillRect(0, 0, w, h)
+    for (let j = 0; j < 23; j++) {
+      ctx.beginPath()
+      for (let x = 0; x <= w; x += 4) {
+        const y = -164 + j * 33 + 48 * Math.sin(x * 0.01 + j * 0.24) + 28 * Math.cos(x * 0.018 - j * 0.27)
+        ctx.lineTo(x, y)
+      }
+      ctx.strokeStyle = j % 5 ? '#35334c' : '#504766'
+      ctx.lineWidth = 2
+      ctx.stroke()
+    }
+  })
+  b.label(p, 0.006, 0.0061, 0.796, 0.955, 0.403, mat).rotation.x = -Math.PI / 2
+  // Sculpt each keycap independently, including space bar and modifier widths.
+  const board = b.group(-0.048, 0.008, 0.822, 0, p)
+  b.shadow(p, -0.055, 0.0068, 0.839, 0.61, 0.269)
+  b.box(board, 0, 0.013, 0, 0.418, 0.026, 0.158, 0x151329, 0.006)
+  b.box(board, 0, 0.023, 0, 0.416, 0.004, 0.155, 0x9784ed, 0.001, true)
+  b.box(board, 0, 0.027, 0, 0.419, 0.006, 0.158, 0x302e42, 0.002)
+  const rows = [
+    [1, ...Array(12).fill(1), 2],
+    [1.5, ...Array(12).fill(1), 1.5],
+    [1.8, ...Array(11).fill(1), 2.2],
+    [2.2, ...Array(10).fill(1), 1.8, 1],
+    [1.25, 1.25, 1.25, 6.25, 1, 1, 1, 1, 1],
+  ]
+  const labels = ['~1234567890-=←', '  QWERTYUIOP[]', "  ASDFGHJKL;'", '  ZXCVBNM,./', '']
+  const legends = []
+  rows.forEach((row, i) => {
+    let x = -0.203
+    const z = -0.054 + i * 0.027
+    row.forEach((units, j) => {
+      const size = units * 0.027
+      const accent = (i === 0 && j === 0) || (i === 2 && j === row.length - 1) || (i === 4 && j === 3)
+      const modifier = units > 1 || i === 4 || j === row.length - 1
+      const color = accent ? 0xffad72 : modifier ? 0x8585b1 : 0xe0ddee
+      b.box(board, x + size / 2, 0.038, z, size - 0.0028, 0.018, 0.0245, color, 0.003)
+      legends.push({ x: x + size / 2, z, label: units === 1 ? labels[i][j + (i ? 1 : 0)] || '' : '', accent })
+      x += size
+    })
+  })
+  const keys = texture(1500, 550, (ctx, w, h) => {
+    ctx.fillStyle = '#332f4b'
+    ctx.font = '700 29px "IBM Plex Mono"'
+    ctx.textAlign = 'center'
+    for (const l of legends) ctx.fillText(l.label || '–', w * (0.5 + l.x / 0.42), h * (0.5 + l.z / 0.154) + 10)
+  })
+  b.label(board, 0, 0.0473, 0, 0.42, 0.154, keys).rotation.x = -Math.PI / 2
+  b.pipe(
+    p,
+    0x0f1020,
+    0.005,
+    [-0.159, 0.022, 0.75],
+    [-0.178, 0.025, 0.68],
+    [-0.22, 0.009, 0.64],
+    [-0.28, 0.008, 0.49],
+    [-0.26, 0.008, 0.2],
+    [-0.26, -0.035, 0.15],
+    [-0.24, -0.155, 0.16],
+    [-0.19, -0.14, 0.44],
+  )
+  const mouse = b.group(0.275, 0.007, 0.821, -0.145, p)
+  b.shadow(mouse, 0, 0.0003, 0, 0.168, 0.2)
+  b.put(
+    mouse,
+    new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+    0x9896b2,
+    0,
+    0.005,
+    0,
+  ).scale.set(0.044, 0.045, 0.072)
+  b.box(mouse, 0, 0.035, -0.035, 0.002, 0.014, 0.049, 0x2e2c45)
+  b.box(mouse, 0, 0.045, -0.025, 0.011, 0.013, 0.027, 0x252236, 0.004)
+  b.box(mouse, 0, 0.051, -0.025, 0.004, 0.002, 0.015, 0xb4ffff, 0, true)
+  // Ceramic mug with a coffee surface, on a cork coaster.
+  const cup = b.group(-0.375, 0.007, 0.805, 0.32, p)
+  b.shadow(cup, 0, 0.0001, 0, 0.242, 0.225)
+  b.cyl(cup, 0, 0.005, 0, 0.084, 0.084, 0.01, 0xb07454)
+  b.cyl(cup, 0, 0.074, 0, 0.066, 0.055, 0.132, 0xe6c6a2)
+  b.cyl(cup, 0, 0.14, 0, 0.066, 0.066, 0.005, 0xffebc2)
+  b.cyl(cup, 0, 0.143, 0, 0.058, 0.058, 0.002, 0x432237)
+  b.cyl(cup, 0, 0.1441, 0, 0.053, 0.053, 0.001, 0x623632)
+  b.pipe(cup, 0xf0cea7, 0.01, [-0.054, 0.114, 0], [-0.098, 0.104, 0], [-0.101, 0.059, 0], [-0.053, 0.041, 0])
+  for (const sign of [-1, 1]) {
+    b.box(cup, 0.022 * sign, 0.081, 0.058, 0.009, 0.014, 0.005, 0x402438)
+    b.box(cup, 0.03 * sign, 0.068, 0.055, 0.014, 0.005, 0.005, 0xe58a69)
+  }
+  b.box(cup, 0, 0.071, 0.063, 0.019, 0.005, 0.003, 0x442238)
+  // Small near-field speaker.
+  const spk = b.group(0.552, 0, 0.426, -0.32, p)
+  b.box(spk, 0, 0.11, 0, 0.135, 0.22, 0.129, 0x292639, 0.009)
+  for (const [y, r] of [
+    [0.08, 0.054],
+    [0.166, 0.027],
+  ]) {
+    b.cyl(spk, 0, y, 0.066, r, r, 0.007, 0x100f21).rotation.x = Math.PI / 2
+    b.cyl(spk, 0, y, 0.072, r * 0.78, r * 0.85, 0.006, 0x4a4159).rotation.x = Math.PI / 2
+    b.cyl(spk, 0, y, 0.076, r * 0.46, r * 0.38, 0.01, 0x1b1925).rotation.x = Math.PI / 2
+  }
+}
+
+function pot(b, x, y, z, size) {
+  const p = b.group(x, y, z, 0.6)
+  p.scale.setScalar(size)
+  b.shadow(p, 0, 0.002, 0, 0.41, 0.37)
+  b.cyl(p, 0, 0.083, 0, 0.114, 0.085, 0.166, 0xb55c47, 12)
+  b.cyl(p, 0, 0.16, 0, 0.124, 0.124, 0.034, 0xd9805d, 12)
+  b.cyl(p, 0, 0.178, 0, 0.11, 0.11, 0.005, 0x38273d, 12)
+  for (let i = 0; i < 19; i++) {
+    const theta = i * 2.4
+    const radius = 0.05 + (0.138 * (i % 7)) / 6
+    const h = 0.26 + (0.245 * ((i * 13) % 17)) / 16
+    const a = [radius * Math.sin(theta), h, radius * Math.cos(theta)]
+    b.pipe(
+      p,
+      0x345742,
+      0.004,
+      [0.012 * Math.sin(theta), 0.17, 0],
+      [a[0] * 0.36, 0.32 + (h - 0.4) * 0.4, a[2] * 0.36],
+      a,
+    )
+    const leaf = b.group(...a, theta, p)
+    leaf.rotation.x = 0.3 * Math.cos(theta)
+    const blade = b.put(
+      leaf,
+      new THREE.OctahedronGeometry(1),
+      [0x62904b, 0x397f58, 0x9caf4f, 0x518849][i % 4],
+      0,
+      0,
+      0.04,
+    )
+    blade.scale.set(0.051, 0.018, 0.112)
+    blade.rotation.x = 0.27 + Math.sin(theta) * 0.35
+    blade.rotation.z = 0.48 * Math.cos(i)
+  }
+}
+
+function chair(b) {
+  const p = b.group(0, 0, 1.395)
+  b.shadow(p, 0, 0.003, 0, 1, 0.94)
+  b.cyl(p, 0, 0.234, 0, 0.043, 0.052, 0.394, 0x232234)
+  for (let i = 0; i < 5; i++) {
+    const leg = b.group(0, 0, 0, i * Math.PI * 0.4, p)
+    b.box(leg, 0, 0.087, 0.147, 0.044, 0.045, 0.315, 0x252537, 0.008)
+    b.cyl(leg, 0, 0.042, 0.279, 0.04, 0.04, 0.045, 0x181926, 10).rotation.z = Math.PI / 2
+  }
+  b.box(p, 0, 0.466, 0, 0.53, 0.103, 0.48, 0x393548, 0.046)
+  b.box(p, 0, 0.487, -0.015, 0.487, 0.081, 0.433, 0x534d5b, 0.036)
+  for (const s of [-1, 1]) {
+    b.box(p, s * 0.26, 0.543, 0, 0.029, 0.32, 0.036, 0x262538)
+    b.box(p, s * 0.26, 0.709, 0, 0.073, 0.04, 0.264, 0x201e30, 0.019)
+  }
+  const back = b.group(0, 0.84, 0.227, 0, p)
+  back.rotation.x = 0.15
+  b.box(back, 0, 0, 0, 0.508, 0.758, 0.079, 0x272337, 0.037)
+  b.box(back, 0, 0, -0.028, 0.444, 0.683, 0.094, 0x443e53, 0.042)
+  b.box(back, 0, 0.31, -0.054, 0.414, 0.148, 0.114, 0x353444, 0.04)
+  b.box(back, 0, -0.08, 0.038, 0.063, 0.54, 0.04, 0x15162a, 0.01)
+  b.box(back, 0, -0.125, 0.044, 0.415, 0.065, 0.043, 0x15162a, 0.015)
+}
+
+export function createDesk(scene, maps) {
+  const b = workbench(scene)
+  balcony(b)
+  b.box(scene, 0, 0.732, 0.6, 2.1, 0.056, 0.84, 0x252434, 0.008)
+  b.box(scene, 0, 0.7, 0.6, 2.05, 0.015, 0.78, 0x141522)
+  for (const s of [-1, 1]) {
+    const x = s * 0.862
+    b.box(scene, x, 0.357, 0.58, 0.107, 0.664, 0.108, 0x21212e, 0.005)
+    b.box(scene, x, 0.481, 0.58, 0.096, 0.43, 0.094, 0x292937)
+    b.box(scene, x, 0.032, 0.58, 0.128, 0.064, 0.726, 0x181727, 0.012)
+    b.shadow(scene, x, 0.002, 0.58, 0.33, 0.954)
+  }
+  b.box(scene, 0, 0.646, 0.459, 1.78, 0.091, 0.086, 0x1c1b2a)
+  b.box(scene, 0.702, 0.696, 1, 0.187, 0.034, 0.048, 0x181826, 0.006)
+  const ctrl = texture(320, 58, (ctx) => {
+    ctx.font = '700 41px "IBM Plex Mono"'
+    ctx.fillStyle = '#94f6ff'
+    ctx.fillText('76.0', 4, 44)
+    ctx.fillStyle = '#ddd9e8'
+    ctx.fillText('  - +  M', 103, 44)
+  })
+  b.label(scene, 0.702, 0.696, 1.025, 0.169, 0.026, ctrl)
+  const screen = monitors(b, maps)
+  peripherals(b)
+  pot(b, 0.846, 0.76, 0.396, 1.16)
+  pot(b, -0.908, 0.76, 0.346, 1.13)
+  b.bake()
+  const seat = new THREE.Group()
+  const seatBuilder = workbench(seat)
+  chair(seatBuilder)
+  seatBuilder.bake()
+  seat.visible = false
+  scene.add(seat)
+  return {
+    screen,
+    seat,
+    obstacles: [
+      { x: 0, z: 0.6, w: 2.1, d: 0.84 },
+      { x: 0, z: 1.395, w: 0.6, d: 0.58 },
+    ],
+  }
+}

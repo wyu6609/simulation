@@ -1,0 +1,23 @@
+{
+  "name": "simulation",
+  "description": "An interactive first-person apartment overlooking the Hudson, built with Three.js.",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/silkscreen": "^5.3.1",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "vite": "6.4.6"
+  }
+}
