@@ -29,7 +29,8 @@ test.beforeEach(async ({ page, context }) => {
           body { margin: 0; min-height: 200vh; font: 24px system-ui; text-align: center }
           nav { padding: 24px }
         </style><nav><a href="/projects">Projects</a></nav>
-        <h1>${url === projectsURL ? 'Projects' : 'William Yu'}</h1>`,
+        <h1>${url === projectsURL ? 'Projects' : 'William Yu'}</h1>
+        ${url === projectsURL ? '<input type="search" aria-label="Search projects">' : ''}`,
       })
     })
   }
@@ -131,6 +132,9 @@ test('the monitor browses projects and keeps its page through zoom and walking',
   await expect(page.locator('#monitor')).toBeHidden(ready)
   await expect(zoom).toBeHidden()
   await page.locator('#pose').click()
+  // The desktop intro must not restart over a visitor's open project.
+  expect(await page.locator('#screenCursor').isHidden()).toBe(true)
+  expect(await frame.evaluate((node) => node.inert)).toBe(false)
   await waitForMonitor(page)
   expect(site.isDetached()).toBe(false)
   expect(new URL(site.url()).pathname).toMatch(/^\/projects\/?$/)
@@ -268,6 +272,43 @@ test('sit on the couch with F and stand back up with E', async ({ page }) => {
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  test('read projects at phone width and resume a search after rotating and returning', async ({ page }) => {
+    const reader = page.locator('#zoom')
+    const frame = page.locator('#desktopSite')
+    const site = page.frameLocator('#desktopSite')
+    const dimensions = () => frame.evaluate((el) => [el.clientWidth, el.clientHeight])
+    await expect(reader).toHaveAccessibleName('Read portfolio')
+    await reader.tap()
+    await expect(reader).toHaveAccessibleName('Back to desk')
+    await expect(page.locator('#pose')).toBeHidden()
+    await expect(page.locator('#monitor')).toHaveClass(/online/, ready)
+    await expect.poll(dimensions).toEqual([390, 796])
+    await site.getByRole('link', { name: live ? 'View projects' : 'Projects', exact: true }).first().tap()
+    const search = site.getByRole('searchbox', { name: 'Search projects' })
+    await search.fill('pearl')
+    for (const [width, height] of [[320, 568], [844, 390], [390, 844]]) {
+      await page.setViewportSize({ width, height })
+      await expect.poll(dimensions).toEqual([width, height - 48])
+      const [back, link, full] = await Promise.all(
+        [reader, page.locator('#portfolio'), page.locator('#fullscreen')].map((el) => el.boundingBox()),
+      )
+      expect(back.x + back.width).toBeLessThanOrEqual(link.x)
+      expect(link.x + link.width).toBeLessThanOrEqual(full.x)
+      expect(full.x + full.width).toBeLessThanOrEqual(width)
+      await expect(search).toHaveValue('pearl')
+    }
+    await reader.tap()
+    await expect.poll(dimensions).toEqual([1440, 600])
+    await page.locator('#pose').tap()
+    await expect(page.locator('#joy')).toBeVisible()
+    await page.locator('#pose').tap()
+    await expect(reader).toHaveAccessibleName('Read portfolio')
+    await reader.tap()
+    await expect(search).toHaveValue('pearl')
+    await page.keyboard.press('Escape')
+    await expect(reader).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('#view')).toBeFocused()
+  })
   test('tap to sit on the couch, rotate, stand and return to the desk', async ({ page }) => {
     await useFurniture(page, true, 'Sit on couch', Math.PI / 2)
   })

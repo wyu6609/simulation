@@ -78,7 +78,7 @@ export function createComputer(screen, camera, view, sound) {
   const frame = document.getElementById('desktopSite')
   const cursor = document.getElementById('screenCursor')
   const zoom = document.getElementById('zoom')
-  const controls = document.getElementById('controls')
+  const game = document.getElementById('game')
   const outer = document.getElementById('portfolio')
   const siteOrigin = new URL(outer.href).origin
   // The live portfolio is cross-origin. Accept clicks only from this display.
@@ -90,7 +90,8 @@ export function createComputer(screen, camera, view, sound) {
   let seated = false,
     zoomed = false,
     opened = false,
-    ready = false
+    ready = false,
+    visited = false
   let timer, delayed, animation
   const eye = new THREE.Vector3()
   const lastEye = new THREE.Vector3(NaN, 0, 0)
@@ -107,12 +108,13 @@ export function createComputer(screen, camera, view, sound) {
   // Hiding this exact iframe while standing preserves its current URL and scroll.
   frame.addEventListener('load', () => {
     ready = true
-    monitor.classList.remove('slow')
-    if (opened) reveal()
+    if (seated && opened) reveal()
   })
   frame.src = outer.href
   function reveal() {
     clearTimeout(delayed)
+    visited = true
+    monitor.classList.remove('waiting', 'slow')
     monitor.classList.add('online')
     cursor.hidden = true
     frame.inert = false
@@ -129,7 +131,7 @@ export function createComputer(screen, camera, view, sound) {
       monitor.classList.add('waiting')
       delayed = setTimeout(() => {
         monitor.classList.add('slow')
-        monitor.querySelector('.opening').textContent = 'Taking longer than expected. Use Visit yuwilliam.com.'
+        monitor.querySelector('.opening').textContent = 'Still loading. Open yuwilliam.com from the top of the screen.'
       }, 9000)
     }
   }
@@ -149,6 +151,9 @@ export function createComputer(screen, camera, view, sound) {
     seated = true
     zoom.hidden = false
     opened = false
+    // The desktop launcher belongs to the first visit. Keep the current
+    // project visible and interactive on the first frame back at the desk.
+    if (visited) return open()
     monitor.classList.remove('online', 'waiting', 'slow')
     monitor.querySelector('.opening').textContent = 'Opening portfolio…'
     frame.inert = true
@@ -176,16 +181,25 @@ export function createComputer(screen, camera, view, sound) {
     projected = false
     zoomed = on
     monitor.classList.toggle('zoomed', on)
-    controls.classList.toggle('zoomed', on)
+    game.classList.toggle('reading', on)
     zoom.setAttribute('aria-pressed', String(on))
-    zoom.querySelector('span').textContent = on ? 'Zoom out' : 'Zoom in'
+    zoom.querySelector('span').textContent = on ? 'Back to desk' : 'Read portfolio'
     if (on) monitor.hidden = false
-    view.focus({ preventScroll: true })
+    view.inert = on
+    const focusTarget = on ? zoom : view
+    focusTarget.focus({ preventScroll: true })
   }
   function toggleZoom() {
     if (seated) setZoom(!zoomed)
   }
   zoom.addEventListener('click', toggleZoom)
+  // Close the reader before the document handles the fullscreen shortcut.
+  window.addEventListener('keydown', (event) => {
+    if (!zoomed || event.key !== 'Escape' || event.repeat || document.getElementById('manual').open) return
+    event.stopPropagation()
+    event.preventDefault()
+    setZoom(false)
+  }, true)
 
   function project(width, height) {
     if (!seated || zoomed) return

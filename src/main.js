@@ -13,7 +13,7 @@ import { setupControls } from './controls.js'
 import { createPlayerBody } from './player/body.js'
 import { createSound } from './sound.js'
 import { createMirror } from './mirror.js'
-import { bufferSize, createResolution } from './resolution.js'
+import { bufferSize, createFrameClock, createResolution } from './resolution.js'
 import { createVisibility } from './visibility.js'
 
 const view = document.querySelector('#view')
@@ -128,8 +128,9 @@ async function start() {
     obstacles: [...obstacles, ...desk.obstacles, bedroomDoor.obstacle],
   })
   const resolution = createResolution(touch)
+  const frames = createFrameClock()
   let width = 0, height = 0, density = 0
-  let last = performance.now(), time = 0
+  let time = 0
   function sizeBuffer() {
     const [w, h] = bufferSize(width, height, density, touch, resolution.quality)
     if (view.width !== w || view.height !== h) renderer.setSize(w, h, false)
@@ -141,6 +142,7 @@ async function start() {
     height = h
     density = devicePixelRatio
     resolution.reset()
+    frames.reset()
     sizeBuffer()
     game.resize(w / h)
   }
@@ -148,17 +150,18 @@ async function start() {
   new ResizeObserver(resize).observe(view)
   window.addEventListener('resize', resize)
   document.addEventListener('visibilitychange', () => {
-    last = performance.now()
+    frames.reset()
     resolution.reset()
     if (!document.hidden) resize()
   })
   resize()
   function draw(now) {
     if (document.hidden) return
-    const elapsed = Math.max(0, (now - last) * 0.001)
+    const elapsed = frames.step(now, computer.zoomed)
+    if (elapsed === null) return
     const dt = Math.min(0.085, elapsed)
-    last = now
-    if (resolution.sample(elapsed)) sizeBuffer()
+    // Intentionally skipped frames say nothing about GPU load.
+    if (!computer.zoomed && resolution.sample(elapsed)) sizeBuffer()
     time += dt
     game.update(dt)
     desk.update(time)
@@ -177,7 +180,7 @@ async function start() {
     renderer.render(scene, camera)
     computer.project(width, height)
   }
-  draw(last)
+  draw(performance.now())
   loading.hidden = true
   document.querySelector('#controls').hidden = false
   renderer.setAnimationLoop(draw)

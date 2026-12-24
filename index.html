@@ -49,7 +49,7 @@
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Visit yuwilliam.com, opens in a new tab"
-          >Visit yuwilliam.com
+          ><span><span class="visit">Visit </span>yuwilliam.com</span>
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
             <path fill="currentColor" d="M4 1h13v13h-3V6h-2v2h-2v2H8v2H6v2H4v2H1v-3h2v-2h2V9h2V7h2V5h2V4H4z" />
           </svg>
@@ -81,10 +81,13 @@
           <div id="move" hidden><kbd>WASD</kbd> Move</div>
           <button type="button" id="pose" aria-keyshortcuts="e"><kbd>E</kbd><span>Stand up</span></button>
           <button id="zoom" type="button" aria-pressed="false" aria-controls="desktopSite" aria-keyshortcuts="z">
-            <svg viewBox="0 0 18 18" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+            <svg class="enlarge" viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M2 7V2h5m4 0h5v5m0 4v5h-5m-4 0H2v-5" />
             </svg>
-            <span>Zoom in</span>
+            <svg class="return" viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M8 3 2 9l6 6M2 9h14" />
+            </svg>
+            <span>Read portfolio</span>
           </button>
           <div class="drag">
             <svg width="16" height="20" viewBox="0 0 16 20" fill="none" aria-hidden="true">
@@ -117,8 +120,8 @@
             <dd>Walk up or tap the panel</dd>
             <dt>Use computer</dt>
             <dd>Click or scroll on screen</dd>
-            <dt>Enlarge page</dt>
-            <dd>Z or Zoom in</dd>
+            <dt>Read portfolio</dt>
+            <dd>Press Z or tap Read portfolio. Use Back to desk to return.</dd>
             <dt>Resume controls</dt>
             <dd>Click outside the screen</dd>
             <dt>Center view</dt>

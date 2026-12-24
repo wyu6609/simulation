@@ -240,13 +240,14 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
     view.classList.remove('action')
   })
   view.addEventListener('pointerdown', (e) => {
-    if (drag || e.button !== 0) return
+    if (drag || e.button !== 0 || computer.zoomed) return
     hover = null
     view.focus({ preventScroll: true })
     view.setPointerCapture(e.pointerId)
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
   })
   view.addEventListener('pointermove', (e) => {
+    if (computer.zoomed) return
     if (!drag) {
       if (e.pointerType === 'mouse') hover = e
       return
@@ -264,7 +265,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
   })
   view.addEventListener('pointerup', (e) => {
     if (e.pointerId !== drag?.id) return
-    const target = !drag.moved && hit(e.clientX, e.clientY)
+    const target = !computer.zoomed && !drag.moved && hit(e.clientX, e.clientY)
     drag = null
     if (target === bedroomDoor) bedroomDoor.toggle(player)
     else if (target?.pet) target.pet()

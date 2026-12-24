@@ -146,53 +146,25 @@ input:focus-visible {
   position: absolute;
   inset: 0;
 }
-#monitor.zoomed {
-  inset: max(108px, 12vh) max(4vw, env(safe-area-inset-left)) max(110px, 12vh);
-  width: auto;
-  height: auto;
-  transform: none !important;
-  clip-path: none !important;
-  border: 7px solid var(--ink);
-  border-radius: 12px;
-  background: var(--ink);
-  box-shadow:
-    0 0 0 200vmax #120a25a6,
-    0 8px 28px #120a2550;
-  z-index: 2;
-}
-#monitor.zoomed .opening {
-  font-size: 16px !important;
+#zoom {
+  color: var(--sun);
+  font-weight: 700;
+  white-space: nowrap;
 }
 #zoom:hover {
-  color: var(--sun);
+  color: #fff3c4;
 }
-#zoom[aria-pressed='true'] {
-  color: var(--sun);
-}
-#controls.zoomed .drag {
+#zoom[aria-pressed='false'] .return,
+#zoom[aria-pressed='true'] .enlarge {
   display: none;
 }
 @media (max-width: 680px), (max-height: 500px) {
-  #monitor.zoomed {
-    inset: max(72px, calc(62px + env(safe-area-inset-top))) max(10px, env(safe-area-inset-right))
-      max(78px, calc(64px + env(safe-area-inset-bottom))) max(10px, env(safe-area-inset-left));
-  }
   #controls:not(.walking) .drag {
     display: none;
-  }
-}
-@media (max-height: 510px) and (orientation: landscape) {
-  #monitor.zoomed {
-    inset: max(62px, calc(56px + env(safe-area-inset-top))) max(10px, env(safe-area-inset-right))
-      max(70px, calc(61px + env(safe-area-inset-bottom))) max(10px, env(safe-area-inset-left));
-    border-width: 3px;
   }
 }
 @media (max-width: 410px) {
-  #controls:not(.walking) .drag {
-    display: none;
-  }
-  #zoom svg {
+  #zoom .enlarge {
     display: none;
   }
 }
@@ -497,6 +469,21 @@ input[type='checkbox'] {
   border-radius: 4px;
 }
 @media (any-pointer: coarse) {
+  #zoom[aria-pressed='false'] {
+    background: var(--sun);
+    color: var(--ink);
+    height: 42px;
+    border-radius: 4px;
+    margin-left: 3px;
+    margin-block: 3px;
+    box-shadow: inset 0 2px #fff7c6, inset 0 -3px #eba757;
+  }
+  #zoom:before {
+    display: none;
+  }
+  #controls:not(.walking) #pose {
+    color: var(--light);
+  }
   #joy {
     display: block;
     position: absolute;
@@ -644,5 +631,118 @@ input[type='checkbox'] {
 @media (prefers-reduced-motion: reduce) {
   .status span {
     animation: none;
+  }
+}
+
+/* The same iframe fills a reading window. On phones the controls share a
+   single row so there is room to scroll even with short landscape screens. */
+#game.reading {
+  --edge: max(3vw, (100vw - 1440px) / 2);
+  --rim: min(4vh, 40px);
+  --bar: 52px;
+  --round: 10px;
+  --left: max(var(--edge), env(safe-area-inset-left));
+  --right: max(var(--edge), env(safe-area-inset-right));
+  --top: max(var(--rim), env(safe-area-inset-top));
+}
+#game.reading:after {
+  background: #120a25b0;
+}
+#monitor.zoomed {
+  inset: calc(var(--top) + var(--bar)) var(--right) max(var(--rim), env(safe-area-inset-bottom)) var(--left);
+  width: auto;
+  height: auto;
+  transform: none !important;
+  clip-path: none !important;
+  border-radius: 0 0 var(--round) var(--round);
+  background: var(--ink);
+  box-shadow: 0 8px 28px #120a2550;
+  z-index: 2;
+}
+#monitor.zoomed .opening {
+  font-size: 16px !important;
+}
+.reading .identity,
+.reading .visit,
+.reading #help,
+.reading #pose,
+.reading .drag,
+.reading #zoom:before {
+  display: none;
+}
+.reading header,
+.reading #controls {
+  inset: var(--top) var(--right) auto var(--left);
+  height: var(--bar);
+}
+.reading header {
+  justify-content: flex-end;
+  padding-right: 52px;
+  background: #211b32;
+  border-radius: var(--round) var(--round) 0 0;
+}
+.reading #controls:not(.walking) {
+  justify-content: flex-start;
+}
+.reading nav,
+.reading #portfolio,
+.reading #fullscreen {
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+.reading #zoom,
+.reading #portfolio {
+  height: var(--bar);
+  padding-inline: 16px;
+  gap: 8px;
+  font-size: 14px;
+}
+.reading #portfolio {
+  color: var(--light);
+  font-weight: 500;
+  transform: none;
+}
+.reading #portfolio:hover {
+  color: var(--sun);
+}
+.reading #portfolio svg {
+  width: 13px;
+  height: 13px;
+}
+.reading #fullscreen {
+  left: auto;
+  right: 4px;
+  width: 44px;
+  height: 44px;
+}
+.reading #fullscreen svg {
+  width: 18px;
+}
+@media (max-width: 1024px), (max-height: 570px) {
+  #game.reading {
+    --edge: 0px;
+    --rim: 0px;
+    --bar: 48px;
+    --round: 0px;
+  }
+  #game.reading:after {
+    background: #211b32;
+  }
+  .reading #zoom,
+  .reading #portfolio {
+    padding-inline: 12px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 360px) {
+  #controls:not(.walking) nav > button {
+    padding-inline: 7px;
+  }
+  .reading #portfolio,
+  .reading #zoom {
+    font-size: 12px;
+    gap: 5px;
   }
 }

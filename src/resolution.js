@@ -6,6 +6,32 @@ export function bufferSize(width, height, dpr, touch, quality) {
   return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))]
 }
 
+// Only pace the 3D background behind the enlarged portfolio. Its browser
+// frame and controls continue to respond at the display's native rate.
+export function createFrameClock() {
+  const interval = 1000 / 15
+  let last, reading
+  function reset() {
+    last = undefined
+  }
+  function step(now, zoomed) {
+    // The first frame after a resize, resume or mode change is immediate.
+    // Never charge time spent reading to the next walking frame.
+    if (last === undefined || reading !== zoomed) {
+      reading = zoomed
+      last = now
+      return 0
+    }
+    const elapsed = Math.max(0, now - last)
+    // Allow for browser timestamp rounding at 60/120 Hz. Use the actual
+    // draw time as the next anchor so long stalls never queue extra frames.
+    if (zoomed && elapsed < interval - 0.5) return null
+    last = now
+    return elapsed * 0.001
+  }
+  return { step, reset }
+}
+
 // Use sustained frame times, not a single expensive frame (e.g. first
 // mirror visit). Ignore the period immediately following a resize or resume.
 export function createResolution(touch) {

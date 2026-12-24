@@ -1,6 +1,40 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bufferSize, createResolution } from '../src/resolution.js'
+import { bufferSize, createFrameClock, createResolution } from '../src/resolution.js'
+
+test('only the enlarged page slows the background to about 15 frames a second', () => {
+  for (const hz of [30, 60, 90, 120, 144]) {
+    const clock = createFrameClock()
+    for (const [start, reading] of [[0, false], [1000, true], [2000, false]]) {
+      let count = 0, seconds = 0
+      for (let i = 0; i < hz; i++) {
+        const elapsed = clock.step(start + (1000 * i) / hz, reading)
+        if (elapsed === null) continue
+        if (i === 0) assert.equal(elapsed, 0)
+        count++
+        seconds += elapsed
+      }
+      assert.equal(count, reading ? 15 : hz)
+      assert.ok(seconds > 0.9 && seconds < 1, 'skipped frames still advance the scene clock')
+    }
+  }
+})
+
+test('zoom exit, rotation and tab resume draw immediately with no catch-up frames', () => {
+  const clock = createFrameClock()
+  assert.equal(clock.step(0, true), 0)
+  assert.equal(clock.step(16, true), null)
+  assert.equal(clock.step(32, false), 0)
+  assert.equal(clock.step(48, false), 0.016)
+  assert.equal(clock.step(64, true), 0)
+  clock.reset()
+  assert.equal(clock.step(80, true), 0)
+  clock.reset()
+  assert.equal(clock.step(60_080, true), 0)
+  assert.equal(clock.step(60_096, true), null)
+  assert.equal(clock.step(61_080, true), 1)
+  assert.equal(clock.step(61_096, true), null)
+})
 
 function play(state, fps, seconds) {
   let changes = 0
