@@ -248,7 +248,7 @@ function monitors(b, maps, [mainPort, leftPort]) {
   const portrait = b.put(
     left,
     new THREE.PlaneGeometry(0.339, 0.603),
-    new THREE.MeshBasicMaterial({ map: maps.portrait }),
+    maps.portrait,
     0.002,
     0,
     0.002,

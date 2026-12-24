@@ -148,8 +148,6 @@ async function start() {
   new ResizeObserver(resize).observe(view)
   window.addEventListener('resize', resize)
   resize()
-  const wallpaper = new THREE.Box3().setFromObject(desk.portrait)
-  const portraitCenter = wallpaper.getCenter(new THREE.Vector3())
   let last = performance.now(),
     time = 0
   function draw(now) {
@@ -165,12 +163,7 @@ async function start() {
     sound.update(game.state, outside, time)
     pets.update(time, dt, camera.position)
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
-    if (frustum.intersectsBox(wallpaper)) {
-      // At the far end of the room the portrait display is only a few
-      // dozen pixels wide. Keep its clock live without uploading at 15 Hz.
-      const distant = portraitCenter.distanceToSquared(camera.position) > 8
-      textures.update(time, distant ? 6 : 15)
-    }
+    textures.update(time)
     // The island is also visible through the bathroom doorway in the mirror.
     const inMirror = mirror.visible(camera.position, frustum)
     if (typist.visible || inMirror) companion(time, dt)

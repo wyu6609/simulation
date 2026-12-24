@@ -81,7 +81,7 @@ function portrait(avatar) {
 }
 
 // Draw at the portrait screen's native aspect, independent of the game buffer.
-// The cloud banks and hill are painted just once, then composited at 15 fps.
+// Clouds, sky and meadow are painted once, then sampled by the monitor shader.
 function wallpaper(clock) {
   const w = 360,
     h = 640
@@ -213,14 +213,14 @@ function wallpaper(clock) {
   )
 
   // Blades spring from permanent roots along the same slope as the turf.
-  const hill = layer(w, 133)
+  const hill = layer(w + 24, 150)
   const ground = (x) => 621 - 0.225 * x + Math.sin(x / 55) * 2.5
   const greens = ['#15442a', '#286234', '#41822a', '#72a92c', '#acd430', '#d0e735']
   const tufts = greens.map(() => [])
-  for (let x = 0; x < w; x++) {
-    const y = ground(x) - 507
+  for (let x = -12; x < w + 12; x++) {
+    const y = ground(x) - 490
     hill.fillStyle = gradient(hill, y - 5, 61, ['#b7df39', '#69a526', '#36732f', '#14462a'])
-    hill.fillRect(x, y, 1, 133)
+    hill.fillRect(x + 12, y, 1, 150)
   }
   for (let i = 0; i < 1300; i++) {
     const x = rand() * (w + 22) - 11,
@@ -231,6 +231,7 @@ function wallpaper(clock) {
     tufts[tone].push({ x, y, length: 4 + rand() * 13, tilt: rand() * 7 - 4 })
   }
   const bar = layer(w, 17)
+  const taskbar = layerMap(bar.canvas)
   clock.onMinute((time) => {
     bar.clearRect(0, 0, w, 17)
     bar.fillStyle = '#111a2be8'
@@ -260,51 +261,95 @@ function wallpaper(clock) {
     bar.fillText(time, w - 5, 11)
     for (let i = 0; i < 4; i++) bar.fillRect(w - 51 + i * 2, 11 - i, 1, i + 1)
     bar.fillRect(w - 40, 7, 6, 4)
+    taskbar.value.needsUpdate = true
   })
 
-  const face = texture(w, h, () => {})
-  face.generateMipmaps = false
-  face.minFilter = THREE.LinearFilter
-  const ctx = face.image.getContext('2d')
-  let previous = -1
-  function update(time = 0, rate = 15) {
-    const frame = Math.floor(time * rate) / rate
-    if (frame === previous) return
-    previous = frame
-    ctx.drawImage(sky.canvas, 0, 0)
-    ctx.drawImage(far, -48 + 18 * Math.sin(time * 0.11), 230)
-    ctx.drawImage(high, -48 + 33 * Math.sin(time * 0.14), 230)
-    ctx.drawImage(near, -48 + 43 * Math.sin(time * 0.19), 230)
-    ctx.drawImage(hill.canvas, 0, 507)
-    for (let i = greens.length - 1; i >= 0; i--) {
-      ctx.fillStyle = greens[i]
-      ctx.beginPath()
-      for (const { x, y, length, tilt } of tufts[i]) {
-        const wind = Math.sin(time * 3.3 - x / 39) + 0.38 * Math.sin(time * 5 - x / 18)
-        const dx = tilt + length * (0.22 + wind * 0.53)
-        ctx.moveTo(x - 1.2, y)
-        ctx.quadraticCurveTo(x + dx / 4, y - length * 0.63, x + dx, y - length)
-        ctx.lineTo(x + 1.2, y)
-      }
-      ctx.fill()
+  hill.translate(12, -490)
+  for (let i = greens.length - 1; i >= 0; i--) {
+    hill.fillStyle = greens[i]
+    hill.beginPath()
+    for (const { x, y, length, tilt } of tufts[i]) {
+      const dx = tilt + length * 0.22
+      hill.moveTo(x - 1.2, y)
+      hill.quadraticCurveTo(x + dx / 4, y - length * 0.63, x + dx, y - length)
+      hill.lineTo(x + 1.2, y)
     }
-    // A tiny sprout peeks out of the desktop corner.
-    const top = 17 + Math.round(1.6 * Math.sin(time * 2.8))
-    ctx.fillStyle = '#70dc42'
-    ctx.fillRect(335, top - 5, 2, 7)
-    ctx.fillRect(330, top - 6, 5, 3)
-    ctx.fillRect(337, top - 8, 6, 4)
-    ctx.fillStyle = '#edfbd2'
-    ctx.fillRect(330, top, 12, 9)
-    ctx.fillRect(328, top + 2, 16, 5)
-    ctx.fillStyle = '#193b46'
-    ctx.fillRect(332, top + 3, 2, 3)
-    ctx.fillRect(338, top + 3, 2, 3)
-    ctx.drawImage(bar.canvas, 0, h - 17)
-    face.needsUpdate = true
+    hill.fill()
   }
-  update()
-  return { face, update }
+
+  // A tiny sprout peeks out of the desktop corner.
+  const top = 17
+  sky.fillStyle = '#70dc42'
+  sky.fillRect(335, top - 5, 2, 7)
+  sky.fillRect(330, top - 6, 5, 3)
+  sky.fillRect(337, top - 8, 6, 4)
+  sky.fillStyle = '#edfbd2'
+  sky.fillRect(330, top, 12, 9)
+  sky.fillRect(328, top + 2, 16, 5)
+  sky.fillStyle = '#193b46'
+  sky.fillRect(332, top + 3, 2, 3)
+  sky.fillRect(338, top + 3, 2, 3)
+
+  // Keep the painted layers on the GPU. The shader moves each cloud
+  // bank independently and bends the grass most at the tips. Only the
+  // small clock strip needs a fresh upload once per minute.
+  function layerMap(canvas) {
+    const map = new THREE.CanvasTexture(canvas)
+    map.colorSpace = THREE.SRGBColorSpace
+    return { value: map }
+  }
+  const uniforms = {
+    sky: layerMap(sky.canvas),
+    farBank: layerMap(far),
+    middleBank: layerMap(high),
+    nearBank: layerMap(near),
+    meadow: layerMap(hill.canvas),
+    taskbar,
+    time: { value: 0 },
+  }
+  const face = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: `
+      varying vec2 coord;
+      void main() {
+        coord = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }
+    `,
+    fragmentShader: `
+      varying vec2 coord;
+      uniform float time;
+      uniform sampler2D sky, farBank, middleBank, nearBank, meadow, taskbar;
+      vec3 paint(vec3 background, vec4 layer) {
+        return mix(background, layer.rgb, layer.a);
+      }
+      vec2 cloud(vec2 p, float drift) {
+        return vec2((p.x + 48. - drift) / 456., p.y / 410.);
+      }
+      void main() {
+        vec2 p = coord * vec2(360., 640.);
+        float lift = 1.6 * sin(time * 2.8) * smoothstep(592., 620., p.y);
+        vec3 color = texture2D(sky, coord + vec2(0., lift / 640.)).rgb;
+        color = paint(color, texture2D(farBank, cloud(p, 18. * sin(time * .11))));
+        color = paint(color, texture2D(middleBank, cloud(p, 33. * sin(time * .14))));
+        color = paint(color, texture2D(nearBank, cloud(p, 43. * sin(time * .19))));
+        float wind = sin(time * 3.3 - p.x / 39.) + .38 * sin(time * 5. - p.x / 18.);
+        float tip = smoothstep(-20., 12., p.y - (19. + .225 * p.x));
+        vec2 field = vec2(p.x + 12. - 6. * wind * tip, p.y) / vec2(384., 150.);
+        color = paint(color, texture2D(meadow, field));
+        vec4 bar = texture2D(taskbar, vec2(coord.x, p.y / 17.));
+        if (p.y < 17.) color = paint(color, bar);
+        gl_FragColor = vec4(color, 1.);
+        #include <colorspace_fragment>
+      }
+    `,
+  })
+  return {
+    face,
+    update(time) {
+      uniforms.time.value = time
+    },
+  }
 }
 
 export async function displays(clock) {
