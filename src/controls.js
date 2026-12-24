@@ -8,7 +8,7 @@ const deskPitch = -0.169
 const standing = { x: 0.76, z: 2.02, y: 1.62, yaw: 2.12, pitch: -0.26 }
 const couch = { x: -2.61, z: 2.32, y: 1.25, yaw: -1.02, pitch: -0.14 }
 
-export function setupControls({ view, camera, desk, pets, computer, sound, bedroomDoor, obstacles }) {
+export function setupControls({ view, camera, desk, pets, computer, sound, bedroomDoor, obstacles, blockers }) {
   const controls = byId('controls'),
     pose = byId('pose'),
     sit = byId('couch'),
@@ -25,6 +25,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
     returnPoint = null,
     transition = null,
     drag = null,
+    hover = null,
     distance = 0,
     bob = 0,
     baseFov = 0
@@ -91,6 +92,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
     joy.firstElementChild.style.transform = ''
   }
   function clear() {
+    hover = null
     drag = null
     stopStick()
     keys.clear()
@@ -199,29 +201,39 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
     player.pitch = clamp(player.pitch - y * speed, -1.42, 1.42)
   }
   function hit(x, y) {
+    if (transition) return null
     cursor.set((x / view.clientWidth) * 2 - 1, 1 - (y / view.clientHeight) * 2)
     ray.setFromCamera(cursor, camera)
+    ray.far = 3.75
     const found = ray.intersectObjects(hitTargets, true)[0]
-    if (!found || found.distance > 3.75) return null
+    if (!found) return null
     // Block interaction through walls, the chair or other opaque furnishings.
-    const threshold = found.distance - 0.005
-    if (walking && ray.intersectObjects(blockers, false).some((i) => i.distance < threshold)) return null
+    ray.far = found.distance - 0.005
+    if (walking) {
+      for (const mesh of blockers) {
+        if (mesh.visible && mesh.parent.visible && ray.intersectObject(mesh, false).length) return null
+      }
+    }
     if (found.object === bedroomDoor.mesh) return walking ? bedroomDoor : null
     if (found.object === desk.screen) return returnPoint ? null : desk.screen
     let obj = found.object
     while (obj.parent && !hitTargets.includes(obj)) obj = obj.parent
     return pets.cats.find((cat) => cat.root === obj)
   }
-  const blockers = [...desk.screen.parent.children, ...desk.seat.children].filter((o) => o.isMesh && o.castShadow)
+  view.addEventListener('pointerleave', () => {
+    hover = null
+    view.classList.remove('action')
+  })
   view.addEventListener('pointerdown', (e) => {
     if (drag || e.button !== 0) return
+    hover = null
     view.focus({ preventScroll: true })
     view.setPointerCapture(e.pointerId)
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
   })
   view.addEventListener('pointermove', (e) => {
     if (!drag) {
-      if (e.pointerType === 'mouse') view.classList.toggle('action', Boolean(hit(e.clientX, e.clientY)))
+      if (e.pointerType === 'mouse') hover = e
       return
     }
     if (e.pointerId !== drag.id) return
@@ -271,6 +283,12 @@ export function setupControls({ view, camera, desk, pets, computer, sound, bedro
   joy.addEventListener('lostpointercapture', stopStick)
   const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
   function update(dt) {
+    // High polling-rate mice can deliver several events per frame. Test
+    // only the most recent hover and always resolve taps at release.
+    if (hover) {
+      view.classList.toggle('action', Boolean(hit(hover.clientX, hover.clientY)))
+      hover = null
+    }
     bedroomDoor.update(dt, player, pets.cats, reduced.checked)
     if (!manual.open && !computer.zoomed) {
       look(axis('ArrowRight', 'ArrowLeft') * dt * 1.9, axis('ArrowDown', 'ArrowUp') * dt * 1.4)

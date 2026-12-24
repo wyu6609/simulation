@@ -48,10 +48,12 @@ export function createMirror(scene, touch) {
   scene.add(surface)
   const reflected = new THREE.PerspectiveCamera()
   reflected.layers.enable(1) // Include the head hidden from the first-person camera.
-  function render(renderer, eye, inView) {
+  function render(renderer, eye, inView, prepare) {
     surface.visible = false
     if (!inView) return
     alignReflection(reflected, eye)
+    // Reflected sight lines can reach past the main camera's field of view.
+    prepare?.(reflected, renderer.shadowMap?.needsUpdate, true)
     const previous = renderer.getRenderTarget()
     renderer.setRenderTarget(target)
     renderer.render(scene, reflected)

@@ -6,7 +6,6 @@ import { createPrecipitation } from './precipitation.js'
 import { createBedroomDoor, createInterior } from './interior.js'
 import { createCats } from './cats.js'
 import { createCompanion } from './companion.js'
-import { islandSeat } from './island.js'
 import { createComputer } from './computer.js'
 import { createDesk } from './desk.js'
 import { displays } from './displays.js'
@@ -14,6 +13,7 @@ import { setupControls } from './controls.js'
 import { createPlayerBody } from './player/body.js'
 import { createSound } from './sound.js'
 import { createMirror } from './mirror.js'
+import { createVisibility } from './visibility.js'
 
 const view = document.querySelector('#view')
 const loading = document.querySelector('#loading')
@@ -106,19 +106,24 @@ async function start() {
   scene.background = new THREE.Color(0xf7a68c)
   const clock = createClock()
   const textures = await displays(clock)
-  const environment = createEnvironment(scene, touch, clock)
+  const exterior = new THREE.Group()
+  exterior.name = 'Hudson'
+  scene.add(exterior)
+  const environment = createEnvironment(exterior, touch, clock)
   const obstacles = createInterior(scene, clock)
   const bedroomDoor = createBedroomDoor(scene)
   const mirror = createMirror(scene, touch)
   const desk = createDesk(scene, textures)
   const pets = createCats(scene)
   const companion = createCompanion(scene)
+  const visibility = createVisibility(scene, desk, exterior)
+  const typist = scene.getObjectByName('Companion')
   const player = createPlayerBody(scene)
   const light = lightApartment(scene, renderer, touch)
   const sound = createSound()
   const computer = createComputer(desk.screen, camera, view, sound)
   const game = setupControls({
-    view, camera, desk, pets, computer, sound, bedroomDoor,
+    view, camera, desk, pets, computer, sound, bedroomDoor, blockers: visibility.blockers,
     obstacles: [...obstacles, ...desk.obstacles, bedroomDoor.obstacle],
   })
   // Keep the DOM and live portfolio at native resolution. Only the game's
@@ -143,9 +148,8 @@ async function start() {
   new ResizeObserver(resize).observe(view)
   window.addEventListener('resize', resize)
   resize()
-  const companionBounds = new THREE.Sphere(new THREE.Vector3().copy(islandSeat), 1.05)
-  const frustum = new THREE.Frustum()
-  const vp = new THREE.Matrix4()
+  const wallpaper = new THREE.Box3().setFromObject(desk.portrait)
+  const portraitCenter = wallpaper.getCenter(new THREE.Vector3())
   let last = performance.now(),
     time = 0
   function draw(now) {
@@ -160,12 +164,16 @@ async function start() {
     light(outside)
     sound.update(game.state, outside, time)
     pets.update(time, dt, camera.position)
-    camera.updateMatrixWorld()
-    frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-    if (frustum.intersectsObject(desk.portrait)) textures.update(time)
+    const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
+    if (frustum.intersectsBox(wallpaper)) {
+      // At the far end of the room the portrait display is only a few
+      // dozen pixels wide. Keep its clock live without uploading at 15 Hz.
+      const distant = portraitCenter.distanceToSquared(camera.position) > 8
+      textures.update(time, distant ? 6 : 15)
+    }
     // The island is also visible through the bathroom doorway in the mirror.
     const inMirror = mirror.visible(camera.position, frustum)
-    if (frustum.intersectsSphere(companionBounds) || inMirror) companion(time, dt)
+    if (typist.visible || inMirror) companion(time, dt)
     if (touch && dt > 0) {
       samples++
       seconds += dt
@@ -179,7 +187,8 @@ async function start() {
         samples = seconds = 0
       }
     }
-    mirror.render(renderer, camera.position, inMirror)
+    mirror.render(renderer, camera.position, inMirror, visibility.apply)
+    if (inMirror) visibility.apply(camera)
     renderer.render(scene, camera)
     computer.project()
   }

@@ -187,7 +187,8 @@ export function createComputer(screen, camera, view, sound) {
     if (!seated || zoomed) return
     vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     frustum.setFromProjectionMatrix(vp)
-    monitor.hidden = !frustum.intersectsObject(screen)
+    const hidden = !frustum.intersectsObject(screen)
+    if (monitor.hidden !== hidden) monitor.hidden = hidden
     if (monitor.hidden) return
 
     eye.copy(camera.position)

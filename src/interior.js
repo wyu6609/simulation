@@ -5,6 +5,35 @@ import { createFloor } from './floor.js'
 import { createClock } from './clock.js'
 import { islandSeat } from './island.js'
 
+// These untextured cylinders need neither a UV seam nor one center vertex
+// per cap triangle. Share each ring, keeping the cap normals hard at the rim.
+function cylinderTemplate(ratio, sides, openEnded) {
+  const positions = [], normals = [], indices = []
+  const slope = 1 - ratio
+  for (let i = 0; i < sides; i++) {
+    const angle = (i / sides) * Math.PI * 2
+    const x = Math.sin(angle), z = Math.cos(angle)
+    positions.push(x * ratio, 0.5, z * ratio, x, -0.5, z)
+    normals.push(x, slope, z, x, slope, z)
+    const a = i * 2, b = ((i + 1) % sides) * 2
+    indices.push(a, a + 1, b, a + 1, b + 1, b)
+  }
+  if (!openEnded) {
+    const rim = 2 * sides
+    positions.push(...positions)
+    for (let i = 0; i < sides; i++) normals.push(0, 1, 0, 0, -1, 0)
+    for (let i = 1; i < sides - 1; i++) {
+      const a = rim + 2 * i
+      indices.push(rim, a, a + 2, rim + 1, a + 3, a + 1)
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  geometry.setIndex(indices)
+  return geometry
+}
+
 // Local units are meters. Coordinates at a wall refer to the finished interior face.
 // Keep static solids in spatial batches so out-of-view rooms can be culled.
 // The clocks still index one shared light mesh. Transparent quads retain
@@ -88,7 +117,8 @@ function builder(scene) {
         } else if (px < -2 && pz > 3.1) {
           spill = 0.6 * Math.max(0, 1 - 0.55 * ((px + 3.11) ** 2 + (pz - 4.91) ** 2 + (py - 1.55) ** 2))
         } else if (px > 5.55 && pz < 4.23) {
-          spill = 0.67 * Math.max(0, 1 - 0.69 * ((px - 6.6) ** 2 + (pz - 3.67) ** 2 + (py - 1) ** 2))
+          const dz = Math.abs(pz - 2.4) - 1.269
+          spill = 0.67 * Math.max(0, 1 - 0.69 * ((px - 6.6) ** 2 + dz * dz + (py - 1) ** 2))
         }
       }
       data.rgb.push(color.r * (k + spill), color.g * (k + 0.61 * spill), color.b * (k + 0.21 * spill))
@@ -121,9 +151,9 @@ function builder(scene) {
   function ball(c, x, y, z, w, h, d, rot, faceted = false) {
     add(faceted ? poly : sphere, c, x, y, z, w, h, d, rot)
   }
-  function cyl(c, x, y, z, radius, h, ratio = 1, rot, lit, sides = 12) {
-    const key = ratio + '/' + sides
-    if (!geoCache.has(key)) geoCache.set(key, new THREE.CylinderGeometry(ratio, 1, 1, sides))
+  function cyl(c, x, y, z, radius, h, ratio = 1, rot, lit, sides = 12, openEnded = false) {
+    const key = ratio + '/' + sides + '/' + openEnded
+    if (!geoCache.has(key)) geoCache.set(key, cylinderTemplate(ratio, sides, openEnded))
     add(geoCache.get(key), c, x, y, z, radius, h, radius, rot, lit ? glow : solid)
   }
   function rod(c, a, b, r, sides = 8) {
@@ -188,7 +218,7 @@ function builder(scene) {
     }
     return lightColors
   }
-  return { box, ball, cyl, rod, shadow, quad, led, zone, finish }
+  return { add, box, ball, cyl, rod, shadow, quad, led, zone, finish }
 }
 
 // Build the pocket door in its own batch. Local z=0 is the leading edge.
@@ -272,7 +302,7 @@ function connectClocks(clock, segments, colors) {
 }
 
 export function createInterior(scene, clock = createClock()) {
-  const { box, ball, cyl, rod, quad, shadow, led, zone, finish } = builder(scene)
+  const { add, box, ball, cyl, rod, quad, shadow, led, zone, finish } = builder(scene)
   const obstacles = []
   const block = (x, z, w, d) => obstacles.push({ x, z, w, d })
   let seed = 481
@@ -330,6 +360,9 @@ export function createInterior(scene, clock = createClock()) {
   }
   // Framed pixel prints, built from horizontal runs to stay sharp at any zoom.
   function print(x, y, z, w, h, dir, kind) {
+    // The backing and frame provide the depth. Only the exposed face of
+    // each run of ink needs to be drawn.
+    const ink = new THREE.PlaneGeometry().rotateY(dir * Math.PI / 2)
     box(dark, x, y, z, 0.048, h, w, 0.009)
     box(cream, x + 0.025 * dir, y, z, 0.008, h - 0.044, w - 0.044)
     const nx = 40,
@@ -353,14 +386,6 @@ export function createInterior(scene, clock = createClock()) {
         if ((i - 20) ** 2 + (j - 21) ** 2 < 17 ** 2) return 4
         return j > 36 ? 5 : 6
       }
-      if (kind === 3) {
-        // LP sleeve
-        const r2 = (i - 19) ** 2 + (j - 22) ** 2
-        if (r2 < 2) return 8
-        if (r2 < 31) return 4
-        if (r2 < 17 ** 2) return [9, 13, 15].includes(Math.floor(Math.sqrt(r2))) ? 0 : 7
-        return (Math.floor((i + j) / 9) % 2) + 2
-      }
       if (j > 36 - Math.sin(i * 0.15 + kind) * 3 - Math.abs(i - 22) * 0.19) return 7
       if (j > 26 && j < 32 && (i + j * 3) % 17 < 5) return 4
       if (j > 24) return 5
@@ -376,12 +401,13 @@ export function createInterior(scene, clock = createClock()) {
         const k = pixel(i, j),
           start = i
         while (i < nx && pixel(i, j) === k) i++
-        box(
+        add(
+          ink,
           k === 8 ? white : palette[k],
-          x + 0.029 * dir,
+          x + 0.032 * dir,
           y + dy * (ny / 2 - j - 0.5),
           z + dir * dx * ((i + start - nx) / 2),
-          0.006,
+          1,
           dy + 0.0001,
           (i - start) * dx + 0.0001,
         )
@@ -544,7 +570,6 @@ export function createInterior(scene, clock = createClock()) {
   catTree(4.02, -1)
   zone('Cat pole')
   createCatPole({ box, cyl, rod, ball, shadow, block })
-  print(3.369, 1.676, 0.558, 0.617, 0.689, -1, 3)
   // Entry off the kitchen, with a fluted oak door and recessed light.
   zone('Apartment')
   box(dark, 4, 1.104, 7.571, 0.985, 2.207, 0.07)

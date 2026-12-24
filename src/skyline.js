@@ -268,6 +268,7 @@ function hudson(reflection, sky) {
     }),
   )
   water.position.y = RIVER
+  water.renderOrder = 1
   water.rotation.x = -Math.PI / 2
   return water
 }
@@ -342,11 +343,12 @@ function ferry() {
   )
 }
 
-// Waterfront park and two narrow peninsulas. Instance the little trees,
-// promenade lights, walkways and quay together so the whole shore costs two draws.
-function shore(random) {
+// The towers on either side are outside the usual desk view. Keep
+// their bounds separate from the waterfront park and two peninsulas.
+function shore(random, buildings) {
   const blocks = [],
-    leaves = []
+    leaves = [],
+    sides = []
   const block = (color, x, z, w, d, h = 0, y = RIVER) => blocks.push([color, x, y + h / 2, z, w, h, d])
   const grass = '#515269',
     paving = '#a1717e',
@@ -365,6 +367,7 @@ function shore(random) {
       block('#da9278', sign * 62, -29 - 4 * i, 0.15, 1.2, 2.2)
       block('#da9278', sign * (2 + 4 * i), -18, 1.2, 0.15, 2.2)
     }
+    let start = blocks.length
     for (let i = 0; i < 11; i++) {
       const x = sign * (30 + i * 21)
       const floors = 3 + Math.floor(random() * 9)
@@ -380,6 +383,8 @@ function shore(random) {
         }
       }
     }
+    sides.push(blocks.splice(start))
+    start = blocks.length
     for (let i = 0; i < 8; i++) {
       const x = sign * (109 + i * 22),
         h = 20 + random() * 36
@@ -389,6 +394,7 @@ function shore(random) {
         block('#423a65', x, -56, 18.3, 32.3, 1.8, RIVER + y)
       }
     }
+    sides.push(blocks.splice(start))
   }
   function park(x, z) {
     const h = 4.8 + random() * 2,
@@ -424,8 +430,15 @@ function shore(random) {
       mesh.setColorAt(i, new THREE.Color(color))
     })
     group.add(mesh)
+    return mesh
   }
-  batch(new THREE.BoxGeometry(), blocks)
+  const cube = new THREE.BoxGeometry()
+  batch(cube, blocks)
+  for (const side of sides) {
+    const towers = batch(cube, side)
+    towers.computeBoundingBox()
+    buildings.push(towers)
+  }
   batch(new THREE.IcosahedronGeometry(), leaves)
   return group
 }
@@ -448,6 +461,9 @@ export function createSkyline(scene) {
     skyMaterial(cloudBanks(random), sky),
   )
   dome.scale.x = -1
+  // Populate depth with the room first. Expensive sky and water fragments
+  // can then be rejected behind the monitor, furniture and window frames.
+  dome.renderOrder = 5
   scene.add(dome)
   const layers = [1150, ISLAND, 655].map((radius, layer) => {
     const height = (TAU * radius) / 16
@@ -460,13 +476,16 @@ export function createSkyline(scene) {
       cityMaterial(map, sky, layer),
     )
     band.position.y = RIVER + height / 2
+    band.renderOrder = 4 - layer
     band.scale.x = -1
     scene.add(band)
     return map
   })
   const boat = ferry()
   const surroundings = new THREE.Group()
-  surroundings.add(boat, highRise(random, -77, 74, 18), highRise(random, 91, 90, 15), shore(random))
+  const buildings = []
+  scene.userData.buildings = buildings
+  surroundings.add(boat, highRise(random, -77, 74, 18), highRise(random, 91, 90, 15), shore(random, buildings))
   scene.add(hudson(layers[1], sky), surroundings)
   const ambient = new THREE.Color()
   const materials = []

@@ -267,8 +267,8 @@ function wallpaper(clock) {
   face.minFilter = THREE.LinearFilter
   const ctx = face.image.getContext('2d')
   let previous = -1
-  function update(time = 0) {
-    const frame = Math.floor(time * 15)
+  function update(time = 0, rate = 15) {
+    const frame = Math.floor(time * rate) / rate
     if (frame === previous) return
     previous = frame
     ctx.drawImage(sky.canvas, 0, 0)

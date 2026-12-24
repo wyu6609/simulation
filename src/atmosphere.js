@@ -99,9 +99,11 @@ export function skyMaterial(map, sky) {
         vec3 night = mix(vec3(.55,.31,.56),vec3(.115,.185,.46),smoothstep(-.04,.29,h));
         night = mix(night,vec3(.016,.027,.126),smoothstep(.1,.86,h));
         vec3 sky = tint(day,twilight,night);
-        float star = hashStar(p);
-        sky += smoothstep(.9965,1.,star)*(.64+.22*sin(time*1.6+star*3141.))*
-          smoothstep(.05,.26,h)*(phase.z+.26*phase.y);
+        if (phase.z + phase.y > 0.) {
+          float star = hashStar(p);
+          sky += smoothstep(.9965,1.,star)*(.64+.22*sin(time*1.6+star*3141.))*
+            smoothstep(.05,.26,h)*(phase.z+.26*phase.y);
+        }
         vec2 offset = p - vec2(bearing*488.924, 98.+phase.x*147.+phase.z*27.);
         float d = length(offset);
         vec3 aura = tint(vec3(.99,1.,.97),vec3(1.,.79,.41),vec3(.49,.68,1.));
@@ -111,7 +113,8 @@ export function skyMaterial(map, sky) {
         if (d < radius) sky = disc;
         sky = mix(sky,mist*(1.05-.43*h),gloom*.94);
         sky = bank(sky, coord - vec2(drift,0.), .07+.93*smoothstep(.0,.35,clouds));
-        sky = bank(sky, vec2(coord.x*.74+.21-drift*.6,coord.y*.57), smoothstep(.48,.94,clouds)*.86);
+        if (clouds > .48)
+          sky = bank(sky, vec2(coord.x*.74+.21-drift*.6,coord.y*.57), smoothstep(.48,.94,clouds)*.86);
         sky = mix(sky,mist,.86*fog);
         gl_FragColor = sRGBTransferEOTF(vec4(sky,1.));
         #include <colorspace_fragment>

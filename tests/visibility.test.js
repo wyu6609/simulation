@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as T from 'three'
+import { createInterior } from '../src/interior.js'
+import { createVisibility } from '../src/visibility.js'
+import { alignReflection, mirrorInSight } from '../src/mirror.js'
+
+function room() {
+  const scene = new T.Scene()
+  createInterior(scene)
+  const exterior = new T.Group()
+  const { apply } = createVisibility(scene, { solids: [] }, exterior)
+  const camera = new T.PerspectiveCamera(64, 390 / 844, 0.018, 3000)
+  const shown = (name) => scene.getObjectByName(name).visible
+  function look(x, z, yaw, baking = false) {
+    camera.position.set(x, 1.62, z)
+    camera.rotation.y = yaw
+    apply(camera, baking)
+  }
+  return { apply, camera, exterior, look, shown }
+}
+
+test('the shadow bake includes offscreen furniture, then only draw rooms in sight', () => {
+  const { look, shown, exterior } = room()
+  look(0, 1.63, 0, true)
+  for (const name of ['Kitchen', 'Bathroom', 'Bedroom', 'Cat pole']) assert.ok(shown(name))
+  look(0, 1.63, 0)
+  assert.ok(exterior.visible)
+  for (const name of ['Kitchen', 'Bathroom', 'Bedroom', 'Cat pole']) assert.ok(!shown(name))
+  look(0, 2.35, Math.PI)
+  assert.ok(shown('Kitchen') && shown('Island'))
+  assert.ok(!shown('Bathroom') && !exterior.visible)
+  look(4.1, 2.9, 0)
+  assert.ok(shown('Bedroom') && exterior.visible)
+  assert.ok(!shown('Bathroom') && !shown('Island'))
+})
+
+test('room contents persist while crossing the bedroom, foyer and bath thresholds', () => {
+  const { look, shown } = room()
+  for (let x = 2.7; x < 4.3; x += 0.05) {
+    look(x, 2.9, -Math.PI / 2)
+    assert.ok(shown('Bedroom'))
+    look(x, 2.9, Math.PI / 2)
+    assert.ok(shown('Lounge'))
+  }
+  for (let x = 2.7; x < 6; x += 0.05) {
+    look(x, 5.92, -Math.PI / 2)
+    assert.ok(shown('Bathroom'))
+    look(x, 5.92, Math.PI / 2)
+    assert.ok(shown('Kitchen'))
+  }
+})
+
+test('oblique mirror sight lines start at the glass, even with a virtual eye behind the bedroom', () => {
+  const { camera, apply, shown } = room()
+  const eye = new T.Vector3(-1.5, 1.62, 4.1)
+  assert.ok(mirrorInSight(eye))
+  alignReflection(camera, eye)
+  apply(camera, false, true)
+  assert.ok(shown('Bathroom') && shown('Kitchen'))
+  assert.ok(!shown('Bedroom'))
+})

@@ -14,11 +14,13 @@ export function createCatPole({ box, cyl, rod, ball, shadow, block }) {
   ring(oak, 0.04, 0.28, 0.044)
   ring(maple, 0.064, 0.274, 0.01)
   ring(0xdab379, 1.346, 0.072, 2.56)
-  for (let i = 0; i < 96; i++) {
-    cyl(i % 3 ? 0xc69863 : 0xb48254, px, 0.091 + i * 0.0264, pz, 0.073, 0.006, 1, [0.05, 0, 0.05])
+  const collars = []
+  function collar(y, radius, height) {
+    ring(pine, y, radius, height)
+    collars.push({ y, height })
   }
   for (const y of [0.107, 2.605]) {
-    ring(pine, y, 0.078, 0.069)
+    collar(y, 0.078, 0.069)
     ring(brass, y, 0.079, 0.009)
   }
   ring(bronze, 2.72, 0.033, 0.176)
@@ -29,7 +31,7 @@ export function createCatPole({ box, cyl, rod, ball, shadow, block }) {
 
   // Cantilevered wood steps wrap around the pole, with a bolstered bed on top.
   function perch({ x, y, z }, radius, bed = false) {
-    ring(pine, y - 0.091, 0.081, 0.104)
+    collar(y - 0.091, 0.081, 0.104)
     ring(brass, y - 0.129, 0.082, 0.008)
     const yaw = Math.atan2(x - px, z - pz)
     const distance = Math.hypot(x - px, z - pz)
@@ -52,6 +54,13 @@ export function createCatPole({ box, cyl, rod, ball, shadow, block }) {
   perch(poleLanding, 0.225)
   perch({ x: 3.025, y: 1.665, z: 1.75 }, 0.23)
   perch({ x: 2.95, y: 2.24, z: 1.1 }, 0.235, true)
+  // The post fills the rope bands. Skip turns hidden by hardware,
+  // allowing 9 mm above and below the center for each tilted turn.
+  for (let i = 0; i < 96; i++) {
+    const y = 0.091 + i * 0.0264
+    if (collars.some(c => Math.abs(y - c.y) + 0.009 < c.height / 2)) continue
+    cyl(i % 3 ? 0xc69863 : 0xb48254, px, y, pz, 0.073, 0.006, 1, [0.05, 0, 0.05], false, 12, true)
+  }
   rod(bronze, [2.88, 1.59, 1.82], [2.88, 1.31, 1.82], 0.004)
   ball(0xe06a40, 2.88, 1.271, 1.82, 0.048, 0.053, 0.048)
   cyl(cream, 2.88, 1.307, 1.82, 0.031, 0.015)
