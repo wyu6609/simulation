@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { createInterior } from '../src/interior.js'
-import { movePlayer } from '../src/navigation.js'
+import { atFrontDoor, movePlayer } from '../src/navigation.js'
 import { hammockPost } from '../src/hammocks.js'
 
 const obstacles = [
@@ -72,6 +72,19 @@ test('the refrigerator is accessible all the way to the left wall', () => {
     [-3.18, 5.96],
     [-3.18, 6.5],
   ])
+})
+
+test('the exit is confined to the front-door rug and clears on departure', () => {
+  const player = { x: 4, z: 5.47 }
+  assert.equal(atFrontDoor(player), false)
+  walk(player, 0, 0.85, 25)
+  assert.equal(atFrontDoor(player), true)
+  walk(player, 0, 2, 50)
+  assert.equal(atFrontDoor(player), true)
+  walk(player, 0, -1.93, 50)
+  assert.equal(atFrontDoor(player), false)
+  assert.equal(atFrontDoor({ x: 4.95, z: 6.85 }), false) // bathroom
+  assert.equal(atFrontDoor({ x: 3.1, z: 6.75 }), false) // kitchen
 })
 
 // Hit each face head-on. A one-frame displacement exceeds the full apartment

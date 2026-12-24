@@ -259,6 +259,7 @@ h1 {
   color: var(--sun);
 }
 #portfolio,
+#doorExit,
 nav,
 #help,
 dialog {
@@ -269,7 +270,8 @@ dialog {
     0 4px 0 #141125b0;
   border-radius: 7px;
 }
-#portfolio {
+#portfolio,
+#doorExit {
   display: flex;
   align-items: center;
   gap: 15px;
@@ -285,11 +287,44 @@ dialog {
     inset 0 -3px #eba757,
     0 4px 0 var(--ink);
 }
+#doorExit {
+  position: absolute;
+  left: 50%;
+  top: min(60%, calc(100% - var(--bottom) - 140px));
+  z-index: 2;
+  translate: -50% -50%;
+  gap: 10px;
+  min-height: 48px;
+  white-space: nowrap;
+  font-size: 14px;
+}
+#doorExit kbd {
+  color: var(--light);
+  background: var(--ink);
+}
+@media (any-pointer: coarse) {
+  #doorExit kbd {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #doorExit {
+    animation: show-exit 160ms ease-out;
+  }
+  @keyframes show-exit {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}
+#doorExit:hover,
 #portfolio:hover {
   background: #ffeb9b;
   transform: translateY(-2px);
 }
 #portfolio:active,
+#doorExit:active,
 #help:active {
   transform: translateY(2px);
 }

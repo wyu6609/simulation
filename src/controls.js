@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { movePlayer } from './navigation.js'
+import { atFrontDoor, movePlayer } from './navigation.js'
 import { setupFullscreen } from './fullscreen.js'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
@@ -10,6 +10,7 @@ const standing = { x: 0.76, z: 2.02, y: 1.62, yaw: 2.12, pitch: -0.26 }
 export function setupControls({ view, camera, desk, pets, computer, obstacles }) {
   const controls = byId('controls'),
     pose = byId('pose'),
+    doorExit = byId('doorExit'),
     joy = byId('joy')
   const manual = byId('manual'),
     sensitivity = byId('sensitivity'),
@@ -95,6 +96,7 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
     if (manual.open) return
     clear()
     walking = !walking
+    doorExit.hidden = true
     if (walking) computer.stand()
     else computer.sit(reduced.checked)
     desk.seat.visible = walking && reduced.checked
@@ -147,6 +149,7 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return
     if (e.key === '?' && !e.repeat) return showHelp()
+    if (e.code === 'KeyF' && !e.repeat && !manual.open && !doorExit.hidden) return doorExit.click()
     if (manual.open || !handled.includes(e.code)) return
     e.preventDefault()
     if (e.code === 'KeyE' && !e.repeat) changePose()
@@ -250,6 +253,8 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
         bob = lerp(bob, walked > 0 ? 0.021 : 0, 1 - Math.exp(-dt * 11))
       }
     }
+    const hideExit = !walking || !!transition || manual.open || !atFrontDoor(player)
+    if (doorExit.hidden !== hideExit) doorExit.hidden = hideExit
     const offset = walking && !reduced.checked ? Math.sin(distance * 8) * bob : 0
     if (transition) {
       const { start, fromFov, toFov } = transition

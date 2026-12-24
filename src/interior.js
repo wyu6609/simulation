@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { createBathroom } from './bathroom.js'
 import { islandSeat } from './island.js'
+import { entryRug } from './navigation.js'
 
 // Local units are meters. Coordinates at a wall refer to the finished interior face.
 // Bake the small, static props into one indexed batch per surface type.
@@ -512,7 +513,7 @@ export function createInterior(scene) {
   cyl(brass, 3.661, 1.023, 7.482, 0.06, 0.049, 1, [pi / 2, 0, 0])
   cyl(ink, 4, 1.547, 7.496, 0.017, 0.04, 1, [pi / 2, 0, 0])
   box(brass, 3.71, 1.023, 7.444, 0.16, 0.028, 0.064, 0.01)
-  rug(4, 6.808, 0.826, 1.17, moss, cream)
+  rug(entryRug.x, entryRug.z, entryRug.w, entryRug.d, moss, cream)
   cyl(brass, 4, 2.831, 5.72, 0.137, 0.038)
   cyl(0xffedc5, 4, 2.805, 5.72, 0.113, 0.016, 1, null, true)
   box(stone, 4.479, 1.212, 6.178, 0.036, 0.133, 0.082)

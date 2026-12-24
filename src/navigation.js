@@ -1,5 +1,11 @@
 const radius = 0.2
 
+// The rug marks the usable exit area, bounded by the foyer's side walls.
+export const entryRug = { x: 4, z: 6.808, w: 0.826, d: 1.17 }
+export function atFrontDoor({ x, z }) {
+  return Math.abs(x - entryRug.x) <= entryRug.w / 2 + 0.08 && Math.abs(z - entryRug.z) <= entryRug.d / 2 + 0.08
+}
+
 // Limit step length to avoid tunnelling through thin walls. Resolve axes
 // independently so the camera slides along the kitchen counter or a jamb.
 export function movePlayer(player, dx, dz, obstacles) {
