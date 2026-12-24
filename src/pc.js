@@ -138,7 +138,7 @@ export function addGamingPC(b) {
     for (const y of [0.098, 0.462])
       b.cyl(pc, x, y, 0.146, 0.005, 0.005, 0.005, steel, 8).rotation.x = Math.PI / 2
 
-  // Both display cables and the keyboard enter the same enclosed crossbar
+  // Both display cables enter the same enclosed crossbar
   // under the desktop. A clipped sleeve leads down to the rear I/O.
   b.pipe(
     pc, black, 0.014,
@@ -151,7 +151,6 @@ export function addGamingPC(b) {
   for (const [y, z] of [
     [0.194, -0.052],
     [0.194, -0.021],
-    [0.353, -0.068],
     [0.062, -0.04],
   ]) {
     panel(-0.235, y, z, 0.024, 0.017, 0.022, steel)

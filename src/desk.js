@@ -224,6 +224,75 @@ function monitors(b, maps) {
   return { screen, portrait }
 }
 
+// A 65% wireless keyboard. The diffuser, legends and switch plate share
+// one moving color texture. Only the texture offset changes each frame.
+function mechanicalKeyboard(b, p) {
+  const board = b.group(-0.048, 0.008, 0.822, 0, p)
+  b.shadow(p, -0.055, 0.0068, 0.839, 0.61, 0.269)
+  b.box(board, 0, 0.013, 0, 0.418, 0.026, 0.158, 0x10111c, 0.006)
+  b.box(board, 0, 0.027, 0, 0.419, 0.006, 0.158, 0x252737, 0.002)
+  const rgb = texture(512, 128, (ctx, w, h) => {
+    const gradient = ctx.createLinearGradient(0, 0, w, 0)
+    const colors = ['#ff5378', '#ffad44', '#cbfa4d', '#48ffba', '#44dbff', '#6875ff', '#c477ff', '#ff52db', '#ff5378']
+    colors.forEach((color, i) => gradient.addColorStop(i / (colors.length - 1), color))
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, w, h)
+  })
+  rgb.wrapS = THREE.RepeatWrapping
+  rgb.repeat.x = 0.82
+  const plate = b.label(board, 0, 0.0302, 0, 0.406, 0.14, rgb)
+  plate.rotation.x = -Math.PI / 2
+  plate.material.opacity = 0.84
+  b.label(board, 0, 0.021, 0.0792, 0.403, 0.003, rgb)
+
+  const rows = [
+    [['Esc', 1], ...'1234567890-=', ['Back', 2], 'Del'],
+    [['Tab', 1.5], ...'QWERTYUIOP[]', ['\\', 1.5], 'PgUp'],
+    [['Caps', 1.75], ..."ASDFGHJKL;'", ['Enter', 2.25], 'PgDn'],
+    [['Shift', 2.25], ...'ZXCVBNM,./', ['Shift', 1.75], '↑', 'End'],
+    [['Ctrl', 1.25], ['Win', 1.25], ['Alt', 1.25], ['━', 6.25], 'Alt', 'Fn', 'Ctrl', '←', '↓', '→'],
+  ]
+  const mask = texture(1600, 560, (ctx, w, h) => {
+    ctx.fillStyle = 'black'
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = 'white'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    rows.forEach((row, i) => {
+      let edge = -0.2
+      const z = (i - 2) * 0.027
+      for (const key of row) {
+        const [text, units] = Array.isArray(key) ? key : [key, 1]
+        const width = units * 0.025, x = edge + width / 2
+        const color = ['Esc', 'Enter', '━'].includes(text) ? 0x414356 : text.length > 1 ? 0x1b1d2a : 0x292c3a
+        const cap = new RoundedBoxGeometry(width - 0.0032, 0.015, 0.0235, 1, 0.0023)
+        const vertices = cap.attributes.position
+        for (let n = 0; n < vertices.count; n++) {
+          const inset = (vertices.getY(n) + 0.0075) / 0.015 * 0.0036
+          vertices.setX(n, vertices.getX(n) * (1 - inset / width))
+          vertices.setZ(n, vertices.getZ(n) * (1 - inset / 0.027))
+        }
+        cap.computeVertexNormals()
+        b.box(board, x, 0.032, z, width - 0.008, 0.005, 0.017, 0x161620)
+        b.put(board, cap, color, x, 0.0395, z)
+        ctx.font = '700 ' + (text.length > 1 ? 20 : 34) + 'px "IBM Plex Mono", monospace'
+        ctx.shadowColor = 'white'
+        ctx.shadowBlur = 7
+        ctx.fillText(text, w * (0.5 + x / 0.406), h * (0.5 + z / 0.14), (width - 0.008) * w / 0.406)
+        edge += width
+      }
+    })
+  })
+  mask.colorSpace = THREE.NoColorSpace
+  const legends = b.label(board, 0, 0.0473, 0, 0.406, 0.14, rgb)
+  legends.rotation.x = -Math.PI / 2
+  legends.material.alphaMap = mask
+  const reduced = document.getElementById('reduce')
+  return (time) => {
+    if (!reduced.checked) rgb.offset.x = (0.35 - time * 0.0625) % 1
+  }
+}
+
 function peripherals(b) {
   const p = b.group(0, 0.76, 0)
   b.box(p, 0.006, 0.003, 0.796, 0.963, 0.006, 0.412, 0x433e5a, 0.002)
@@ -242,66 +311,19 @@ function peripherals(b) {
     }
   })
   b.label(p, 0.006, 0.0061, 0.796, 0.955, 0.403, mat).rotation.x = -Math.PI / 2
-  // Sculpt each keycap independently, including space bar and modifier widths.
-  const board = b.group(-0.048, 0.008, 0.822, 0, p)
-  b.shadow(p, -0.055, 0.0068, 0.839, 0.61, 0.269)
-  b.box(board, 0, 0.013, 0, 0.418, 0.026, 0.158, 0x151329, 0.006)
-  b.box(board, 0, 0.023, 0, 0.416, 0.004, 0.155, 0x9784ed, 0.001, true)
-  b.box(board, 0, 0.027, 0, 0.419, 0.006, 0.158, 0x302e42, 0.002)
-  const rows = [
-    [1, ...Array(12).fill(1), 2],
-    [1.5, ...Array(12).fill(1), 1.5],
-    [1.8, ...Array(11).fill(1), 2.2],
-    [2.2, ...Array(10).fill(1), 1.8, 1],
-    [1.25, 1.25, 1.25, 6.25, 1, 1, 1, 1, 1],
-  ]
-  const labels = ['~1234567890-=←', '  QWERTYUIOP[]', "  ASDFGHJKL;'", '  ZXCVBNM,./', '']
-  const legends = []
-  rows.forEach((row, i) => {
-    let x = -0.203
-    const z = -0.054 + i * 0.027
-    row.forEach((units, j) => {
-      const size = units * 0.027
-      const accent = (i === 0 && j === 0) || (i === 2 && j === row.length - 1) || (i === 4 && j === 3)
-      const modifier = units > 1 || i === 4 || j === row.length - 1
-      const color = accent ? 0xffad72 : modifier ? 0x8585b1 : 0xe0ddee
-      b.box(board, x + size / 2, 0.038, z, size - 0.0028, 0.018, 0.0245, color, 0.003)
-      legends.push({ x: x + size / 2, z, label: units === 1 ? labels[i][j + (i ? 1 : 0)] || '' : '', accent })
-      x += size
-    })
-  })
-  const keys = texture(1500, 550, (ctx, w, h) => {
-    ctx.fillStyle = '#332f4b'
-    ctx.font = '700 29px "IBM Plex Mono"'
-    ctx.textAlign = 'center'
-    for (const l of legends) ctx.fillText(l.label || '–', w * (0.5 + l.x / 0.42), h * (0.5 + l.z / 0.154) + 10)
-  })
-  b.label(board, 0, 0.0473, 0, 0.42, 0.154, keys).rotation.x = -Math.PI / 2
-  b.pipe(
-    p,
-    0x0f1020,
-    0.005,
-    [-0.159, 0.022, 0.75],
-    [-0.178, 0.025, 0.68],
-    [-0.22, 0.009, 0.64],
-    [-0.28, 0.008, 0.49],
-    [-0.26, 0.008, 0.2],
-    [-0.26, -0.035, 0.15],
-    [-0.24, -0.155, 0.16],
-    [-0.19, -0.14, 0.44],
-  )
+  const updateKeys = mechanicalKeyboard(b, p)
   const mouse = b.group(0.275, 0.007, 0.821, -0.145, p)
   b.shadow(mouse, 0, 0.0003, 0, 0.168, 0.2)
   b.put(
     mouse,
     new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
-    0x9896b2,
+    0x111218,
     0,
     0.005,
     0,
   ).scale.set(0.044, 0.045, 0.072)
-  b.box(mouse, 0, 0.035, -0.035, 0.002, 0.014, 0.049, 0x2e2c45)
-  b.box(mouse, 0, 0.045, -0.025, 0.011, 0.013, 0.027, 0x252236, 0.004)
+  b.box(mouse, 0, 0.035, -0.035, 0.002, 0.014, 0.049, 0x030406)
+  b.box(mouse, 0, 0.045, -0.025, 0.011, 0.013, 0.027, 0x313340, 0.004)
   b.box(mouse, 0, 0.051, -0.025, 0.004, 0.002, 0.015, 0xb4ffff, 0, true)
   // Ceramic mug with a coffee surface, on a cork coaster.
   const cup = b.group(-0.375, 0.007, 0.805, 0.32, p)
@@ -328,6 +350,7 @@ function peripherals(b) {
     b.cyl(spk, 0, y, 0.072, r * 0.78, r * 0.85, 0.006, 0x4a4159).rotation.x = Math.PI / 2
     b.cyl(spk, 0, y, 0.076, r * 0.46, r * 0.38, 0.01, 0x1b1925).rotation.x = Math.PI / 2
   }
+  return updateKeys
 }
 
 function pot(b, x, y, z, size) {
@@ -504,8 +527,8 @@ export function createDesk(scene, maps) {
   })
   b.label(scene, 0.702, 0.696, 1.025, 0.169, 0.026, ctrl)
   const { screen, portrait } = monitors(b, maps)
-  const update = addGamingPC(b)
-  peripherals(b)
+  const updateFans = addGamingPC(b)
+  const updateKeys = peripherals(b)
   hammockMount(b)
   addMacBook(b)
   pot(b, -0.908, 0.76, 0.346, 1.13)
@@ -520,7 +543,10 @@ export function createDesk(scene, maps) {
     screen,
     portrait,
     seat,
-    update,
+    update(time) {
+      updateFans(time)
+      updateKeys(time)
+    },
     obstacles: [{ x: 0, z: 0.6, w: 2.1, d: 0.84 }, hammockPost, { x: 0, z: 1.395, w: 0.6, d: 0.58 }],
   }
 }
