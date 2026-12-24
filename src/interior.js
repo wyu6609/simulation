@@ -6,9 +6,15 @@ import { createClock } from './clock.js'
 import { islandSeat } from './island.js'
 
 // Local units are meters. Coordinates at a wall refer to the finished interior face.
-// Bake the small, static props into one indexed batch per surface type.
+// Keep static solids in spatial batches so out-of-view rooms can be culled.
+// The clocks still index one shared light mesh. Transparent quads retain
+// their original order and never get sorted separately by room.
 function builder(scene) {
   const batches = new Map()
+  let area = 'Apartment'
+  function zone(name) {
+    area = name
+  }
   const geoCache = new Map()
   const pos = new THREE.Vector3()
   const normal = new THREE.Vector3()
@@ -27,8 +33,9 @@ function builder(scene) {
     side: THREE.DoubleSide,
   })
   function batch(material) {
-    if (!batches.has(material)) batches.set(material, { xyz: [], rgb: [], n: [], ix: [] })
-    return batches.get(material)
+    const name = material === solid ? area : material === glow ? 'Light fixtures' : 'Contact shadows'
+    if (!batches.has(name)) batches.set(name, { material, xyz: [], rgb: [], n: [], ix: [] })
+    return batches.get(name)
   }
   function add(g, c, x, y, z, sx, sy, sz, rotation, material = solid, radius = 0) {
     const data = batch(material)
@@ -159,23 +166,29 @@ function builder(scene) {
     }
   }
   function finish() {
-    let lightColors
-    for (const [material, data] of batches) {
+    let lightColors, structure
+    for (const [name, data] of batches) {
+      const { material } = data
       const g = new THREE.BufferGeometry()
       g.setIndex(data.ix)
       g.setAttribute('position', new THREE.Float32BufferAttribute(data.xyz, 3))
       g.setAttribute('color', new THREE.Float32BufferAttribute(data.rgb, material === shade ? 4 : 3))
       if (material === glow) lightColors = g.attributes.color
       if (data.n.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(data.n, 3))
+      g.computeBoundingBox()
       const mesh = new THREE.Mesh(g, material)
-      mesh.name = material === solid ? 'Apartment' : material === glow ? 'Light fixtures' : 'Contact shadows'
+      mesh.name = name
       mesh.receiveShadow = material === solid
       mesh.matrixAutoUpdate = false
-      scene.add(mesh)
+      if (name === 'Apartment') structure = mesh
+      if (material === solid && mesh !== structure) {
+        mesh.castShadow = true
+        structure.add(mesh)
+      } else scene.add(mesh)
     }
     return lightColors
   }
-  return { box, ball, cyl, rod, shadow, quad, led, finish }
+  return { box, ball, cyl, rod, shadow, quad, led, zone, finish }
 }
 
 // Build the pocket door in its own batch. Local z=0 is the leading edge.
@@ -259,7 +272,7 @@ function connectClocks(clock, segments, colors) {
 }
 
 export function createInterior(scene, clock = createClock()) {
-  const { box, ball, cyl, rod, quad, shadow, led, finish } = builder(scene)
+  const { box, ball, cyl, rod, quad, shadow, led, zone, finish } = builder(scene)
   const obstacles = []
   const block = (x, z, w, d) => obstacles.push({ x, z, w, d })
   let seed = 481
@@ -446,6 +459,7 @@ export function createInterior(scene, clock = createClock()) {
   box(teak, 3.45, 2.25, 2.9, 0.15, 0.086, 1.42, 0.009)
   box(dark, 3.45, 2.202, 2.9, 0.053, 0.012, 1.26)
   box(honey, 3.45, 0.009, 2.9, 0.15, 0.015, 1.3)
+  zone('Bedroom')
   for (const x of [3.54, 5.21, 6.91]) box(ink, x, 1.425, 0.037, 0.074, 2.85, 0.075)
   for (const y of [0.175, 2.76]) box(ink, 5.22, y, 0.043, 3.46, y < 1 ? 0.35 : 0.18, 0.09)
   box(stone, 5.23, 0.36, 0.075, 3.46, 0.055, 0.16)
@@ -463,7 +477,7 @@ export function createInterior(scene, clock = createClock()) {
         0.028,
       )
     }
-  // Lounge
+  zone('Lounge')
   block(-2.91, 2.32, 0.94, 2.35)
   wallGlow(-3.397, 0.526, 2.299, 1.64, 0.682, 0x291a38, 0.57)
   shadow(-2.91, 2.32, 0.89, 2.24, 0.002, 0.59, 0.2)
@@ -528,9 +542,11 @@ export function createInterior(scene, clock = createClock()) {
   }
   catTree(0.618, 1)
   catTree(4.02, -1)
+  zone('Cat pole')
   createCatPole({ box, cyl, rod, ball, shadow, block })
   print(3.369, 1.676, 0.558, 0.617, 0.689, -1, 3)
   // Entry off the kitchen, with a fluted oak door and recessed light.
+  zone('Apartment')
   box(dark, 4, 1.104, 7.571, 0.985, 2.207, 0.07)
   box(teak, 4, 1.069, 7.528, 0.907, 2.138, 0.034)
   for (let j = 0; j < 6; j++) box(walnut, 4, 0.29 + j * 0.312, 7.509, 0.907, 0.015, 0.01)
@@ -542,6 +558,7 @@ export function createInterior(scene, clock = createClock()) {
   box(stone, 4.479, 1.212, 6.698, 0.036, 0.133, 0.082)
   box(white, 4.455, 1.212, 6.698, 0.015, 0.075, 0.043)
   // Reading light
+  zone('Lounge')
   block(-3.111, 4.91, 0.398, 0.413)
   shadow(-3.111, 4.91, 0.238, 0.275)
   cyl(ink, -3.111, 0.037, 4.91, 0.176, 0.074)
@@ -553,6 +570,7 @@ export function createInterior(scene, clock = createClock()) {
   wallGlow(-3.397, 1.532, 4.91, 0.609, 0.901, 0xffb12f, 0.56)
 
   // Kitchen. The island top is cut all the way through around a recessed sink.
+  zone('Island')
   // Bake the brighter task lighting into the white millwork facing away from the sun.
   const lacquer = new THREE.Color(0xf5f8ff).multiplyScalar(1.67)
   const quartz = 0xfafcff,
@@ -636,6 +654,7 @@ export function createInterior(scene, clock = createClock()) {
     cyl(0xffe0a5, x, 1.975, 5.26, 0.196, 0.004, 1, null, true)
     shadow(x, 5.24, 0.25, 0.227, 0.934, 0.13, 0.278, 0xffb457)
   }
+  zone('Kitchen')
   block(0, 7.267, 6.8, 0.666)
   block(-2.82, 7.181, 1.044, 0.838)
   shadow(0, 7.275, 6.74, 0.6)
@@ -813,9 +832,11 @@ export function createInterior(scene, clock = createClock()) {
     ball(teak, 2.196 + i * 0.102, 1.336, 7.33, 0.038, 0.061, 0.015, [0, 0, -i * 0.32])
   }
   plant(2.997, 0.94, 7.282, 0.938, sage)
+  zone('Bathroom')
   createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, plant, block })
 
   // Bedroom, layered bed linen and a walnut slat headboard.
+  zone('Bedroom')
   block(5.839, 2.399, 2.189, 1.83)
   shadow(5.82, 2.4, 2.163, 1.774, 0.002, 0.59, 0.137)
   box(dark, 5.894, 0.184, 2.4, 1.989, 0.304, 1.651, 0.027)
@@ -844,14 +865,12 @@ export function createInterior(scene, clock = createClock()) {
       box(honey, 6.354, y, nightstand, 0.029, 0.228, 0.479, 0.007)
       cyl(brass, 6.325, y, nightstand, 0.024, 0.041, 1, [0, 0, pi / 2])
     }
-    if (side > 0) {
-      cyl(brass, 6.599, 0.608, nightstand, 0.127, 0.048)
-      cyl(brass, 6.599, 0.758, nightstand, 0.015, 0.28)
-      cyl(0xffdb98, 6.599, 0.983, nightstand, 0.175, 0.266, 0.756, null, true)
-    } else plant(6.589, 0.585, nightstand, 0.914, cream)
+    cyl(brass, 6.599, 0.608, nightstand, 0.127, 0.048)
+    cyl(brass, 6.599, 0.758, nightstand, 0.015, 0.28)
+    cyl(0xffdb98, 6.599, 0.983, nightstand, 0.175, 0.266, 0.756, null, true)
+    wallGlow(6.947, 0.943, nightstand, 0.462, 0.592, 0xffb12f, 0.53)
   }
   print(6.914, 1.826, 2.394, 1.122, 0.904, -1, 2)
-  wallGlow(6.947, 0.943, 3.669, 0.462, 0.592, 0xffb12f, 0.53)
   for (const z of [5.31, 6.43]) wallGlow(6.913, 1.65, z, 0.34, 0.538, 0xffdd96, 0.38)
   // Recessed wardrobe with louvered panels.
   box(walnut, 5.224, 1.153, 4.191, 2.461, 2.306, 0.074)
@@ -863,9 +882,6 @@ export function createInterior(scene, clock = createClock()) {
     for (let j = 0; j < 19; j++) box(sand, x, 0.933 + j * 0.066, 4.106, 0.46, 0.06, 0.025, 0, [0.222, 0, 0])
     box(walnut, x + (i % 2 ? -0.214 : 0.214), 0.823, 4.101, 0.022, 0.197, 0.057)
   }
-  plant(4.161, 0.003, 0.572, 1.674, sand)
-  block(4.161, 0.572, 0.544, 0.544)
-  shadow(4.161, 0.572, 0.268, 0.268)
   const lightColors = finish()
   connectClocks(clock, segments, lightColors)
   return obstacles

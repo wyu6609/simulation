@@ -48,6 +48,10 @@ test('the living room, bedroom and both kitchen aisles connect to the chair', ()
   ])
 })
 
+test('the bedroom window corner is clear beside the two matching lamps', () => {
+  followRoute([[0.76, 2.9], [4.161, 2.9], [4.161, 0.572], [4.161, 0.26]])
+})
+
 test('the bedroom door slides behind the cat pole and clears a crossing in both directions', () => {
   const door = createBedroomDoor(new THREE.Scene())
   const player = { x: 1.9, z: 2.9 }

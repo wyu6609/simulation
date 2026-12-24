@@ -19,9 +19,11 @@ function curve(geometry, radius) {
   return geometry
 }
 
-function workbench(scene) {
-  const solids = [],
-    leds = []
+function workbench(scene, area) {
+  const batches = new Map()
+  function zone(name) {
+    area = name
+  }
   const solid = new THREE.MeshLambertMaterial({ vertexColors: true })
   const led = new THREE.MeshBasicMaterial({ vertexColors: true })
   const mesh = (parent, g, m, x, y, z) => {
@@ -37,7 +39,9 @@ function workbench(scene) {
     const attr = new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3)
     for (let i = 0; i < attr.count; i++) attr.setXYZ(i, color.r, color.g, color.b)
     g.setAttribute('color', attr)
-    ;(lit ? leds : solids).push(obj)
+    const name = lit ? 'Desk LEDs' : area
+    if (!batches.has(name)) batches.set(name, [])
+    batches.get(name).push(obj)
     return obj
   }
   const box = (p, x, y, z, w, h, d, c, r = 0, lit = false) =>
@@ -73,10 +77,11 @@ function workbench(scene) {
     o.raycast = () => {}
   }
   function bake() {
-    // Preserve separate interactive and textured parts, batch the props.
+    // Keep the screen, animated textures and labels separate. A single
+    // bounding box spanning the laptop and desk would defeat culling.
     scene.updateMatrixWorld(true)
-    for (const batch of [solids, leds]) {
-      if (!batch.length) continue
+    const solids = []
+    for (const [name, batch] of batches) {
       const geometries = batch.map((obj) => {
         const g = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry
         g.applyMatrix4(obj.matrixWorld)
@@ -84,12 +89,17 @@ function workbench(scene) {
         return g
       })
       const merged = new THREE.Mesh(mergeGeometries(geometries), batch[0].material)
-      merged.castShadow = merged.receiveShadow = batch === solids
+      merged.name = name
+      merged.geometry.computeBoundingBox()
+      merged.matrixAutoUpdate = false
+      merged.castShadow = merged.receiveShadow = merged.material === solid
+      if (merged.castShadow) solids.push(merged)
       scene.add(merged)
       for (const g of geometries) g.dispose()
     }
+    return solids
   }
-  return { box, cyl, pipe, put, group, label, shadow, bake }
+  return { box, cyl, pipe, put, group, label, shadow, zone, bake }
 }
 
 function balcony(b) {
@@ -517,8 +527,9 @@ function chair(b) {
 }
 
 export function createDesk(scene, maps) {
-  const b = workbench(scene)
+  const b = workbench(scene, 'Window frame')
   balcony(b)
+  b.zone('Desk')
   b.box(scene, 0, 0.732, 0.6, 2.1, 0.056, 0.84, 0x252434, 0.008)
   b.box(scene, 0, 0.7, 0.6, 2.05, 0.015, 0.78, 0x141522)
   for (const s of [-1, 1]) {
@@ -538,22 +549,27 @@ export function createDesk(scene, maps) {
     ctx.fillText('  - +  M', 103, 44)
   })
   b.label(scene, 0.702, 0.696, 1.025, 0.169, 0.026, ctrl)
+  b.zone('Gaming PC')
   const { displayPorts, updateFans } = addGamingPC(b)
+  b.zone('Desk')
   const { screen, portrait } = monitors(b, maps, displayPorts)
   const updateKeys = peripherals(b)
+  b.zone('Desk hammocks')
   hammockMount(b)
+  b.zone('MacBook')
   addMacBook(b)
-  b.bake()
+  const solids = b.bake()
   const seat = new THREE.Group()
-  const seatBuilder = workbench(seat)
+  const seatBuilder = workbench(seat, 'Desk chair')
   chair(seatBuilder)
-  seatBuilder.bake()
+  solids.push(...seatBuilder.bake())
   seat.visible = false
   scene.add(seat)
   return {
     screen,
     portrait,
     seat,
+    solids,
     update(time) {
       updateFans(time)
       updateKeys(time)
