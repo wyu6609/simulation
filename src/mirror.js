@@ -1,0 +1,65 @@
+import * as THREE from 'three'
+
+const x = 6.846, y = 1.635, z = 5.35, radius = 0.455
+const bounds = new THREE.Box3(
+  new THREE.Vector3(x, y - radius, z - radius),
+  new THREE.Vector3(x, y + radius, z + radius),
+)
+
+// Check the horizontal span of the glass at each partition. No second
+// pass when facing the vanity through a solid bedroom or foyer wall.
+export function mirrorInSight(eye) {
+  if (eye.x >= x || (eye.x >= 3.45 && eye.z <= 4.35)) return false
+  function through(wall, from, to) {
+    if (eye.x >= wall) return true
+    const fraction = (wall - eye.x) / (x - eye.x)
+    const center = eye.z + (z - eye.z) * fraction
+    return center + radius * fraction > from && center - radius * fraction < to
+  }
+  return through(4.56, 4.94, 5.89) && through(3.45, 4.62, 6.38)
+}
+
+// Reflect the eye across the glass. An off-center frustum through the four
+// mirror edges gives every pixel of the target to the mirror at any angle.
+export function alignReflection(camera, eye) {
+  const distance = x - eye.x
+  camera.position.set(x + distance, eye.y, eye.z)
+  camera.rotation.y = Math.PI / 2
+  camera.near = distance
+  camera.far = 32
+  const u = eye.z - z, v = y - eye.y
+  camera.projectionMatrix.makePerspective(u - radius, u + radius, v + radius, v - radius, distance, camera.far)
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+}
+
+export function createMirror(scene, touch) {
+  const size = touch ? 384 : 640
+  const target = new THREE.WebGLRenderTarget(size, size, { samples: touch ? 0 : 2 })
+  target.texture.repeat.x = -1
+  target.texture.offset.x = 1
+  const surface = new THREE.Mesh(
+    new THREE.CircleGeometry(radius, 40),
+    new THREE.MeshBasicMaterial({ map: target.texture, color: 0xf4f9ff }),
+  )
+  surface.name = 'Vanity mirror'
+  surface.position.set(x, y, z)
+  surface.rotation.y = -Math.PI / 2
+  surface.visible = false
+  scene.add(surface)
+  const reflected = new THREE.PerspectiveCamera()
+  reflected.layers.enable(1) // Include the head hidden from the first-person camera.
+  function render(renderer, eye, inView) {
+    surface.visible = false
+    if (!inView) return
+    alignReflection(reflected, eye)
+    const previous = renderer.getRenderTarget()
+    renderer.setRenderTarget(target)
+    renderer.render(scene, reflected)
+    renderer.setRenderTarget(previous)
+    surface.visible = true
+  }
+  return {
+    visible: (eye, frustum) => frustum.intersectsBox(bounds) && mirrorInSight(eye),
+    render,
+  }
+}

@@ -82,7 +82,7 @@ function portrait(avatar) {
 
 // Draw at the portrait screen's native aspect, independent of the game buffer.
 // The cloud banks and hill are painted just once, then composited at 15 fps.
-function wallpaper() {
+function wallpaper(clock) {
   const w = 360,
     h = 640
   const layer = (width, height, willReadFrequently = false) => {
@@ -231,16 +231,7 @@ function wallpaper() {
     tufts[tone].push({ x, y, length: 4 + rand() * 13, tilt: rand() * 7 - 4 })
   }
   const bar = layer(w, 17)
-  const clock = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-  let lastMinute = -1
-  function taskbar() {
-    const minute = Math.floor(Date.now() / 60000)
-    if (minute === lastMinute) return
-    lastMinute = minute
+  clock.onMinute((time) => {
     bar.clearRect(0, 0, w, 17)
     bar.fillStyle = '#111a2be8'
     bar.fillRect(0, 0, w, 17)
@@ -266,10 +257,10 @@ function wallpaper() {
     bar.fillStyle = '#ffffff'
     bar.font = '6px "IBM Plex Mono", monospace'
     bar.textAlign = 'right'
-    bar.fillText(clock.format(new Date()), w - 5, 11)
+    bar.fillText(time, w - 5, 11)
     for (let i = 0; i < 4; i++) bar.fillRect(w - 51 + i * 2, 11 - i, 1, i + 1)
     bar.fillRect(w - 40, 7, 6, 4)
-  }
+  })
 
   const face = texture(w, h, () => {})
   face.generateMipmaps = false
@@ -309,7 +300,6 @@ function wallpaper() {
     ctx.fillStyle = '#193b46'
     ctx.fillRect(332, top + 3, 2, 3)
     ctx.fillRect(338, top + 3, 2, 3)
-    taskbar()
     ctx.drawImage(bar.canvas, 0, h - 17)
     face.needsUpdate = true
   }
@@ -317,7 +307,7 @@ function wallpaper() {
   return { face, update }
 }
 
-export async function displays() {
+export async function displays(clock) {
   const avatar = new Image()
   avatar.src = import.meta.env.BASE_URL + 'avatar.webp'
   await Promise.allSettled([
@@ -326,6 +316,6 @@ export async function displays() {
     document.fonts.load('500 24px "IBM Plex Mono"'),
     document.fonts.load('400 25px Silkscreen'),
   ])
-  const { face, update } = wallpaper()
+  const { face, update } = wallpaper(clock)
   return { main: portrait(avatar.naturalWidth ? avatar : null), portrait: face, update }
 }

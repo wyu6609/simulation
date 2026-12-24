@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { createSkyline } from './skyline.js'
 import { createWeather } from './weather.js'
+import { createClock } from './clock.js'
 import { createPrecipitation } from './precipitation.js'
 import { createInterior } from './interior.js'
 import { createCats } from './cats.js'
@@ -11,6 +12,8 @@ import { createDesk } from './desk.js'
 import { displays } from './displays.js'
 import { setupControls } from './controls.js'
 import { createPlayerBody } from './player/body.js'
+import { createSound } from './sound.js'
+import { createMirror } from './mirror.js'
 
 const view = document.querySelector('#view')
 const loading = document.querySelector('#loading')
@@ -57,17 +60,15 @@ function lightApartment(scene, renderer, compact) {
   }
 }
 
-function createEnvironment(scene, touch) {
+function createEnvironment(scene, touch, clock) {
   const sky = createSkyline(scene)
   const precipitate = createPrecipitation(scene, touch)
   const getWeather = createWeather()
-  const clock = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
-    hour: 'numeric',
-    minute: '2-digit',
+  clock.onMinute((time) => {
+    document.querySelector('#localTime').textContent = 'Jersey City · ' + time
   })
   const outside = { ...getWeather() }
-  const factors = ['day', 'dusk', 'night', 'clouds', 'wind', 'fog', 'rain', 'snow']
+  const factors = ['day', 'dusk', 'night', 'clouds', 'wind', 'windSpeed', 'fog', 'rain', 'snow']
   let last
   return function update(time, dt) {
     const target = getWeather()
@@ -77,7 +78,7 @@ function createEnvironment(scene, touch) {
         target.source === 'offline'
           ? 'Weather unavailable'
           : target.label + ' · ' + target.temperature + '°F' + (target.source === 'cached' ? ' (cached)' : '')
-      document.querySelector('#localTime').textContent = 'Jersey City · ' + clock.format()
+      clock.update()
       document.querySelector('#weather').textContent = status
     }
     const blend = 1 - Math.exp(-dt * 1.65)
@@ -99,16 +100,19 @@ async function start() {
   camera.rotation.order = 'YXZ'
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0xf7a68c)
-  const textures = await displays()
-  const environment = createEnvironment(scene, touch)
-  const obstacles = createInterior(scene)
+  const clock = createClock()
+  const textures = await displays(clock)
+  const environment = createEnvironment(scene, touch, clock)
+  const obstacles = createInterior(scene, clock)
+  const mirror = createMirror(scene, touch)
   const desk = createDesk(scene, textures)
   const pets = createCats(scene)
   const companion = createCompanion(scene)
   const player = createPlayerBody(scene)
   const light = lightApartment(scene, renderer, touch)
-  const computer = createComputer(desk.screen, camera, view)
-  const game = setupControls({ view, camera, desk, pets, computer, obstacles: [...obstacles, ...desk.obstacles] })
+  const sound = createSound()
+  const computer = createComputer(desk.screen, camera, view, sound)
+  const game = setupControls({ view, camera, desk, pets, computer, sound, obstacles: [...obstacles, ...desk.obstacles] })
   // Keep the DOM and live portfolio at native resolution. Only the game's
   // drawing buffer adapts to performance, with a lower cap on high-DPI phones.
   let quality = 1,
@@ -142,14 +146,18 @@ async function start() {
     last = now
     time += dt
     game.update(dt)
+    desk.update(time)
     player(camera, game.state, time, dt)
-    light(environment(time, dt))
+    const outside = environment(time, dt)
+    light(outside)
+    sound.update(game.state, outside, time)
     pets.update(time, dt, camera.position)
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     if (frustum.intersectsObject(desk.portrait)) textures.update(time)
-    // Skip typing and hair updates while the island is behind the viewer.
-    if (frustum.intersectsSphere(companionBounds)) companion(time, dt)
+    // The island is also visible through the bathroom doorway in the mirror.
+    const inMirror = mirror.visible(camera.position, frustum)
+    if (frustum.intersectsSphere(companionBounds) || inMirror) companion(time, dt)
     if (touch && dt > 0) {
       samples++
       seconds += dt
@@ -163,6 +171,7 @@ async function start() {
         samples = seconds = 0
       }
     }
+    mirror.render(renderer, camera.position, inMirror)
     renderer.render(scene, camera)
     computer.project()
   }

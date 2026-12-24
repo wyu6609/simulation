@@ -1,0 +1,154 @@
+import { stepLength } from './navigation.js'
+
+const ambience = ['city', 'wind', 'rain']
+const steps = ['step0', 'step1', 'step2', 'step3']
+const url = (name) => './audio/' + name + (steps.includes(name) ? '.wav' : '.mp3')
+
+// The windows face the river at z = 0. Weather fades toward the back rooms.
+export function outdoorLevels({ windSpeed, rain, snow, fog, night }, z) {
+  const proximity = 1 - 0.58 * Math.min(1, Math.max(0, (z - 1) / 5))
+  return {
+    city: 0.055 * proximity * (1 - 0.45 * night) * (1 - 0.68 * snow - 0.3 * fog),
+    wind: 0.075 * proximity * Math.min(1, windSpeed / 12),
+    rain: 0.115 * proximity * Math.sqrt(rain),
+  }
+}
+
+function webAudio(context) {
+  const buffers = {}
+  const layers = {}
+  function play(name, gain, loop = false) {
+    if (!buffers[name]) return
+    const voice = context.createBufferSource()
+    voice.buffer = buffers[name]
+    voice.loop = loop
+    const volume = context.createGain()
+    volume.gain.value = gain
+    voice.connect(volume).connect(context.destination)
+    voice.start()
+    return volume.gain
+  }
+  async function load(name) {
+    try {
+      const response = await fetch(url(name))
+      if (!response.ok) return
+      buffers[name] = await context.decodeAudioData(await response.arrayBuffer())
+      if (ambience.includes(name)) layers[name] = play(name, 0, true)
+    } catch {
+      // Keep the other sounds available if a file is offline or unsupported.
+    }
+  }
+  const clickReady = load('click')
+  steps.forEach(load)
+  ambience.forEach(load)
+  return {
+    async click() {
+      await clickReady
+      if (context.state === 'running') play('click', 0.31)
+    },
+    step: (name) => {
+      if (context.state === 'running') play(name, 0.15)
+    },
+    mix(levels) {
+      for (const name in layers) layers[name].setTargetAtTime(levels[name], context.currentTime, 0.4)
+    },
+    resume() {
+      if (context.state !== 'running') context.resume().catch(() => {})
+    },
+    pause: () => context.suspend().catch(() => {}),
+  }
+}
+
+// Some embedded browsers support media playback without Web Audio.
+function mediaAudio() {
+  const clips = {}
+  for (const name of ['click', ...steps, ...ambience]) {
+    const clip = new Audio(url(name))
+    clip.loop = ambience.includes(name)
+    clip.volume = clip.loop ? 0 : name === 'click' ? 0.31 : 0.15
+    clips[name] = clip
+  }
+  function play(name) {
+    const clip = clips[name]
+    if (!clip.loop) clip.currentTime = 0
+    clip.play().catch(() => {})
+  }
+  return {
+    click: () => play('click'),
+    step: play,
+    mix(levels) {
+      for (const name of ambience) clips[name].volume += (levels[name] - clips[name].volume) * 0.4
+    },
+    resume() {
+      for (const name of ambience) if (clips[name].paused) play(name)
+    },
+    pause: () => Object.values(clips).forEach((clip) => clip.pause()),
+  }
+}
+
+export function createSound() {
+  const toggle = document.getElementById('sound')
+  const key = 'simulation:sound'
+  try {
+    toggle.checked = localStorage.getItem(key) !== 'off'
+  } catch {
+    // In private browsing the switch still works for this visit.
+  }
+
+  let mixer, lastStep = 0, nextMix = 0
+  const audible = () => toggle.checked && !document.hidden
+  function start() {
+    if (!audible()) return
+    if (!mixer) {
+      const Context = window.AudioContext || window.webkitAudioContext
+      try {
+        mixer = Context ? webAudio(new Context()) : mediaAudio()
+      } catch {
+        return
+      }
+    }
+    mixer.resume()
+  }
+  function sync() {
+    if (audible()) start()
+    else mixer?.pause()
+  }
+  function click() {
+    if (!audible()) return
+    start()
+    mixer?.click()
+  }
+  // Browsers require a gesture before the apartment can make sound.
+  for (const event of ['pointerdown', 'pointerup', 'keydown']) {
+    document.addEventListener(event, start, true)
+  }
+  document.addEventListener('click', (event) => {
+    if (event.target !== toggle && event.target.closest('button:enabled, a[href], input[type=checkbox]')) click()
+  }, true)
+  toggle.addEventListener('change', () => {
+    sync()
+    if (toggle.checked) click()
+    try {
+      localStorage.setItem(key, toggle.checked ? 'on' : 'off')
+    } catch {
+      // No persistent storage.
+    }
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (mixer) sync()
+  })
+
+  function update({ walking, distance, transition, player }, outside, time) {
+    // Use the same foot contacts as the body animation, never wall-clock
+    // time or held keys. Pushing against a wall produces no footsteps.
+    const step = Math.floor(distance / stepLength)
+    const landed = step !== lastStep && walking && !transition
+    lastStep = step
+    if (!mixer || !audible()) return
+    if (landed) mixer.step(steps[step % steps.length])
+    if (time < nextMix) return
+    nextMix = time + 0.2
+    mixer.mix(outdoorLevels(outside, player.z))
+  }
+  return { click, update }
+}

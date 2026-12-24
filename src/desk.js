@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { texture } from './displays.js'
 import { hammocks, hammockPost } from './hammocks.js'
 import { addMacBook } from './macbook.js'
+import { addGamingPC } from './pc.js'
 
 // Curve the shell, glass and trim about the same axis. The middle of the panel
 // stays at z=0 and the sides wrap towards the player.
@@ -503,6 +504,7 @@ export function createDesk(scene, maps) {
   })
   b.label(scene, 0.702, 0.696, 1.025, 0.169, 0.026, ctrl)
   const { screen, portrait } = monitors(b, maps)
+  const update = addGamingPC(b)
   peripherals(b)
   hammockMount(b)
   addMacBook(b)
@@ -518,6 +520,7 @@ export function createDesk(scene, maps) {
     screen,
     portrait,
     seat,
+    update,
     obstacles: [{ x: 0, z: 0.6, w: 2.1, d: 0.84 }, hammockPost, { x: 0, z: 1.395, w: 0.6, d: 0.58 }],
   }
 }

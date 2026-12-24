@@ -54,6 +54,7 @@ test('Newport weather loads without blocking, uses the cache and refreshes only 
   assert.equal(live.label, 'Light rain')
   assert.equal(live.temperature, 75)
   assert.equal(live.wind, -4.5)
+  assert.equal(live.windSpeed, 4.5)
   assert.equal(live.clouds, 0.87)
   assert.ok(live.rain > 0 && !live.snow)
   assert.equal(live.day, 1)

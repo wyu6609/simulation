@@ -14,18 +14,19 @@ export function createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, pla
   const floor = 0.014
 
   // Limestone floor, porcelain field tile and a glazed green shower wall.
-  box(0x98928d, 5.785, 0.004, 6.11, 2.33, 0.008, 2.98)
+  box(0x98928d, 5.785, 0.004, 5.975, 2.33, 0.008, 3.25)
+  const tileDepth = 3.25 / 6
   for (let i = 0; i < 4; i++)
-    for (let j = 0; j < 5; j++) {
+    for (let j = 0; j < 6; j++) {
       const color = [0xe3dacb, 0xe7dfd6, 0xddd6d0][(i * 7 + j * 5 + i * j) % 3]
-      box(color, 4.62 + (i + 0.5) * 0.5825, 0.011, 4.62 + (j + 0.5) * 0.596, 0.578, 0.006, 0.591)
+      box(color, 4.62 + (i + 0.5) * 0.5825, 0.011, 4.35 + (j + 0.5) * tileDepth, 0.578, 0.006, tileDepth - 0.005)
     }
-  box(0xbcb8b4, 6.94, 1.415, 6.11, 0.019, 2.83, 2.98)
+  box(0xbcb8b4, 6.94, 1.415, 5.975, 0.019, 2.83, 3.25)
   box(0xacc8ba, 5.785, 1.415, 7.59, 2.33, 2.83, 0.019)
   for (let j = 0; j < 9; j++) {
     const y = 0.16 + j * 0.314
-    for (let i = 0; i < 5; i++)
-      box((i + j) % 3 ? 0xfffaf0 : 0xf7f3ec, 6.924, y, 4.918 + i * 0.596, 0.018, 0.309, 0.591)
+    for (let i = 0; i < 6; i++)
+      box((i + j) % 3 ? 0xfffaf0 : 0xf7f3ec, 6.924, y, 4.35 + (i + 0.5) * tileDepth, 0.018, 0.309, tileDepth - 0.005)
     if (!j) continue
     for (let i = 0; i < 18; i++) {
       const color = [0x52827e, 0x608f85, 0x548886, 0x4a7975][(i * 5 + j * 3 + ((i * j) % 7)) % 4]
@@ -72,34 +73,11 @@ export function createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, pla
     box(porcelain, 6.699, 1.121, 5.876 + side * 0.049, 0.021, 0.036, 0.011, 0, [side * 0.34, 0, 0])
   }
 
-  // Backlit brass mirror. Graphic reflections avoid another render pass.
+  // Backlit brass frame and glass backing for the live reflection.
   const mirrorY = 1.635
   cyl(0xffe7b2, 6.902, mirrorY, 5.35, 0.492, 0.021, 1, alongX, true, 40)
   cyl(brass, 6.878, mirrorY, 5.35, 0.472, 0.038, 1, alongX, false, 40)
   cyl(0x95b9c9, 6.855, mirrorY, 5.35, 0.455, 0.014, 1, alongX, false, 40)
-  const glass = (dy, dz) => [6.846, mirrorY + dy, 5.35 + dz]
-  quad(
-    0xfff7e2,
-    glass(0.448, 0),
-    glass(0.31, -0.325),
-    glass(-0.412, 0.167),
-    glass(-0.286, 0.341),
-    0.54,
-    0.3,
-    0.04,
-    0.13,
-  )
-  quad(
-    0xdafaff,
-    glass(0.43, 0.104),
-    glass(0.41, 0.17),
-    glass(-0.13, 0.427),
-    glass(-0.175, 0.402),
-    0.39,
-    0.34,
-    0.13,
-    0.15,
-  )
   for (const z of [4.79, 5.91]) {
     cyl(bronze, 6.888, 1.65, z, 0.055, 0.054, 1, alongX)
     cyl(brass, 6.836, 1.65, z, 0.031, 0.334)
@@ -158,15 +136,15 @@ export function createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, pla
   ball(0xfb721f, 5.004, 0.621, 6.955, 0.027, 0.012, 0.032)
   for (const z of [6.915, 6.995]) ball(ink, 4.975, 0.64, z, 0.007, 0.007, 0.007, null, true)
 
-  // Stripe towels and a woven bath mat.
-  for (const x of [5.014, 5.939]) rod(brass, [x, 1.401, 4.62], [x, 1.401, 4.726], 0.016)
-  rod(brass, [5.014, 1.401, 4.726], [5.939, 1.401, 4.726], 0.012)
-  for (const [x, color] of [
-    [5.27, teal],
-    [5.68, mist],
+  // Hang the towels beside the tub, clear of the litter trays.
+  for (const z of [6.12, 6.705]) rod(brass, [4.62, 1.401, z], [4.726, 1.401, z], 0.016)
+  rod(brass, [4.726, 1.401, 6.12], [4.726, 1.401, 6.705], 0.012)
+  for (const [z, color] of [
+    [6.28, teal],
+    [6.55, mist],
   ]) {
-    box(color, x, 1.049, 4.737, 0.363, 0.743, 0.062, 0.018)
-    for (const y of [0.738, 0.766, 1.334]) box(rim, x, y, 4.769, 0.36, 0.012, 0.004)
+    box(color, 4.737, 1.049, z, 0.062, 0.743, 0.242, 0.018)
+    for (const y of [0.738, 0.766, 1.334]) box(rim, 4.769, y, z, 0.004, 0.012, 0.24)
   }
   shadow(5.62, 6.262, 1.157, 0.562, 0.015, 0.28, 0.061)
   box(teal, 5.62, 0.024, 6.262, 1.18, 0.02, 0.589, 0.009)
@@ -174,4 +152,49 @@ export function createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, pla
   box(teal, 5.62, 0.039, 6.262, 1.067, 0.005, 0.475)
   for (let i = -2; i <= 2; i++)
     box(i % 2 ? mist : peach, 5.62 + i * 0.194, 0.043, 6.262, 0.112, 0.004, 0.112, 0, [0, Math.PI / 4, 0])
+
+  // Two open trays on a shared ribbed catch mat. Keep the low entrances
+  // facing the aisle and the pellets below the lip, entirely inside each tray.
+  const center = 5.45
+  shadow(center, 4.819, 1.355, 0.802, floor + 0.001, 0.29, 0.053)
+  box(0x426861, center, 0.02, 4.819, 1.39, 0.012, 0.836, 0.006)
+  for (let i = 0; i < 9; i++)
+    box(0x759c90, center, 0.026, 5.073 + i * 0.017, 1.35, 0.004, 0.007)
+  const pellets = [0xdca262, 0xf1c083, 0xd09557, 0xefb879, 0xc38448, 0xe4ab72]
+  let seed = 320
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  for (const side of [-1, 1]) {
+    const x = center + side * 0.33, z = 4.73
+    const trim = side < 0 ? 0x76aea0 : 0x497778
+    block(x, z, 0.57, 0.64)
+    shadow(x, z, 0.529, 0.591, 0.027, 0.5, 0.06)
+    box(trim, x, 0.051, z, 0.54, 0.05, 0.608, 0.021)
+    box(porcelain, x, 0.08, z, 0.56, 0.074, 0.63, 0.028)
+    box(porcelain, x, 0.104, z + 0.296, 0.546, 0.086, 0.038, 0.016)
+    box(porcelain, x, 0.19, z - 0.296, 0.554, 0.219, 0.034, 0.015)
+    box(trim, x, 0.295, z - 0.296, 0.568, 0.026, 0.045, 0.012)
+    for (const s of [-1, 1]) {
+      box(porcelain, x + s * 0.261, 0.183, z, 0.036, 0.216, 0.608, 0.017)
+      box(trim, x + s * 0.261, 0.295, z, 0.046, 0.026, 0.634, 0.012)
+      box(porcelain, x + s * 0.207, 0.19, z + 0.296, 0.138, 0.217, 0.036, 0.017)
+      box(trim, x + s * 0.209, 0.295, z + 0.296, 0.15, 0.026, 0.045, 0.012)
+      box(trim, x + s * 0.14, 0.219, z + 0.296, 0.026, 0.161, 0.045, 0.012)
+      ball(trim, x + s * 0.018, 0.096, z + 0.315, 0.007, 0.009, 0.003)
+      ball(trim, x + s * 0.007, 0.106, z + 0.315, 0.006, 0.009, 0.003)
+    }
+    ball(trim, x, 0.078, z + 0.315, 0.016, 0.013, 0.003)
+    box(trim, x, 0.148, z + 0.296, 0.295, 0.024, 0.045, 0.011)
+    box(0xa87142, x, 0.126, z, 0.492, 0.025, 0.565)
+    // Stagger the wood pellets and vary their length, direction and tone.
+    // Low-sided cylinders go into the apartment's existing static mesh.
+    for (let j = 0; j < 21; j++) {
+      for (let i = 0; i < 16; i++) {
+        const px = x + (i - 7.5) * 0.029 + (random() - 0.5) * 0.014
+        const pz = z + (j - 10) * 0.025 + (random() - 0.5) * 0.012
+        const angle = [Math.PI / 2 + (random() - 0.5) * 0.42, random() * Math.PI, 0, 'YXZ']
+        const color = pellets[Math.floor(random() * pellets.length)]
+        cyl(color, px, 0.141 + random() * 0.008, pz, 0.009, 0.022 + random() * 0.019, 1, angle, false, 5)
+      }
+    }
+  }
 }

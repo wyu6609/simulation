@@ -7,7 +7,7 @@ const byId = (id) => document.getElementById(id)
 const deskPitch = -0.169
 const standing = { x: 0.76, z: 2.02, y: 1.62, yaw: 2.12, pitch: -0.26 }
 
-export function setupControls({ view, camera, desk, pets, computer, obstacles }) {
+export function setupControls({ view, camera, desk, pets, computer, sound, obstacles }) {
   const controls = byId('controls'),
     pose = byId('pose'),
     doorExit = byId('doorExit'),
@@ -210,6 +210,7 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
     drag = null
     if (target?.pet) target.pet()
     else if (target === desk.screen) {
+      sound.click()
       if (walking) changePose()
       else computer.open()
     }

@@ -97,6 +97,7 @@ function conditions(current) {
     label,
     temperature: Math.round(current.temperature_2m),
     wind: Number.isFinite(wind) ? wind : 0,
+    windSpeed: Number.isFinite(current.wind_speed_10m) ? Math.max(0, current.wind_speed_10m) : 0,
     clouds: Number.isFinite(current.cloud_cover) ? clamp(current.cloud_cover / 100) : Number(code > 2),
     fog: code === 45 || code === 48 ? 1 : 0,
     rain: snowy ? 0 : intensity,
@@ -104,7 +105,7 @@ function conditions(current) {
   }
 }
 
-const offline = { label: 'Offline', temperature: null, clouds: 0.2, fog: 0, rain: 0, snow: 0, wind: 0 }
+const offline = { label: 'Offline', temperature: null, clouds: 0.2, fog: 0, rain: 0, snow: 0, wind: 0, windSpeed: 0 }
 
 export function createWeather() {
   let report,

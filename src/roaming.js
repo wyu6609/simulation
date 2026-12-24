@@ -3,17 +3,17 @@ import * as THREE from 'three'
 const { PI, sin, cos, atan2, sqrt } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
 
-// Each approach begins on the lounge rug and ends at a clear takeoff spot.
+// Each approach begins in the lounge and ends at a clear takeoff spot.
 // The destinations are the centers of the round cushions in interior.js.
-const rug = [-0.87, 2.76]
+const lounge = [-0.87, 2.76]
 const trees = [
   {
-    approach: [rug, [-1.48, 2.18], [-1.51, 1.13], [-1.77, 0.58]],
+    approach: [lounge, [-1.48, 2.18], [-1.51, 1.13], [-1.77, 0.58]],
     top: new THREE.Vector3(-2.989, 1.413, 0.525),
     yaw: 0.96,
   },
   {
-    approach: [rug, [-1.32, 3.14], [-1.46, 3.78], [-1.77, 4.04]],
+    approach: [lounge, [-1.32, 3.14], [-1.46, 3.78], [-1.77, 4.04]],
     top: new THREE.Vector3(-2.989, 1.689, 4.113),
     yaw: 2.13,
   },
@@ -32,20 +32,20 @@ function* routes(random) {
     [5.42, 5.65],
     [5.54, 6.25],
   ]
-  const left = [rug, [-1.79, 3.51], [-1.98, 4.91], fridge]
+  const left = [lounge, [-1.79, 3.51], [-1.98, 4.91], fridge]
   const aisle = [fridge, [-1.15, 6.33], [1.42, 6.34], [2.71, 5.66], ...bath]
-  const right = [rug, [0.69, 3.04], [1.8, 3.69], [2.05, 4.95], [2.84, 5.42], ...bath]
+  const right = [lounge, [0.69, 3.04], [1.8, 3.69], [2.05, 4.95], [2.84, 5.42], ...bath]
   while (true) {
     const [first, second] = random() < 0.5 ? trees : reverse(trees)
     const bedside = [4.17, 1.48 + random() * 0.53]
-    const bed = [rug, [1.15, 2.51], [2.52, 2.87], [3.55, 2.9], [4.1, 2.64], bedside]
+    const bed = [lounge, [1.15, 2.51], [2.52, 2.87], [3.55, 2.9], [4.1, 2.64], bedside]
     yield { points: first.approach, tree: first }
     yield { points: join(reverse(first.approach), bed) }
     yield { points: join(reverse(bed), second.approach), tree: second }
 
     const exit = reverse(second.approach)
     if (random() < 0.5) {
-      // Continue down the sofa side instead of doubling back across the rug.
+      // Continue down the sofa side instead of doubling back across the lounge.
       const points =
         second === trees[1] ? [exit[0], [-1.88, 5.06], fridge] : [...exit.slice(0, -1), ...left.slice(1)]
       yield { points }
@@ -59,16 +59,15 @@ function* routes(random) {
   }
 }
 
-// Ease the paws over the rugs, sills, bathroom tiles and raised bath mat.
+// Ease the paws over the bedroom rug, sills, bathroom tiles and raised bath mat.
 function ground(x, z) {
   const patch = (cx, cz, w, d) =>
     smoothstep(Math.min(w / 2 - Math.abs(x - cx), d / 2 - Math.abs(z - cz)), -0.06, 0.06)
   return Math.max(
-    0.016 * patch(-0.72, 2.86, 3.57, 2.55),
     0.013 * patch(5.245, 2.433, 2.644, 2.721),
     0.0165 * patch(3.45, 2.9, 0.15, 1.3),
     0.018 * patch(4.56, 5.47, 0.155, 1.06),
-    0.014 * patch(5.785, 6.11, 2.33, 2.98),
+    0.014 * patch(5.785, 5.975, 2.33, 3.25),
     0.045 * patch(5.62, 6.262, 1.18, 0.589),
   )
 }

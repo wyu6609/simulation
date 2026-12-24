@@ -1,4 +1,5 @@
 const radius = 0.2
+export const stepLength = 0.52
 
 // The rug marks the usable exit area, bounded by the foyer's side walls.
 export const entryRug = { x: 4, z: 6.808, w: 0.826, d: 1.17 }

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { makeWalker } from './walker.js'
+import { stepLength } from '../navigation.js'
 
 const { sin, cos, PI, hypot } = Math
 const { clamp, lerp, smoothstep } = T.MathUtils
@@ -9,7 +10,7 @@ const sole = 0.083
 // Pearl Garage's walker faces local -X. Convert to the camera's -Z
 // convention only at the hips, keeping every joint in the original frame.
 export function createPlayerBody(scene) {
-  const { root, spine, left, right } = makeWalker()
+  const { root, spine, look, left, right } = makeWalker()
   const limbs = [left, right]
   scene.add(root)
   const end = new T.Vector3()
@@ -136,7 +137,7 @@ export function createPlayerBody(scene) {
     speed = free ? lerp(speed, clamp(travel / Math.max(dt * 1.8, 0.001), 0, 1), ease) : 0
     if (speed < 0.001) speed = 0
 
-    const phase = (distance / 1.04) % 1
+    const phase = (distance / (2 * stepLength)) % 1
     const height = lerp(0.599, 0.902 - speed * (0.014 + 0.014 * cos(4 * PI * phase)), standing)
     const offset = lerp(0.195, 0.204, standing)
     root.position.set(camera.position.x + offset * sin(facing), height, camera.position.z + offset * cos(facing))
@@ -147,6 +148,7 @@ export function createPlayerBody(scene) {
       -0.065 * speed * cos(2 * PI * phase),
       lerp(0.085, 0.035, standing) + 0.004 * sin(time * 1.65),
     )
+    if (walking) look(camera.rotation.x, time)
     pose.copy(spine.quaternion).invert()
     for (const limb of limbs) {
       const side = limb === left ? 1 : -1
@@ -154,7 +156,7 @@ export function createPlayerBody(scene) {
       const swing = Math.max(0, 2 * step - 1)
       // During stance the shoe travels back exactly as far as the camera
       // travels forward. Swing it clear of the floor on the return.
-      const stride = speed * 0.52 * (step < 0.5 ? 0.5 - 2 * step : smoothstep(swing, 0, 1) - 0.5)
+      const stride = speed * stepLength * (step < 0.5 ? 0.5 - 2 * step : smoothstep(swing, 0, 1) - 0.5)
       const lift = 0.086 * speed * sin(PI * swing)
       const tilt = 0.16 * speed * sin(2 * PI * swing)
       leg(limb, side, stride, lift, tilt, standing, height)

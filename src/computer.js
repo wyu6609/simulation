@@ -73,13 +73,19 @@ export function panelProjection(geometry, eye) {
   }
 }
 
-export function createComputer(screen, camera, view) {
+export function createComputer(screen, camera, view, sound) {
   const monitor = document.getElementById('monitor')
   const frame = document.getElementById('desktopSite')
   const cursor = document.getElementById('screenCursor')
   const zoom = document.getElementById('zoom')
   const controls = document.getElementById('controls')
   const outer = document.getElementById('portfolio')
+  const siteOrigin = new URL(outer.href).origin
+  // The live portfolio is cross-origin. Accept clicks only from this display.
+  window.addEventListener('message', (event) => {
+    if (event.origin !== siteOrigin || event.source !== frame.contentWindow || event.data !== 'simulation:click') return
+    if (!monitor.hidden && !frame.inert) sound.click()
+  })
   const perspective = supportsPerspective()
   let seated = false,
     zoomed = false,

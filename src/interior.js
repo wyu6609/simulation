@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { createBathroom } from './bathroom.js'
+import { createClock } from './clock.js'
 import { islandSeat } from './island.js'
 import { entryRug } from './navigation.js'
 
@@ -69,7 +70,10 @@ function builder(scene) {
     }
     if (g.index) for (const i of g.index.array) data.ix.push(first + i)
     else for (let i = 0; i < p.count; i++) data.ix.push(first + i)
+    return first
   }
+  const panel = new THREE.PlaneGeometry().rotateY(Math.PI)
+  const led = (x, y, z, w, h) => add(panel, 0x91efdf, x, y, z, w, h, 1, null, glow)
   const cube = new THREE.BoxGeometry()
   const rounded = new THREE.BoxGeometry(1, 1, 1, 3, 3, 3)
   const poly = new THREE.IcosahedronGeometry(1, 0)
@@ -137,11 +141,13 @@ function builder(scene) {
     }
   }
   function finish() {
+    let lightColors
     for (const [material, data] of batches) {
       const g = new THREE.BufferGeometry()
       g.setIndex(data.ix)
       g.setAttribute('position', new THREE.Float32BufferAttribute(data.xyz, 3))
       g.setAttribute('color', new THREE.Float32BufferAttribute(data.rgb, material === shade ? 4 : 3))
+      if (material === glow) lightColors = g.attributes.color
       if (data.n.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(data.n, 3))
       const mesh = new THREE.Mesh(g, material)
       mesh.name = material === solid ? 'Apartment' : material === glow ? 'Light fixtures' : 'Contact shadows'
@@ -149,12 +155,29 @@ function builder(scene) {
       mesh.matrixAutoUpdate = false
       scene.add(mesh)
     }
+    return lightColors
   }
-  return { box, ball, cyl, rod, shadow, quad, finish }
+  return { box, ball, cyl, rod, shadow, quad, led, finish }
 }
 
-export function createInterior(scene) {
-  const { box, ball, cyl, rod, quad, shadow, finish } = builder(scene)
+// Update just the segment colors in the existing light fixture batch.
+function connectClocks(clock, segments, colors) {
+  const on = new THREE.Color(0x91efdf)
+  const off = new THREE.Color(0x222734)
+  // Standard seven-segment labels, clockwise from the top with G in the middle.
+  const numerals = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg']
+  clock.onMinute((time) => {
+    const digits = time.replace(/\D/g, '').padStart(4)
+    for (const { column, label, first } of segments) {
+      const color = numerals[digits[column]]?.includes(label) ? on : off
+      for (let i = first; i < first + 4; i++) color.toArray(colors.array, i * 3)
+    }
+    colors.needsUpdate = true
+  })
+}
+
+export function createInterior(scene, clock = createClock()) {
+  const { box, ball, cyl, rod, quad, shadow, led, finish } = builder(scene)
   const obstacles = []
   const block = (x, z, w, d) => obstacles.push({ x, z, w, d })
   let seed = 481
@@ -330,12 +353,12 @@ export function createInterior(scene) {
   wall(3.45, 1.125, 0.1, 2.25, 0xf6ddbd, 2.26)
   wall(3.45, 4.085, 0.1, 1.07, 0xf6ddbd, 2.26)
   wall(3.45, 6.99, 0.1, 1.22, 0xf6ddbd, 2.26)
-  wall(7.01, 2.25, 0.12, 4.5, 0xa0ac94)
-  wall(7.01, 6.05, 0.12, 3.1, 0xf6f5ee)
-  wall(5.225, 4.56, 3.45, 0.12)
+  wall(7.01, 2.115, 0.12, 4.23, 0xa0ac94)
+  wall(7.01, 5.915, 0.12, 3.37, 0xf6f5ee)
+  wall(5.225, 4.29, 3.45, 0.12)
   // The foyer connects the kitchen aisle to the bath behind the bedroom.
   // Leave a 1.06 m entry clear between the two returns of the bathroom wall.
-  wall(4.56, 4.78, 0.12, 0.32, 0xf6f5ee)
+  wall(4.56, 4.645, 0.12, 0.59, 0xf6f5ee)
   wall(4.56, 6.8, 0.12, 1.6, 0xf6f5ee)
   box(0xf6f5ee, 4.56, 2.555, 5.47, 0.12, 0.59, 1.06)
   for (const z of [4.93, 6.01]) box(white, 4.56, 1.14, z, 0.18, 2.28, 0.08, 0.008)
@@ -400,25 +423,10 @@ export function createInterior(scene) {
         }
     }
   }
-  rug(-0.72, 2.86, 3.57, 2.55, 0xb85139, 0xf6bb76)
-  for (let i = -2; i <= 2; i++)
-    for (let j = -1; j <= 1; j++) {
-      const x = -0.72 + i * 0.614,
-        z = 2.86 + j * 0.652
-      for (const [n, c] of [
-        [0.374, 0xcc7544],
-        [0.32, 0xf2b770],
-        [0.287, 0xb85139],
-        [0.15, 0x72364a],
-        [0.06, 0xf6bb76],
-      ]) {
-        box(c, x, 0.0135 + (0.4 - n) * 0.006, z, n, 0.0006, n, 0, [0, pi / 4, 0])
-      }
-    }
   // Lounge
   block(-2.91, 2.32, 0.94, 2.35)
   wallGlow(-3.397, 0.526, 2.299, 1.64, 0.682, 0x291a38, 0.57)
-  shadow(-2.91, 2.32, 0.89, 2.24, 0.018, 0.59, 0.2)
+  shadow(-2.91, 2.32, 0.89, 2.24, 0.002, 0.59, 0.2)
   for (const z of [1.29, 3.35]) for (const x of [-3.23, -2.56]) cyl(dark, x, 0.09, z, 0.039, 0.18, 1.25)
   box(moss, -2.91, 0.235, 2.32, 0.94, 0.225, 2.34, 0.065)
   box(teak, -2.91, 0.157, 2.32, 0.95, 0.055, 2.28, 0.02)
@@ -518,7 +526,6 @@ export function createInterior(scene) {
   cyl(0xffedc5, 4, 2.805, 5.72, 0.113, 0.016, 1, null, true)
   box(stone, 4.479, 1.212, 6.178, 0.036, 0.133, 0.082)
   box(white, 4.455, 1.212, 6.178, 0.015, 0.075, 0.043)
-  print(4.478, 1.68, 6.824, 0.724, 0.873, -1, 2)
   // Reading light
   block(-3.111, 4.91, 0.398, 0.413)
   shadow(-3.111, 4.91, 0.238, 0.275)
@@ -693,17 +700,21 @@ export function createInterior(scene) {
     )
   }
   // The appliances face -Z, so the keypad and the rightmost digits are at lower X.
+  const segments = []
   function applianceClock(x, y, z) {
-    const digit = (dx, dy, w, h) => glowing(x - dx, y + dy, z, w, h, 0.002, 0x91efdf)
-    digit(-0.036, 0, 0.004, 0.028)
-    for (const dy of [-0.012, 0, 0.012]) digit(-0.016, dy, 0.016, 0.004)
-    for (const side of [-1, 1]) {
-      digit(-0.016 + side * 0.006, side * 0.006, 0.004, 0.012)
-      digit(0, side * 0.006, 0.004, 0.004)
-      for (const dx of [0.016, 0.038]) {
-        digit(dx, side * 0.012, 0.016, 0.004)
-        digit(dx + side * 0.006, 0, 0.004, 0.024)
+    for (const dy of [-0.009, 0.009]) led(x, y + dy, z, 0.006, 0.006)
+    for (const [column, offset] of [-0.05, -0.018, 0.018, 0.05].entries()) {
+      const segment = (label, dx, dy, w, h) => {
+        const first = led(x - offset - dx, y + dy, z, w, h)
+        segments.push({ column, label, first })
       }
+      segment('a', 0, 0.02, 0.02, 0.005)
+      segment('b', 0.01, 0.01, 0.005, 0.017)
+      segment('c', 0.01, -0.01, 0.005, 0.017)
+      segment('d', 0, -0.02, 0.02, 0.005)
+      segment('e', -0.01, -0.01, 0.005, 0.017)
+      segment('f', -0.01, 0.01, 0.005, 0.017)
+      segment('g', 0, 0, 0.02, 0.005)
     }
   }
   // Over-range microwave, brushed door surround, tinted glass, vent and work lights.
@@ -819,13 +830,14 @@ export function createInterior(scene) {
   print(6.914, 1.826, 2.394, 1.122, 0.904, -1, 2)
   wallGlow(6.947, 0.943, 3.669, 0.462, 0.592, 0xffb12f, 0.53)
   // Recessed wardrobe with louvered panels.
-  box(walnut, 5.224, 1.153, 4.461, 2.461, 2.306, 0.074)
+  box(walnut, 5.224, 1.153, 4.191, 2.461, 2.306, 0.074)
+  block(5.224, 4.16, 2.461, 0.14)
   for (let i = 0; i < 4; i++) {
     const x = 4.337 + i * 0.591
-    box(sand, x, 1.147, 4.417, 0.582, 2.198, 0.028)
-    box(teak, x, 1.53, 4.397, 0.466, 1.287, 0.029)
-    for (let j = 0; j < 19; j++) box(sand, x, 0.933 + j * 0.066, 4.376, 0.46, 0.06, 0.025, 0, [0.222, 0, 0])
-    box(walnut, x + (i % 2 ? -0.214 : 0.214), 0.823, 4.371, 0.022, 0.197, 0.057)
+    box(sand, x, 1.147, 4.147, 0.582, 2.198, 0.028)
+    box(teak, x, 1.53, 4.127, 0.466, 1.287, 0.029)
+    for (let j = 0; j < 19; j++) box(sand, x, 0.933 + j * 0.066, 4.106, 0.46, 0.06, 0.025, 0, [0.222, 0, 0])
+    box(walnut, x + (i % 2 ? -0.214 : 0.214), 0.823, 4.101, 0.022, 0.197, 0.057)
   }
   plant(4.161, 0.003, 0.572, 1.674, sand)
   block(4.161, 0.572, 0.544, 0.544)
@@ -833,7 +845,7 @@ export function createInterior(scene) {
   // Daylight crosses the open floor at an angle and falls off into the apartment.
   for (let i = 0; i < 4; i++) {
     const x = -1.851 + i * 1.323,
-      y = 0.02,
+      y = 0.003,
       z = 3.87 + i * 0.296
     quad(
       0xffbc66,
@@ -860,6 +872,7 @@ export function createInterior(scene) {
       0,
     )
   }
-  finish()
+  const lightColors = finish()
+  connectClocks(clock, segments, lightColors)
   return obstacles
 }

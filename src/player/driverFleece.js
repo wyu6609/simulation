@@ -224,15 +224,49 @@ export function makeFleece(material) {
     panel(0xb0b5ba, 2, 22, (u, v) => front(396 + 155 * v, side * (164 - 78 * v ** 1.8 + 3 * u), 2))
   }
 
-  // The high collar would sit directly in front of the downward view.
-  const geometry = new T.BufferGeometry()
-  geometry.setAttribute('position', new T.Float32BufferAttribute(points, 3))
-  geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
-  const jacket = new T.Mesh(geometry, material)
-  jacket.name = 'Driver full-zip fleece'
+  function finish(name) {
+    const geometry = new T.BufferGeometry()
+    geometry.setAttribute('position', new T.Float32BufferAttribute(points, 3))
+    geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+    geometry.setIndex(indices)
+    geometry.computeVertexNormals()
+    geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+    points.length = colors.length = indices.length = uv.length = 0
+    const mesh = new T.Mesh(geometry, material)
+    mesh.name = name
+    return mesh
+  }
+  const jacket = finish('Driver full-zip fleece')
   jacket.add(wovenLabel(front))
+
+  // The stand collar appears only in the mirror, clear of the downward POV.
+  panel(0x33383b, 18, 12, (u, v) => {
+    const a = 2 * u - 1
+    const y = 514 + v * (58 + 5 * a * a)
+    const z = a * (3 + 42 * v)
+    return front(y, z, 6 + 8 * v * v)
+  })
+  for (const s of [-1, 1]) {
+    const collar = (u, v, inset = 0) => {
+      const opening = 0.035 + v * (s > 0 ? 0.57 : 0.32)
+      const angle = opening + (PI - opening) * u
+      const fold = s > 0 ? Math.pow(1 - u, 8) * v * v : 0
+      return [
+        -(105 - 6 * v - inset) * cos(angle) - 22 * fold,
+        top - 5 + (1 - cos(angle)) * 17 + v * (92 - 7 * u) - 25 * fold,
+        s * (96 + 6 * v - inset) * sin(angle),
+        0.95 + 0.05 * v,
+      ]
+    }
+    panel(fleece, 32, 6, collar, false, 1.48)
+    panel(0x85898c, 32, 6, (u, v) => collar(u, v, 5), false, 1.48)
+    panel(trim, 32, 2, (u, v) => collar(u, 1 + 0.012 * sin(PI * v), 5 * v), false, 1.48)
+    panel(trim, 32, 1, (u, v) => collar(u, 0.955 + 0.045 * v, -0.65), false, 1.48)
+    panel(zipper, 2, 12, (u, v) => collar(0.012 * u, v, -0.8))
+    panel(zipper, 1, 12, (u, v) => collar(0, v, 5 * u))
+  }
+  const collar = finish('Fleece collar')
+  collar.layers.set(1)
+  jacket.add(collar)
   return jacket
 }

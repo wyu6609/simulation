@@ -2,6 +2,7 @@
 // https://github.com/wyu6609/pearl-garage/blob/main/src/model/walker.js
 import * as T from 'three'
 import { fleece, fleeceMaterial, knitSleeve, makeFleece, trim } from './driverFleece.js'
+import { makeDriverHead } from './driverHead.js'
 import { makeAirMax } from './airMax.js'
 
 const sock = 0x0d1014
@@ -57,6 +58,20 @@ function tailor(material, draw) {
   g.computeVertexNormals()
   if (material.map) knitSleeve(g, columns)
   return new T.Mesh(g, material)
+}
+
+function neckline(loft) {
+  loft(
+    skin,
+    [
+      [553, 66, 64, 0, 0, 0.6],
+      [601, 64, 62, 0, 0, 0.67],
+      [653, 61, 57, 0, 0, 0.52],
+      [708, 48, 47, 0, 0, 0.53],
+    ],
+    1,
+    20,
+  )
 }
 
 function hand(loft) {
@@ -129,7 +144,33 @@ export function makeWalker() {
   })
   const spine = joint(root, 0, 0, 0)
   const cloth = fleeceMaterial()
-  spine.add(makeFleece(cloth))
+  const neck = tailor(material, neckline)
+  neck.name = 'Player neckline'
+  neck.layers.set(1)
+  spine.add(neck, makeFleece(cloth))
+  const head = joint(spine, 0, 0.65, 0)
+  head.name = 'Player head'
+  head.layers.set(1)
+  let face
+  function look(pitch, time) {
+    // Build the detailed face on first standing up, off the initial loading path.
+    if (!face) {
+      face = makeDriverHead()
+      face.position.set(-0.085, 0.089, 0)
+      face.scale.z = 1.035
+      face.traverse((part) => part.layers.set(1))
+      head.add(face)
+    }
+    // Counter the walker's shoulder swing to keep the gaze level. In this
+    // skeleton a positive rotation around Z lowers the nose.
+    head.rotation.set(
+      -spine.rotation.x,
+      -spine.rotation.y,
+      -spine.rotation.z - T.MathUtils.clamp(pitch * 0.75, -0.65, 0.52),
+    )
+    const phase = (time + 0.52 * sin(0.83 * time)) % 4.1
+    face.userData.blink(1 - T.MathUtils.smoothstep(Math.abs(phase - 2.2), 0.012, 0.114))
+  }
   root.add(
     tailor(material, (loft) =>
       loft(
@@ -307,5 +348,5 @@ export function makeWalker() {
       lower: elbow.children[1],
     }
   }
-  return { root, spine, left: side(1), right: side(-1) }
+  return { root, spine, look, left: side(1), right: side(-1) }
 }
