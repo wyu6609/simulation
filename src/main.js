@@ -13,6 +13,7 @@ import { setupControls } from './controls.js'
 import { createPlayerBody } from './player/body.js'
 import { createSound } from './sound.js'
 import { createMirror } from './mirror.js'
+import { bufferSize, createResolution } from './resolution.js'
 import { createVisibility } from './visibility.js'
 
 const view = document.querySelector('#view')
@@ -126,34 +127,38 @@ async function start() {
     view, camera, desk, pets, computer, sound, bedroomDoor, blockers: visibility.blockers,
     obstacles: [...obstacles, ...desk.obstacles, bedroomDoor.obstacle],
   })
-  // Keep the DOM and live portfolio at native resolution. Only the game's
-  // drawing buffer adapts to performance, with a lower cap on high-DPI phones.
-  let quality = 1,
-    samples = 0,
-    seconds = 0
-  function sizeBuffer(w, h) {
-    const pixels = touch ? 850_000 : 1_670_000
-    const scale = quality * Math.min(devicePixelRatio, Math.sqrt(pixels / (w * h)), touch ? 1.45 : 1)
-    renderer.setSize(Math.round(w * scale), Math.round(h * scale), false)
+  const resolution = createResolution(touch)
+  let width = 0, height = 0, density = 0
+  let last = performance.now(), time = 0
+  function sizeBuffer() {
+    const [w, h] = bufferSize(width, height, density, touch, resolution.quality)
+    if (view.width !== w || view.height !== h) renderer.setSize(w, h, false)
   }
   function resize() {
-    const w = view.clientWidth,
-      h = view.clientHeight
-    if (!w || !h) return
-    samples = seconds = 0
-    sizeBuffer(w, h)
+    const w = view.clientWidth, h = view.clientHeight
+    if (!w || !h || (w === width && h === height && density === devicePixelRatio)) return
+    width = w
+    height = h
+    density = devicePixelRatio
+    resolution.reset()
+    sizeBuffer()
     game.resize(w / h)
   }
-  // Track the displayed canvas through browser toolbar and fullscreen changes.
+  // Browser toolbars and fullscreen can trigger both events for one change.
   new ResizeObserver(resize).observe(view)
   window.addEventListener('resize', resize)
+  document.addEventListener('visibilitychange', () => {
+    last = performance.now()
+    resolution.reset()
+    if (!document.hidden) resize()
+  })
   resize()
-  let last = performance.now(),
-    time = 0
   function draw(now) {
     if (document.hidden) return
-    const dt = Math.min(0.085, Math.max(0, (now - last) * 0.001))
+    const elapsed = Math.max(0, (now - last) * 0.001)
+    const dt = Math.min(0.085, elapsed)
     last = now
+    if (resolution.sample(elapsed)) sizeBuffer()
     time += dt
     game.update(dt)
     desk.update(time)
@@ -167,19 +172,6 @@ async function start() {
     // The island is also visible through the bathroom doorway in the mirror.
     const inMirror = mirror.visible(camera.position, frustum)
     if (typist.visible || inMirror) companion(time, dt)
-    if (touch && dt > 0) {
-      samples++
-      seconds += dt
-      if (samples >= 30 && seconds >= 1.5) {
-        const fps = samples / seconds
-        const next = fps < 29 ? Math.max(0.68, quality - 0.16) : fps > 53 ? Math.min(1, quality + 0.08) : quality
-        if (quality !== next) {
-          quality = next
-          sizeBuffer(view.clientWidth, view.clientHeight)
-        }
-        samples = seconds = 0
-      }
-    }
     mirror.render(renderer, camera.position, inMirror, visibility.apply)
     if (inMirror) visibility.apply(camera)
     renderer.render(scene, camera)
