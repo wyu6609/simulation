@@ -21,6 +21,12 @@
         aria-label="Apartment. Drag to look, press E to stand or return to the desk. Move using WASD or the on-screen joystick. Press ? for controls."
       ></canvas>
       <div id="monitor" hidden>
+        <div class="welcome" aria-hidden="true">
+          <img src="./avatar.webp" alt="" />
+          <strong>William Yu</strong>
+          <span>Software Engineer</span>
+          <b>View portfolio ↗</b>
+        </div>
         <iframe
           id="desktopSite"
           title="William Yu's interactive portfolio"
@@ -57,6 +63,12 @@
       </header>
       <div id="controls" hidden>
         <div id="joy" aria-label="Movement joystick" hidden><span></span></div>
+        <button id="fullscreen" type="button" aria-label="Enter fullscreen" title="Enter fullscreen">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path class="expand" d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5" />
+            <path class="collapse" d="M7 2v5H2M18 7h-5V2M13 18v-5h5M2 13h5v5" />
+          </svg>
+        </button>
         <nav aria-label="Simulation controls">
           <div id="move" hidden><kbd>WASD</kbd> Move</div>
           <button type="button" id="pose" aria-keyshortcuts="e"><kbd>E</kbd><span>Stand up</span></button>
@@ -75,6 +87,7 @@
         </nav>
         <button id="help" type="button" aria-controls="manual" aria-label="Controls and settings">?</button>
       </div>
+      <p id="fullscreenHint" role="status"></p>
       <dialog id="manual" aria-labelledby="help-title">
         <form method="dialog">
           <div class="row">
@@ -111,7 +124,10 @@
               value="1"
           /></label>
           <label>Reduce motion <input id="reduce" type="checkbox" /></label>
-          <button id="full" type="button">Enter fullscreen</button>
+          <div class="display-options">
+            <button id="full" type="button">Enter fullscreen</button>
+            <button id="landscape" type="button">Landscape fullscreen</button>
+          </div>
         </form>
       </dialog>
       <noscript>Enable JavaScript to explore this apartment.</noscript>

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { movePlayer } from './navigation.js'
+import { setupFullscreen } from './fullscreen.js'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
 const byId = (id) => document.getElementById(id)
@@ -23,32 +24,45 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
     distance = 0,
     bob = 0
   reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  computer.sit(reduced.checked)
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
   const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root)]
+  const touch = window.matchMedia('(pointer: coarse)')
   function resize(aspect) {
     camera.aspect = aspect
     const narrow = clamp((1.65 - aspect) / 1.2, 0, 1)
     const oldPitch = seat.pitch
-    // Hold the central display at about 90% of a portrait phone's width.
-    // Pan to reach the outer desk instead of squeezing it all into one shot.
-    const phone = smoothstep(1 - aspect, 0, 0.55)
-    const short = view.clientHeight <= 510 && aspect > 1.4
-    seat.z = 1.63 + 0.22 * phone - (short ? 0.09 : 0)
-    seat.x = 0.015 * phone
-    seat.pitch = deskPitch + 0.033 * phone
+    const close = touch.matches || view.clientWidth <= 680 || view.clientHeight <= 510 || aspect < 1
+    let fov
+    if (close) {
+      // Aim at the glass itself. Frame its height, letting the ultrawide
+      // extend beyond the phone rather than backing the viewer away.
+      const center = desk.screen.getWorldPosition(new THREE.Vector3())
+      const portrait = 1 - smoothstep(aspect, 0.7, 1.25)
+      const distance = 0.83 + 0.05 * portrait
+      seat.x = center.x
+      seat.y = center.y + 0.065 + 0.14 * portrait
+      seat.z = center.z + distance
+      seat.pitch = -Math.atan2(seat.y - center.y, distance)
+      const target = lerp(0.61, 0.6, portrait)
+      const height = view.clientHeight
+      const fraction = Math.min(target, Math.max(0.38, 1 - 148 / height))
+      const span = desk.screen.geometry.parameters.height / fraction
+      fov = THREE.MathUtils.radToDeg(2 * Math.atan(span / (2 * distance)))
+      computer.resize(span * aspect)
+    } else {
+      Object.assign(seat, { x: 0, y: 1.295, z: 1.63, pitch: deskPitch })
+      fov = lerp(58, 68, narrow)
+      computer.resize(null)
+    }
     if (!walking) {
       player.z = seat.z
       player.x = seat.x
-      if (Math.abs(player.pitch - oldPitch) < 0.05) player.pitch = seat.pitch
+      player.y = seat.y
+      // Keep the same look offset from the screen when the phone rotates.
+      player.pitch = clamp(seat.pitch + (player.pitch - oldPitch), -1.42, 1.42)
     }
-    camera.fov = walking
-      ? lerp(69, 64, narrow)
-      : Math.min(
-          86,
-          Math.max(lerp(58, 68, narrow), (2 * Math.atan(0.49 / ((seat.z - 0.53) * aspect)) * 180) / Math.PI),
-        )
+    camera.fov = walking ? lerp(69, 64, narrow) : fov
     if (transition) transition.toFov = camera.fov
     camera.updateProjectionMatrix()
   }
@@ -103,15 +117,7 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
   manual.addEventListener('click', (event) => {
     if (event.target === manual) manual.close()
   })
-  const full = byId('full')
-  full.hidden = !document.fullscreenEnabled
-  full.addEventListener('click', async () => {
-    if (document.fullscreenElement) await document.exitFullscreen()
-    else await document.documentElement.requestFullscreen()
-  })
-  document.addEventListener('fullscreenchange', () => {
-    full.textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Enter fullscreen'
-  })
+  setupFullscreen()
 
   const handled = [
     'KeyW',
@@ -252,5 +258,7 @@ export function setupControls({ view, camera, desk, pets, computer, obstacles })
       camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ')
     }
   }
+  resize(view.clientWidth / view.clientHeight)
+  computer.sit(reduced.checked)
   return { resize, update }
 }

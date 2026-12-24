@@ -76,8 +76,8 @@ input:focus-visible {
   position: absolute;
   left: 0;
   top: 0;
-  width: 1440px;
-  height: 600px;
+  width: var(--window-width, 1440px);
+  height: var(--window-height, 600px);
   transform-origin: 0 0;
   overflow: hidden;
   pointer-events: none;
@@ -85,7 +85,11 @@ input:focus-visible {
   isolation: isolate;
 }
 #desktopSite {
+  position: absolute;
+  inset: 0;
   display: block;
+  min-width: 0;
+  min-height: 0;
   width: 100%;
   height: 100%;
   border: 0;
@@ -93,6 +97,54 @@ input:focus-visible {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.22s;
+}
+.welcome {
+  display: none;
+}
+#monitor.compact {
+  container-type: size;
+}
+.compact:not(.online, .zoomed) .welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2cqh;
+  height: 100%;
+  padding-top: 7cqh;
+  background:
+    linear-gradient(#9cc6ff12 1px, transparent 1px) center / 7cqh 7cqh,
+    linear-gradient(90deg, #9cc6ff12 1px, transparent 1px) center / 7cqh 7cqh,
+    radial-gradient(ellipse at top, #354b85, #141832 85%);
+}
+.welcome img {
+  height: 30cqh;
+  border-radius: 50%;
+  border: 0.6cqh solid #bdecff;
+  background: linear-gradient(#b7dfff, #8b85ee);
+  image-rendering: pixelated;
+}
+.welcome strong {
+  font-size: min(10cqh, 12cqw);
+  letter-spacing: -0.06em;
+  line-height: 1.1;
+}
+.welcome span {
+  font-size: 5cqh;
+  color: #d4d9fa;
+}
+.welcome b {
+  position: absolute;
+  top: 77%;
+  transform: translateY(-50%);
+  padding: 2.2cqh 4cqh;
+  font-size: min(5cqh, 5.5cqw);
+  color: #141b3b;
+  background: #95dcff;
+  box-shadow: 0 1cqh #448aca;
+}
+.compact #screenCursor svg {
+  width: 7cqh;
+  height: auto;
 }
 #monitor.online #desktopSite {
   opacity: 1;
@@ -175,6 +227,13 @@ input:focus-visible {
   }
   #controls:not(.walking) .drag {
     display: none;
+  }
+}
+@media (max-height: 510px) and (orientation: landscape) {
+  #monitor.zoomed {
+    inset: max(62px, calc(56px + env(safe-area-inset-top))) max(10px, env(safe-area-inset-right))
+      max(70px, calc(61px + env(safe-area-inset-bottom))) max(10px, env(safe-area-inset-left));
+    border-width: 3px;
   }
 }
 @media (max-width: 410px) {
@@ -565,6 +624,20 @@ input[type='checkbox'] {
 @media (any-pointer: coarse) and (min-width: 360px) {
   #controls:not(.walking) {
     justify-content: center;
+  }
+}
+@media (max-width: 359px) {
+  :root {
+    --gutter: 10px;
+  }
+  .identity p {
+    font-size: 9px;
+  }
+  #portfolio {
+    gap: 4px;
+    padding-inline: 6px;
+    font-size: 10px;
+    white-space: nowrap;
   }
 }
 @media (prefers-reduced-motion: reduce) {

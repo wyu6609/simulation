@@ -3,9 +3,11 @@ import test from 'node:test'
 import * as THREE from 'three'
 import { createInterior } from '../src/interior.js'
 import { movePlayer } from '../src/navigation.js'
+import { hammockPost } from '../src/hammocks.js'
 
 const obstacles = [
   ...createInterior(new THREE.Scene()),
+  hammockPost,
   { x: 0, z: 0.6, w: 2.1, d: 0.84 }, // standing desk
   { x: 0, z: 1.395, w: 0.6, d: 0.58 }, // chair
 ]
@@ -21,9 +23,18 @@ function walk(player, dx, dz, steps) {
   for (let i = 0; i < steps; i++) movePlayer(player, dx / steps, dz / steps, obstacles)
 }
 
-test('the living room, bedroom and both kitchen aisles connect to the chair', () => {
+function followRoute(route) {
   const player = spawn()
-  const route = [
+  for (const [x, z] of route) {
+    const dx = x - player.x,
+      dz = z - player.z
+    walk(player, dx, dz, Math.ceil(Math.hypot(dx, dz) / 0.03))
+    at(player, x, z, 'walking route')
+  }
+}
+
+test('the living room, bedroom and both kitchen aisles connect to the chair', () => {
+  followRoute([
     [0.76, 2.9],
     [4.12, 2.9],
     [4.12, 3.88], // through bedroom doorway
@@ -34,29 +45,56 @@ test('the living room, bedroom and both kitchen aisles connect to the chair', ()
     [-1.88, 2.9], // return past the couch
     [0.76, 2.9],
     [0.76, 2.02],
-  ]
-  for (const [x, z] of route) {
-    const dx = x - player.x,
-      dz = z - player.z
-    walk(player, dx, dz, Math.ceil(Math.hypot(dx, dz) / 0.03))
-    at(player, x, z, 'walking route')
-  }
+  ])
+})
+
+test('walk through the foyer to the bath and back to the chair', () => {
+  followRoute([
+    [1.88, 2.02],
+    [1.88, 5.47], // skirt the island
+    [4, 5.47],
+    [4, 7.18], // apartment entrance
+    [4, 5.47],
+    [5.52, 5.47], // enter through the pocket door
+    [5.52, 6.35], // beside the tub
+    [5.52, 5.47],
+    [1.88, 5.47],
+    [1.88, 2.02],
+    [0.76, 2.02],
+  ])
+})
+
+test('the exterior wall continues behind the pantry', () => {
+  // The pantry now blocks the last approach to the left wall. Test the
+  // structural boundary in isolation and the furnished room below.
+  const westWall = obstacles.filter(({ x, w }) => x + w / 2 <= -3.4 + 1e-8)
+  const player = { x: -1.88, z: 5.96 }
+  movePlayer(player, -10, 0, westWall)
+  at(player, -3.4 + radius, 5.96, 'left wall')
 })
 
 // Hit each face head-on. A one-frame displacement exceeds the full apartment
 // length, so merely testing the destination would tunnel through the walls.
 const hits = [
   ['Hudson window', 1.88, 2.02, 0, -10, 1.88, radius],
-  ['left wall', -1.88, 5.96, -10, 0, -3.4 + radius, 5.96],
+  ['pantry', -1.88, 5.96, -10, 0, -2.966 + radius, 5.96],
   ['bedroom partition', 0.76, 4.03, 10, 0, 3.4 - radius, 4.03],
   ['bedroom exterior wall', 5.2, 0.52, 10, 0, 6.95 - radius, 0.52],
   ['bedroom rear wall', 4.17, 2.9, 0, 10, 4.17, 4.5 - radius],
   ['desk', 0.76, 2.02, 0, -10, 0.76, 1.02 + radius],
+  ['hammock mount', 1.88, 0.48, -10, 0, 1.30 + radius, 0.48],
   ['chair', 0, 2.02, 0, -10, 0, 1.685 + radius],
   ['couch', 0.76, 2.3, -10, 0, -2.44 + radius, 2.3],
   ['bed', 0.76, 2.9, 10, 0, 4.7445 - radius, 2.9],
   ['island', 0, 2.9, 0, 10, 0, 4.738 - radius],
   ['counter', 0, 6.28, 0, 10, 0, 6.934 - radius],
+  ['foyer entrance wall', 4, 5.47, 0, 10, 4, 7.6 - radius],
+  ['bathroom partition', 4, 6.35, 10, 0, 4.5 - radius, 6.35],
+  ['pocket door edge', 4.56, 5.47, 0, 10, 4.56, 5.8875 - radius],
+  ['bathroom to bedroom', 5.52, 5.47, 0, -10, 5.52, 4.62 + radius],
+  ['vanity', 4, 5.47, 10, 0, 6.33 - radius, 5.47],
+  ['toilet', 5.52, 6.35, 10, 0, 6.18 - radius, 6.35],
+  ['bathtub', 5.52, 5.47, 0, 10, 5.52, 6.78 - radius],
 ]
 for (const [name, steps] of [
   ['swept', 1],

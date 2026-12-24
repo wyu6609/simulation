@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { texture } from './displays.js'
+import { hammocks, hammockPost } from './hammocks.js'
 
 // Curve the shell, glass and trim about the same axis. The middle of the panel
 // stays at z=0 and the sides wrap towards the player.
@@ -111,28 +112,73 @@ function balcony(b) {
   }
 }
 
+// The local +Z axis points onto the desktop, from either the rear or the right edge.
+function clamp(b, x, z, yaw) {
+  const p = b.group(x, 0.76, z, yaw)
+  b.box(p, 0, 0.009, 0.022, 0.123, 0.018, 0.16, 0x242330, 0.004)
+  b.box(p, 0, -0.052, -0.012, 0.092, 0.119, 0.022, 0x171621, 0.003)
+  b.box(p, 0, -0.106, 0.033, 0.092, 0.015, 0.109, 0x242330, 0.003)
+  b.cyl(p, 0, -0.073, 0.051, 0.03, 0.028, 0.012, 0x3f3b4b, 12)
+  b.cyl(p, 0, -0.115, 0.051, 0.008, 0.008, 0.078, 0x7a7584, 10)
+  b.cyl(p, 0, -0.154, 0.051, 0.022, 0.027, 0.026, 0x171621, 8)
+}
+
+function link(b, from, to) {
+  const delta = to.clone().sub(from)
+  const p = b.group(...from.clone().lerp(to, 0.5).toArray())
+  p.lookAt(to)
+  return [p, delta.length()]
+}
+
+function monitorArm(b, display, anchorX, bendX, bendY) {
+  clamp(b, anchorX, 0.18, 0)
+  const base = new THREE.Vector3(anchorX, 0.827, 0.23)
+  const elbow = new THREE.Vector3(bendX, bendY, 0.269)
+  const wrist = display.localToWorld(new THREE.Vector3(0, 0, -0.115))
+  const hardware = b.group(0, 0, 0)
+  b.cyl(hardware, base.x, 0.789, base.z, 0.04, 0.048, 0.023, 0x14141e)
+  for (const { x, y, z } of [base, elbow]) {
+    b.cyl(hardware, x, y, z, 0.034, 0.034, 0.072, 0x191923)
+    b.cyl(hardware, x, y + 0.036, z, 0.029, 0.03, 0.004, 0x595769)
+    b.cyl(hardware, x, y + 0.039, z, 0.025, 0.025, 0.004, 0x242431)
+    b.cyl(hardware, x, y + 0.041, z, 0.007, 0.007, 0.002, 0x12121b, 6)
+  }
+  const [lower, reach] = link(b, base, elbow)
+  b.box(lower, 0, 0, 0, 0.052, 0.045, reach, 0x232432, 0.008)
+  b.box(lower, 0, -0.023, 0, 0.035, 0.012, reach - 0.069, 0x10111a, 0.004)
+  // The top link and its gas spring share a hinge at the back of the VESA plate.
+  const [upper, length] = link(b, elbow, wrist)
+  b.box(upper, 0, 0.014, 0, 0.05, 0.033, length, 0x292937, 0.008)
+  b.cyl(upper, 0, -0.013, 0, 0.008, 0.008, length, 0x88889a, 10).rotation.x = Math.PI / 2
+  b.cyl(upper, 0, -0.013, -length * 0.17, 0.017, 0.017, length * 0.65, 0x11121c, 12).rotation.x = Math.PI / 2
+  b.box(display, 0, 0, -0.055, 0.116, 0.116, 0.018, 0x222230, 0.006)
+  b.box(display, 0, 0, -0.084, 0.055, 0.061, 0.058, 0x171822, 0.006)
+  b.cyl(display, 0, 0, -0.115, 0.032, 0.032, 0.078, 0x191923).rotation.z = Math.PI / 2
+  for (const side of [-1, 1]) {
+    b.cyl(display, side * 0.04, 0, -0.115, 0.013, 0.013, 0.004, 0x565665, 8).rotation.z = Math.PI / 2
+    for (const y of [-0.05, 0.05]) {
+      b.cyl(display, side * 0.05, y, -0.065, 0.004, 0.004, 0.003, 0x88889a, 6).rotation.x = Math.PI / 2
+    }
+  }
+  b.pipe(
+    hardware,
+    0x111018,
+    0.005,
+    display.localToWorld(new THREE.Vector3(0, -0.066, -0.042)).toArray(),
+    [wrist.x, wrist.y - 0.079, wrist.z],
+    [elbow.x, elbow.y - 0.04, elbow.z],
+    [base.x, base.y - 0.033, 0.177],
+    [base.x, 0.74, 0.108],
+    [base.x, 0.658, 0.157],
+    [base.x, 0.653, 0.43],
+  )
+}
+
 function monitors(b, maps) {
   const primary = b.group(0.015, 1.114, 0.473)
   const left = b.group(-0.625, 1.156, 0.638, 0.49)
-  for (const [p, depth] of [
-    [primary, 0.354],
-    [left, 0.396],
-  ]) {
-    const h = depth - 0.035
-    b.box(p, 0, -depth + 0.012, -0.064, 0.274, 0.023, 0.19, 0x171624, 0.006)
-    b.box(p, 0, -h / 2, -0.104, 0.065, h, 0.045, 0x252738, 0.006)
-    b.box(p, 0, -0.014, -0.09, 0.16, 0.088, 0.111, 0x14131f, 0.012)
-    b.shadow(p, 0, -depth + 0.001, -0.04, 0.52, 0.38)
-    b.pipe(
-      p,
-      0x171721,
-      0.005,
-      [0, -0.08, -0.095],
-      [0.053, -0.18, -0.139],
-      [0.039, -h, -0.2],
-      [0.121, -depth + 0.008, -0.29],
-    )
-  }
+  monitorArm(b, primary, 0.22, -0.09, 0.887)
+  monitorArm(b, left, -0.389, -0.651, 0.919)
   // 38-inch, 24:10 G-SYNC screen with a 1.8 m curve, and a portrait 4K screen.
   const w = 0.898,
     h = 0.374
@@ -164,7 +210,7 @@ function monitors(b, maps) {
   b.box(primary, 0.427, -0.198, 0.056, 0.007, 0.002, 0.002, 0x9efcff, 0, true)
   b.box(left, 0, 0, -0.023, 0.365, 0.638, 0.048, 0x181727, 0.006)
   b.box(left, 0, 0, -0.04, 0.366, 0.639, 0.01, 0x484352, 0.003)
-  b.put(
+  const portrait = b.put(
     left,
     new THREE.PlaneGeometry(0.339, 0.603),
     new THREE.MeshBasicMaterial({ map: maps.portrait }),
@@ -173,7 +219,7 @@ function monitors(b, maps) {
     0.002,
   )
   b.box(left, -0.165, -0.306, 0.002, 0.003, 0.004, 0.002, 0xa8ffff, 0, true)
-  return screen
+  return { screen, portrait }
 }
 
 function peripherals(b) {
@@ -318,6 +364,97 @@ function pot(b, x, y, z, size) {
   }
 }
 
+function sling(b, bed, canvas, shade) {
+  // Cross-section of the fabric, from the underside through the rolled fleece
+  // cuff to the sleeping surface. Keep the middle flat for the cat's paws.
+  const profile = [
+    [0, -0.064, shade],
+    [0.085, -0.06, shade],
+    [0.143, -0.05, canvas],
+    [0.178, -0.029, canvas],
+    [0.193, -0.02, shade],
+    [0.198, -0.013, canvas],
+    [0.198, 0.007, canvas],
+    [0.197, 0.009, shade],
+    [0.197, 0.01, 0xe1b180],
+    [0.2, 0.02, 0xffe7b7],
+    [0.195, 0.033, 0xfff3d4],
+    [0.182, 0.038, 0xffeed0],
+    [0.171, 0.031, 0xffeac3],
+    [0.163, 0.008, 0xd4a881],
+    [0.147, 0.001, 0xe9c9a5],
+    [0.107, 0, 0xffead2],
+    [0, 0, 0xffead2],
+  ]
+  const shape = new THREE.LatheGeometry(
+    profile.map(([r, y]) => new THREE.Vector2(r, y)),
+    64,
+  )
+  shape.scale(1.5, 1, 1)
+  b.put(bed, shape, canvas, 0, 0, 0)
+  const { position, color } = shape.attributes
+  const tint = new THREE.Color()
+  for (let i = 0; i < position.count; i++) {
+    const [radius, y, dye] = profile[i % profile.length]
+    const angle = (Math.floor(i / profile.length) * Math.PI) / 32
+    const fold = Math.cos(16 * angle) * 0.7 + Math.sin(23 * angle) * 0.3
+    const padding = radius > 0.16 && y > 0.01
+    const gather = y < -0.02 ? fold * radius * 0.08 : 0
+    position.setX(i, position.getX(i) * (1 + gather))
+    position.setZ(i, position.getZ(i) * (1 + gather))
+    if (padding) position.setY(i, y + fold * 0.002)
+    tint.set(dye).multiplyScalar(1 + fold * (padding ? 0.07 : 0.15))
+    color.setXYZ(i, tint.r, tint.g, tint.b)
+  }
+  shape.computeVertexNormals()
+  const frame = new THREE.TorusGeometry(0.192, 0.009, 8, 48).rotateX(-Math.PI / 2).scale(1.5, 1, 1)
+  b.put(bed, frame, 0x272431, 0, -0.024, 0)
+  // Cream stitching and a small leather paw tab on the front seam.
+  for (let i = 0; i < 48; i++) {
+    const a = (i * Math.PI) / 24
+    const x = Math.sin(a),
+      z = Math.cos(a)
+    const stitch = b.box(bed, 0.297 * x, 0.001, 0.198 * z, 0.013, 0.002, 0.002, 0xffd8aa)
+    stitch.rotation.y = Math.atan2(x, 1.5 * z)
+  }
+  const tab = b.group(-0.141, -0.002, 0.176, -0.345, bed)
+  b.box(tab, 0, 0, 0, 0.054, 0.036, 0.006, 0xa2603c, 0.003)
+  b.cyl(tab, 0, -0.004, 0.003, 0.007, 0.007, 0.002, 0xffda99, 8).rotation.x = Math.PI / 2
+  for (const i of [-1.5, -0.5, 0.5, 1.5]) {
+    b.cyl(tab, i * 0.007, 0.008 - i * i * 0.002, 0.003, 0.003, 0.003, 0.002, 0xffda99, 6).rotation.x = Math.PI / 2
+  }
+}
+
+function hammockMount(b) {
+  const x = 1.08,
+    z = 0.605
+  clamp(b, 1.05, z, -Math.PI / 2)
+  const mast = b.group(x, 0, z)
+  const top = hammocks[1].y + 0.034
+  b.cyl(mast, 0, (0.778 + top) / 2, 0, 0.021, 0.021, top - 0.778, 0x22212f)
+  b.cyl(mast, 0, 0.792, 0, 0.025, 0.032, 0.028, 0x141420)
+  b.cyl(mast, 0, top, 0, 0.016, 0.023, 0.008, 0x151621)
+  hammocks.forEach((h, index) => {
+    const bed = b.group(h.x, h.y, h.z, h.yaw + Math.PI / 2)
+    if (index === 0) sling(b, bed, 0xc96d43, 0x89402e)
+    else sling(b, bed, 0x588b91, 0x395668)
+    const y = h.y - 0.024
+    b.cyl(mast, 0, y, 0, 0.033, 0.033, 0.057, 0x171824)
+    b.cyl(mast, 0, y + 0.028, 0, 0.032, 0.032, 0.005, 0xca965b)
+    b.cyl(mast, 0.037, y, 0, 0.013, 0.013, 0.023, 0x323341, 8).rotation.z = Math.PI / 2
+    // A split yoke supports the hoop from below without crossing the cushion.
+    const pivot = new THREE.Vector3(x, y, z)
+    const local = bed.worldToLocal(pivot.clone())
+    const angle = Math.atan2(local.x, 1.5 * local.z)
+    for (const a of [angle - 0.48, angle + 0.48]) {
+      const point = new THREE.Vector3(0.288 * Math.sin(a), -0.024, 0.192 * Math.cos(a))
+      b.cyl(bed, point.x, point.y, point.z, 0.017, 0.017, 0.028, 0x343340, 12)
+      const [brace, length] = link(b, pivot, bed.localToWorld(point))
+      b.box(brace, 0, 0, 0, 0.025, 0.023, length, 0x282734, 0.004)
+    }
+  })
+}
+
 function chair(b) {
   const p = b.group(0, 0, 1.395)
   b.shadow(p, 0, 0.003, 0, 1, 0.94)
@@ -364,9 +501,9 @@ export function createDesk(scene, maps) {
     ctx.fillText('  - +  M', 103, 44)
   })
   b.label(scene, 0.702, 0.696, 1.025, 0.169, 0.026, ctrl)
-  const screen = monitors(b, maps)
+  const { screen, portrait } = monitors(b, maps)
   peripherals(b)
-  pot(b, 0.846, 0.76, 0.396, 1.16)
+  hammockMount(b)
   pot(b, -0.908, 0.76, 0.346, 1.13)
   b.bake()
   const seat = new THREE.Group()
@@ -377,10 +514,8 @@ export function createDesk(scene, maps) {
   scene.add(seat)
   return {
     screen,
+    portrait,
     seat,
-    obstacles: [
-      { x: 0, z: 0.6, w: 2.1, d: 0.84 },
-      { x: 0, z: 1.395, w: 0.6, d: 0.58 },
-    ],
+    obstacles: [{ x: 0, z: 0.6, w: 2.1, d: 0.84 }, hammockPost, { x: 0, z: 1.395, w: 0.6, d: 0.58 }],
   }
 }

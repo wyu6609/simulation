@@ -59,8 +59,9 @@ async function waitForMonitor(page) {
 
 // Browser automation can misplace clicks inside perspective-transformed iframes.
 // Project the real in-frame link center through the same CSS transform as the browser.
-async function projectsPoint(page) {
-  const link = page.frameLocator('#desktopSite').getByRole('link', { name: 'Projects', exact: true }).first()
+async function projectsPoint(page, mobile = false) {
+  const name = live && mobile ? /View projects/i : 'Projects'
+  const link = page.frameLocator('#desktopSite').getByRole('link', { name, exact: true }).first()
   await expect(link).toBeVisible(ready)
   const center = await link.evaluate((node) => {
     const r = node.getBoundingClientRect()
@@ -172,9 +173,17 @@ test('cat and monitor have separate interaction targets, dragging the screen ope
   page,
 }) => {
   await waitForMonitor(page)
-  await page.mouse.move(1005, 535)
-  await expect(page.locator('#view')).toHaveClass(/action/)
-  await page.mouse.click(1005, 535)
+  // Both the sleeping and watchful tabbies are within reach from the desk.
+  for (const [x, y] of [
+    [1040, 260],
+    [1005, 455],
+  ]) {
+    await page.mouse.move(880, 350)
+    await expect(page.locator('#view')).not.toHaveClass(/action/)
+    await page.mouse.move(x, y)
+    await expect(page.locator('#view')).toHaveClass(/action/)
+    await page.mouse.click(x, y)
+  }
   await page.mouse.move(550, 370)
   await page.mouse.down()
   await page.mouse.move(290, 300, { steps: 4 })
@@ -193,11 +202,15 @@ test.describe('touch', () => {
     await waitForMonitor(page)
     const panel = await page.locator('#monitor').boundingBox()
     expect(panel.width / page.viewportSize().width).toBeGreaterThan(0.86)
+    expect(panel.height / page.viewportSize().height).toBeGreaterThan(0.53)
     expect(panel.x).toBeGreaterThan(0)
     expect(panel.x + panel.width).toBeLessThan(page.viewportSize().width)
+    const site = await (await page.locator('#desktopSite').elementHandle()).contentFrame()
+    await expect(site.getByRole('heading', { name: /William Yu/ })).toBeVisible(ready)
+    const point = await projectsPoint(page, true)
+    await page.touchscreen.tap(point.x, point.y)
+    await expect.poll(() => new URL(site.url()).pathname, ready).toMatch(/^\/projects\/?$/)
     if (!live) {
-      const { x, y } = await projectsPoint(page)
-      await page.touchscreen.tap(x, y)
       await expect(page.frameLocator('#desktopSite').getByRole('heading', { name: 'Projects' })).toBeVisible(
         ready,
       )
@@ -251,6 +264,17 @@ test.describe('touch', () => {
     await page.setViewportSize({ width: 844, height: 390 })
     await expect(page.locator('#pose')).toBeInViewport()
     await expect(page.locator('#portfolio')).toBeInViewport()
+    await expect
+      .poll(async () => (await page.locator('#monitor').boundingBox()).width, ready)
+      .toBeGreaterThan(560)
+    expect(site.isDetached()).toBe(false)
+    expect(new URL(site.url()).pathname).toMatch(/^\/projects\/?$/)
+    if (!live) {
+      await site.goto(destination)
+      const rotated = await projectsPoint(page)
+      await page.touchscreen.tap(rotated.x, rotated.y)
+      await expect(site.getByRole('heading', { name: 'Projects' })).toBeVisible(ready)
+    }
   })
 })
 
@@ -272,7 +296,10 @@ test.describe('high-density touch layouts', () => {
       [375, 667],
       [390, 844],
       [430, 932],
+      [412, 740],
       [568, 320],
+      [667, 375],
+      [844, 300], // With landscape browser controls visible.
       [844, 390],
       [932, 430],
       [768, 1024],
@@ -302,6 +329,7 @@ test.describe('high-density touch layouts', () => {
               '.identity',
               '#portfolio',
               '#pose',
+              '#fullscreen',
               '#help',
               ...(walking ? ['#joy'] : ['#zoom', '#monitor']),
             ]
@@ -321,8 +349,26 @@ test.describe('high-density touch layouts', () => {
                 issues.push(selector + ' hidden or clipped')
               const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
               if (selector !== '.identity' && !node.contains(hit)) issues.push(selector + ' cannot receive touch')
-              if (selector === '#monitor' && width <= 430 && height > width && rect.width < width * 0.85)
-                issues.push('monitor occupies less than 85% of the portrait phone width')
+              if (selector === '#monitor') {
+                const portrait = height > width
+                const minWidth = portrait ? width * 0.9 : Math.min(width * 0.63, (height - 148) * 2.4)
+                if (rect.width < minWidth || rect.height < Math.min(height * 0.51, height - 151))
+                  issues.push('monitor is too small')
+                const frame = node.querySelector('iframe')
+                if (frame.clientWidth > rect.width * 1.45)
+                  issues.push('browser text is scaled too far down')
+                if (frame.clientWidth > width * 1.2 && portrait)
+                  issues.push('portrait site still renders a desktop viewport')
+                for (const [x, y] of [
+                  [0.1, 0.08],
+                  [0.9, 0.08],
+                  [0.1, 0.92],
+                  [0.9, 0.92],
+                ]) {
+                  if (document.elementFromPoint(left + rect.width * x, top + rect.height * y) !== frame)
+                    issues.push('site is clipped or cannot receive taps')
+                }
+              }
               for (const [name, other] of boxes) {
                 const dx = Math.min(right, other.right) - Math.max(left, other.left)
                 const dy = Math.min(bottom, other.bottom) - Math.max(top, other.top)

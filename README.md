@@ -4,9 +4,11 @@
 
 A first-person, retro Three.js tour of a one-bedroom apartment in Newport, Jersey City. Start at the desk on the eighth floor, overlooking a stylized Hudson River and Lower Manhattan at sunset. A ferry crosses the water while four cats nap, stretch and roam the living room.
 
-Sit at the desk and watch a pixel cursor launch William's live portfolio on the curved 38-inch display. Browse the actual site without leaving the room. The portrait monitor shows Eastern time. The yellow link at the top opens the portfolio in a new tab from anywhere in the apartment, including when WebGL is unavailable.
+Sit at the desk and watch a pixel cursor launch William's live portfolio on the curved 38-inch display. Browse the actual site without leaving the room. Both displays sit on articulated arms. Clouds drift over a waving meadow on the portrait screen. Look right to find two cats in hammocks clamped to the desk. The yellow link at the top opens the portfolio in a new tab from anywhere in the apartment, including when WebGL is unavailable.
 
-Four grey tabbies and the companion scrolling through her phone on the couch are based on the cats and passenger from [Pearl Garage](https://github.com/wyu6609/pearl-garage).
+The layout adapts the [Southampton one-bedroom plan in Newport](https://openlab.citytech.cuny.edu/urban-design-reference/files/2014/08/NEWPORT-JERSEY-CITY-CINDY-AND-CYNTHIA-ALONZO-.pdf#page=27). The living room and bedroom share the river frontage. Walk past the white kitchen island into the foyer to find the bathroom behind the bedroom.
+
+Four grey tabbies and the companion are based on the cats and passenger from [Pearl Garage](https://github.com/wyu6609/pearl-garage). In the bedroom she relaxes with her phone and pets Miso.
 
 ## Controls
 
@@ -18,11 +20,12 @@ Four grey tabbies and the companion scrolling through her phone on the couch are
 | Pet a cat | Click | Tap |
 | Browse on the monitor | Click or scroll on screen | Tap or swipe on screen |
 | Enlarge the monitor | Z or Zoom in | Tap Zoom in |
+| Fullscreen | Corner button or settings | Tap the corner button for landscape fullscreen |
 | Open the full website | Click the yellow link | Tap the yellow link |
 | Settings | ? | Tap ? |
 | Recenter | R | Return to the desk |
 
-After browsing, click outside the monitor to give keyboard focus back to the game. The bottom buttons work in both modes. Settings include look sensitivity, reduced camera motion and fullscreen where the browser supports it.
+After browsing, click outside the monitor to give keyboard focus back to the game. The bottom buttons work in both modes. Settings include look sensitivity, reduced camera motion and separate fullscreen and landscape options. If your browser can't lock orientation, turn the device sideways.
 
 ## Development
 
@@ -33,7 +36,7 @@ npm ci
 npm run dev
 ```
 
-Vite builds relative asset paths for hosting under `/simulation/`. A single live iframe is projected into the curved screen outline while seated. It stays mounted while walking so the next visit resumes where you left off. Zoom switches the same frame to a responsive reading view. The launch screen uses the pixel avatar from [yuwilliam.com](https://yuwilliam.com/). The live site requires a network connection.
+Vite builds relative asset paths for hosting under `/simulation/`. A single live iframe is projected into the curved screen outline while seated. On phones, the camera moves closer and a responsive window fits the visible part of the glass. The frame stays mounted during rotation and while walking so the next visit resumes where you left off. Zoom switches the same frame to a larger reading view. The launch screen uses the pixel avatar from [yuwilliam.com](https://yuwilliam.com/). The live site requires a network connection.
 
 ## Verification
 

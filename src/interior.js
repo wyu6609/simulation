@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createBathroom } from './bathroom.js'
 
 // Local units are meters. Coordinates at a wall refer to the finished interior face.
 // Bake the small, static props into one indexed batch per surface type.
@@ -296,7 +297,7 @@ export function createInterior(scene) {
       quad(0x412244, edge(-1, bottom), edge(1, bottom), edge(1, top), edge(-1, top), 0.16, 0.16, 0, 0)
     }
   }
-  // Continuous walnut floorboards with irregular joints, two zones and one open doorway.
+  // Continuous walnut floorboards with irregular joints.
   function floor(x0, x1, end) {
     const colors = [0x975b41, 0x995940, 0xa76446, 0xa56849, 0xb2734b, 0x9d6040, 0xa76545]
     box(dark, (x0 + x1) / 2, -0.04, end / 2, x1 - x0, 0.072, end)
@@ -321,13 +322,27 @@ export function createInterior(scene) {
     box(0xf6e5d2, (x0 + x1) / 2, 2.91, end / 2, x1 - x0, 0.12, end)
   }
   floor(-3.4, 3.4, 7.6)
-  floor(3.4, 6.95, 4.5)
+  floor(3.4, 6.95, 7.6)
   wall(-3.46, 3.8, 0.12, 7.6)
-  wall(0, 7.66, 6.8, 0.12)
+  wall(1.775, 7.66, 10.35, 0.12)
   wall(3.45, 1.125, 0.1, 2.25, 0xf6ddbd, 2.26)
-  wall(3.45, 5.575, 0.1, 4.05, 0xf6ddbd, 2.26)
+  wall(3.45, 4.085, 0.1, 1.07, 0xf6ddbd, 2.26)
+  wall(3.45, 6.99, 0.1, 1.22, 0xf6ddbd, 2.26)
   wall(7.01, 2.25, 0.12, 4.5, 0xa0ac94)
+  wall(7.01, 6.05, 0.12, 3.1, 0xf6f5ee)
   wall(5.225, 4.56, 3.45, 0.12)
+  // The foyer connects the kitchen aisle to the bath behind the bedroom.
+  // Leave a 1.06 m entry clear between the two returns of the bathroom wall.
+  wall(4.56, 4.78, 0.12, 0.32, 0xf6f5ee)
+  wall(4.56, 6.8, 0.12, 1.6, 0xf6f5ee)
+  box(0xf6f5ee, 4.56, 2.555, 5.47, 0.12, 0.59, 1.06)
+  for (const z of [4.93, 6.01]) box(white, 4.56, 1.14, z, 0.18, 2.28, 0.08, 0.008)
+  box(white, 4.56, 2.255, 5.47, 0.18, 0.09, 1.16, 0.008)
+  box(stone, 4.56, 0.009, 5.47, 0.155, 0.018, 1.06)
+  // Open pocket door with a recessed brass pull.
+  box(teak, 4.56, 1.104, 5.934, 0.052, 2.206, 0.093)
+  for (const x of [4.531, 4.589]) box(brass, x, 1.015, 5.929, 0.009, 0.143, 0.031)
+  block(4.56, 5.934, 0.12, 0.093)
   block(1.775, -0.05, 10.35, 0.1)
   box(0xf6ddbd, 3.45, 2.555, 3.8, 0.1, 0.59, 7.6)
   box(stone, 3.45, 2.816, 3.8, 0.125, 0.067, 7.6)
@@ -490,14 +505,20 @@ export function createInterior(scene) {
     cyl(ink, 3.014, y, 1.786, y > 0.8 ? 0.028 : 0.046, 0.012, 1, [0, 0, pi / 2])
   }
   print(3.369, 1.671, 1.235, 1.015, 1.086, -1, 3)
-  // Entry and reading light
-  box(dark, -3.368, 1.104, 6.002, 0.065, 2.207, 1.083, 0.014)
-  box(teak, -3.328, 1.069, 6.002, 0.034, 2.138, 0.972)
-  for (let j = 0; j < 6; j++) box(walnut, -3.307, 0.29 + j * 0.312, 6.002, 0.01, 0.015, 0.962)
-  cyl(brass, -3.293, 1.023, 5.66, 0.06, 0.049, 1, [0, 0, pi / 2])
-  cyl(ink, -3.289, 1.547, 6.002, 0.017, 0.04, 1, [0, 0, pi / 2])
-  box(brass, -3.242, 1.023, 5.705, 0.064, 0.028, 0.16, 0.01)
-  box(moss, -2.981, 0.009, 6.002, 0.553, 0.017, 1.096, 0.007)
+  // Entry off the kitchen, with a fluted oak door, a runner and a recessed light.
+  box(dark, 4, 1.104, 7.571, 0.985, 2.207, 0.07)
+  box(teak, 4, 1.069, 7.528, 0.907, 2.138, 0.034)
+  for (let j = 0; j < 6; j++) box(walnut, 4, 0.29 + j * 0.312, 7.509, 0.907, 0.015, 0.01)
+  cyl(brass, 3.661, 1.023, 7.482, 0.06, 0.049, 1, [pi / 2, 0, 0])
+  cyl(ink, 4, 1.547, 7.496, 0.017, 0.04, 1, [pi / 2, 0, 0])
+  box(brass, 3.71, 1.023, 7.444, 0.16, 0.028, 0.064, 0.01)
+  rug(4, 6.808, 0.826, 1.17, moss, cream)
+  cyl(brass, 4, 2.831, 5.72, 0.137, 0.038)
+  cyl(0xffedc5, 4, 2.805, 5.72, 0.113, 0.016, 1, null, true)
+  box(stone, 4.479, 1.212, 6.178, 0.036, 0.133, 0.082)
+  box(white, 4.455, 1.212, 6.178, 0.015, 0.075, 0.043)
+  print(4.478, 1.68, 6.824, 0.724, 0.873, -1, 2)
+  // Reading light
   block(-3.111, 4.91, 0.398, 0.413)
   shadow(-3.111, 4.91, 0.238, 0.275)
   cyl(ink, -3.111, 0.037, 4.91, 0.176, 0.074)
@@ -509,18 +530,25 @@ export function createInterior(scene) {
   wallGlow(-3.397, 1.532, 4.91, 0.609, 0.901, 0xffb12f, 0.56)
 
   // Kitchen. The island top is cut all the way through around a recessed sink.
+  // Bake the brighter task lighting into the white millwork facing away from the sun.
+  const lacquer = new THREE.Color(0xf5f8ff).multiplyScalar(1.67)
+  const quartz = 0xfafcff,
+    steel = 0xb7c1cf,
+    trim = 0x495062
   block(0, 5.25, 2.67, 1.024)
   shadow(0, 5.25, 2.47, 0.868, 0.002, 0.51, 0.206)
   box(dark, 0, 0.435, 5.28, 2.43, 0.87, 0.825)
   box(teak, 0, 0.486, 5.285, 2.541, 0.785, 0.88)
+  // Waterfall quartz cheeks frame the warm oak fluting on the living room side.
+  for (const side of [-1, 1]) box(quartz, side * 1.303, 0.435, 5.25, 0.062, 0.87, 1.024, 0.006)
   for (let i = -19; i <= 19; i++)
     box(i % 2 === 0 ? honey : 0xba7346, i * 0.0645, 0.488, 4.835, 0.049, 0.774, 0.037)
   for (let i = -2; i <= 2; i++) {
-    box(walnut, i * 0.501, 0.482, 5.73, 0.492, 0.78, 0.028)
-    box(brass, i * 0.501, 0.799, 5.753, 0.142, 0.019, 0.038)
+    box(lacquer, i * 0.501, 0.482, 5.73, 0.492, 0.78, 0.028, 0.005)
+    box(trim, i * 0.501, 0.799, 5.753, 0.185, 0.016, 0.038)
   }
   const counter = (x0, x1, z0, z1) =>
-    box(white, (x0 + x1) / 2, 0.899, (z0 + z1) / 2, x1 - x0, 0.063, z1 - z0, 0.006)
+    box(quartz, (x0 + x1) / 2, 0.899, (z0 + z1) / 2, x1 - x0, 0.063, z1 - z0, 0.006)
   counter(-1.334, -0.084, 4.738, 5.762)
   counter(0.58, 1.334, 4.738, 5.762)
   counter(-0.084, 0.58, 4.738, 5.112)
@@ -591,51 +619,120 @@ export function createInterior(scene) {
     box(pick(spines), x, y + 0.014, 6.745, 0.136, 0.136, 0.006, 0, [0, 0, a])
     cyl(pick([rust, gold, sage]), x + 0.011, y + 0.081, 6.728, 0.023, 0.025, 1, [pi / 2, 0, 0])
   }
-  box(dark, 0.559, 0.449, 7.316, 5.674, 0.898, 0.558)
-  box(cream, 0.56, 0.904, 7.261, 5.676, 0.065, 0.663, 0.01)
-  box(0xa7a096, 0.56, 1.28, 7.586, 5.667, 0.699, 0.023)
+  // Staggered glazed tile with a warm wash from the under-cabinet lights.
+  const rangeX = 0.559
+  box(0x9a999f, rangeX, 1.28, 7.586, 5.667, 0.699, 0.023)
   for (let j = 0; j < 6; j++)
-    for (let i = 0; i < 23; i++) {
-      const x = -2.153 + i * 0.244 + (j % 2) * 0.122
-      box(pick([0xf4e6ce, 0xebd8bc, 0xf2dec6]), x, 0.996 + j * 0.116, 7.571, 0.24, 0.112, 0.015)
+    for (let x = -2.274 - (j % 2) * 0.122; x < 3.392; x += 0.244) {
+      const left = Math.max(x, -2.274),
+        right = Math.min(x + 0.24, 3.392)
+      box(
+        pick([0xe4e9ed, 0xd9dfe6, 0xe2e1df]),
+        (left + right) / 2,
+        0.996 + j * 0.116,
+        7.571,
+        right - left,
+        0.112,
+        0.015,
+      )
     }
-  for (let i = 0; i < 8; i++) {
-    const x = -1.919 + i * 0.708
-    for (const y of [0.371, 0.762]) {
-      box(sage, x, y, 6.985, 0.698, y < 0.5 ? 0.568 : 0.192, 0.064, 0.008)
-      box(brass, x, y < 0.5 ? 0.547 : 0.767, 6.935, 0.235, 0.018, 0.045)
-    }
-    if (i === 3 || i === 4) continue
-    box(teak, x, 2.062, 7.39, 0.706, 0.87, 0.41)
+  function upperCabinet(x, width, bottom, depth = 0.41) {
+    const height = 2.5 - bottom,
+      y = bottom + height / 2,
+      face = 7.595 - depth
+    box(0x969ba6, x, y, face + depth / 2, width, height, depth)
     for (const side of [-1, 1]) {
-      box(0xb6784e, x + side * 0.176, 2.064, 7.17, 0.348, 0.861, 0.045, 0.008)
-      box(ink, x + side * 0.047, 1.771, 7.134, 0.014, 0.161, 0.029)
+      box(lacquer, x + (side * width) / 4, y, face - 0.02, width / 2 - 0.009, height - 0.006, 0.044, 0.005)
+      box(trim, x + side * 0.048, bottom + 0.156, face - 0.056, 0.015, 0.174, 0.036)
     }
-    glowing(x, 1.628, 7.237, 0.708, 0.019, 0.043)
+  }
+  upperCabinet(-2.824, 1.05, 2.098, 0.708)
+  upperCabinet(rangeX, 1.026, 2.01)
+  // Each side of the range has three equal bays. Leave a real opening for the oven.
+  const bay = (5.674 - 1.026) / 6
+  for (const side of [-1, 1]) {
+    const center = rangeX + side * (0.513 + 1.5 * bay)
+    box(trim, center, 0.044, 7.35, 3 * bay, 0.088, 0.49)
+    box(0xa3a5b1, center, 0.48, 7.302, 3 * bay, 0.79, 0.585)
+    box(quartz, center, 0.904, 7.261, 3 * bay, 0.065, 0.663, 0.008)
+    box(lacquer, center + side * (1.5 * bay - 0.01), 0.48, 7.298, 0.022, 0.79, 0.587)
+    box(lacquer, center + side * (1.5 * bay - 0.01), 2.062, 7.39, 0.022, 0.87, 0.41)
+    for (let i = -1; i <= 1; i++) {
+      const x = center + i * bay
+      for (const [y, height] of [
+        [0.371, 0.568],
+        [0.766, 0.202],
+      ]) {
+        box(lacquer, x, y, 6.985, bay - 0.009, height, 0.064, 0.006)
+        box(trim, x, y < 0.5 ? 0.567 : 0.767, 6.94, 0.235, 0.016, 0.04)
+      }
+      upperCabinet(x, bay, 1.627)
+    }
+    glowing(center, 1.623, 7.237, 3 * bay, 0.012, 0.043)
     quad(
       0xffc276,
-      [x - 0.354, 1.627, 7.552],
-      [x + 0.354, 1.627, 7.552],
-      [x + 0.354, 0.945, 7.552],
-      [x - 0.354, 0.945, 7.552],
-      0.47,
-      0.47,
+      [center - 1.5 * bay, 1.627, 7.552],
+      [center + 1.5 * bay, 1.627, 7.552],
+      [center + 1.5 * bay, 0.945, 7.552],
+      [center - 1.5 * bay, 0.945, 7.552],
+      0.32,
+      0.32,
       0,
       0,
     )
   }
-  // Range, lit controls and extractor.
-  box(charcoal, 0.559, 2.19, 7.427, 0.561, 0.949, 0.333)
-  box(ink, 0.559, 1.748, 7.298, 1.304, 0.123, 0.598, 0.015)
-  box(0x737687, 0.559, 1.77, 7.292, 1.313, 0.069, 0.612)
-  glowing(0.559, 1.682, 7.245, 1.16, 0.014, 0.044)
+  // The appliances face -Z, so the keypad and the rightmost digits are at lower X.
+  function applianceClock(x, y, z) {
+    const digit = (dx, dy, w, h) => glowing(x - dx, y + dy, z, w, h, 0.002, 0x91efdf)
+    digit(-0.036, 0, 0.004, 0.028)
+    for (const dy of [-0.012, 0, 0.012]) digit(-0.016, dy, 0.016, 0.004)
+    for (const side of [-1, 1]) {
+      digit(-0.016 + side * 0.006, side * 0.006, 0.004, 0.012)
+      digit(0, side * 0.006, 0.004, 0.004)
+      for (const dx of [0.016, 0.038]) {
+        digit(dx, side * 0.012, 0.016, 0.004)
+        digit(dx + side * 0.006, 0, 0.004, 0.024)
+      }
+    }
+  }
+  // Over-range microwave, brushed door surround, tinted glass, vent and work lights.
+  box(trim, rangeX, 1.753, 7.336, 1.013, 0.497, 0.502, 0.01)
+  box(steel, rangeX, 1.754, 7.08, 1.01, 0.487, 0.036, 0.008)
+  for (let i = 0; i < 3; i++) box(ink, rangeX, 1.949 + i * 0.014, 7.06, 0.97, 0.008, 0.005)
+  box(0x191b2b, 0.662, 1.727, 7.059, 0.789, 0.401, 0.024, 0.009)
+  box(0x374154, 0.697, 1.73, 7.045, 0.612, 0.278, 0.008, 0.004)
+  quad(
+    0xaadfff,
+    [0.616, 1.868, 7.039],
+    [0.743, 1.868, 7.039],
+    [0.924, 1.592, 7.039],
+    [0.797, 1.592, 7.039],
+    0.18,
+    0.18,
+    0.03,
+    0.03,
+  )
+  for (const y of [1.571, 1.883]) box(steel, 0.314, y, 7.018, 0.035, 0.027, 0.065)
+  box(steel, 0.314, 1.727, 6.982, 0.034, 0.356, 0.042, 0.012)
+  box(0x191b2b, 0.158, 1.727, 7.055, 0.191, 0.401, 0.022, 0.006)
+  applianceClock(0.158, 1.868, 7.042)
+  for (let row = 0; row < 4; row++)
+    for (let col = -1; col <= 1; col++)
+      box(steel, 0.158 + col * 0.048, 1.79 - row * 0.052, 7.042, 0.03, 0.019, 0.006)
+  for (const side of [-1, 1]) {
+    box(side < 0 ? 0x60cbab : rust, 0.158 + side * 0.037, 1.572, 7.042, 0.058, 0.024, 0.006)
+    glowing(rangeX + side * 0.282, 1.503, 7.224, 0.21, 0.008, 0.058)
+  }
+  // Slide-in range with matching steel trim.
+  box(trim, rangeX, 0.464, 7.25, 1.018, 0.929, 0.649)
   box(ink, 0.559, 0.48, 6.94, 1.012, 0.835, 0.154, 0.025)
-  box(0x8f939d, 0.559, 0.791, 6.846, 1.009, 0.16, 0.047)
+  box(steel, 0.559, 0.791, 6.846, 1.009, 0.16, 0.047)
   box(0x373246, 0.559, 0.395, 6.859, 0.838, 0.429, 0.025, 0.033)
   box(0x151c2b, 0.559, 0.399, 6.842, 0.782, 0.361, 0.018)
-  box(0xaaa7ab, 0.559, 0.646, 6.804, 0.849, 0.046, 0.087, 0.016)
+  for (const x of [0.178, 0.94]) box(steel, x, 0.646, 6.847, 0.045, 0.026, 0.065)
+  box(steel, 0.559, 0.646, 6.804, 0.849, 0.046, 0.087, 0.016)
   box(ink, 0.559, 0.796, 6.815, 0.245, 0.09, 0.023)
-  glowing(0.559, 0.796, 6.801, 0.094, 0.014, 0.008, 0x93efd9)
+  applianceClock(rangeX, 0.796, 6.801)
   for (const k of [-2, -1, 1, 2]) cyl(ink, 0.559 + k * 0.196, 0.795, 6.814, 0.043, 0.045, 1, [pi / 2, 0, 0])
   box(ink, 0.559, 0.945, 7.237, 1.026, 0.035, 0.577, 0.01)
   for (const x of [0.32, 0.798])
@@ -670,17 +767,14 @@ export function createInterior(scene) {
     ball(teak, 2.196 + i * 0.102, 1.336, 7.33, 0.038, 0.061, 0.015, [0, 0, -i * 0.32])
   }
   plant(2.997, 0.94, 7.282, 0.938, sage)
-  // Open shelves on the side wall beside the bedroom door.
-  block(3.285, 5.827, 0.23, 1.741)
-  for (const y of [1.302, 1.82]) {
-    box(teak, 3.272, y, 5.837, 0.249, 0.053, 1.699, 0.007)
-    for (const z of [5.133, 6.534]) box(ink, 3.361, y - 0.084, z, 0.045, 0.169, 0.034)
+  // Tall pantry beside the refrigerator.
+  block(-3.183, 5.974, 0.434, 1.18)
+  box(stone, -3.193, 1.222, 5.974, 0.414, 2.444, 1.18)
+  for (const side of [-1, 1]) {
+    box(0xfffaf2, -2.979, 1.263, 5.974 + side * 0.293, 0.035, 2.359, 0.575, 0.006)
+    box(brass, -2.935, 1.201, 5.974 + side * 0.062, 0.056, 0.29, 0.016)
   }
-  books(3.258, 1.33, 5.089, 0.492, -1)
-  plant(3.253, 1.85, 5.317, 0.925, cream)
-  plant(3.254, 1.332, 6.455, 0.706, rust)
-  books(3.258, 1.85, 5.925, 0.595, -1)
-  for (let j = 0; j < 5; j++) cyl(cream, 3.253, 1.357 + 0.033 * j, 5.912, 0.087, 0.041, 1.3)
+  createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, plant, block })
 
   // Bedroom, layered bed linen and a walnut slat headboard.
   rug(5.245, 2.433, 2.644, 2.721, 0x69877a, 0xd4bd8d)
@@ -697,7 +791,7 @@ export function createInterior(scene) {
   for (const side of [-1, 1]) {
     const z = 2.4 + side * 0.442
     box(white, 6.494, 0.752, z, 0.346, 0.467, 0.802, 0.132, [0, 0, -0.407])
-    box(side === 1 ? sage : gold, 6.281, 0.813, z, 0.196, 0.386, 0.381, 0.083, [-0.104, 0, -0.202])
+    if (side < 0) box(gold, 6.281, 0.813, z, 0.196, 0.386, 0.381, 0.083, [-0.104, 0, -0.202])
     box(0xc76445, 5.139, 0.552, 2.4 + side * 0.937, 0.681, 0.254, 0.044, 0.021)
     for (const x of [4.875, 4.925, 5.347, 5.401]) {
       box(sand, x, 0.706, 2.4, 0.017, 0.006, 1.85)

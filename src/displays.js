@@ -80,100 +80,237 @@ function portrait(avatar) {
   })
 }
 
-// The portrait display is a tiny pixel landscape and a local clock.
-// Keep the static background cached. Only upload a new clock when the minute changes.
-function clockFace() {
-  const landscape = texture(
-    216,
-    384,
-    (ctx, w, h) => {
-      ctx.fillStyle = gradient(ctx, 0, 280, ['#282050', '#5257a3', '#bc80be', '#ffb1a3', '#ffdb9c'])
-      ctx.fillRect(0, 0, w, h)
-      for (let i = 0; i < 90; i++)
-        star(ctx, (i * i * 13 + 5 * i + 37) % 215, (i * 109) % 173, i % 11 === 0 ? 2 : 0, '#fff4e3')
-      for (let i = 0; i < 18; i++) {
-        ctx.fillStyle = i % 3 ? '#fec8cb9a' : '#fff1d89e'
-        const x = ((i * 97) % 242) - 26,
-          y = 132 + ((i * 29) % 74)
-        ctx.fillRect(x, y, 36 + ((i * 7) % 40), 2)
-        ctx.fillRect(x + 10, y - 2, 21, 2)
-      }
-      ctx.fillStyle = '#fff6c9'
-      for (let y = -30; y <= 30; y++) {
-        const a = Math.round(Math.sqrt(900 - y * y))
-        ctx.fillRect(117 - a, 178 + y, a * 2, 1)
-      }
-      for (let i = 0; i < 4; i++) {
-        ctx.fillStyle = ['#c177a3', '#915e99', '#564983', '#353167'][i]
-        for (let x = 0; x < w; x++) {
-          const height =
-            188 +
-            17 * i +
-            Math.round(
-              10 * Math.sin(x * 0.049 + i * 1.4) +
-                4 * Math.cos(x * 0.14 + i) +
-                (x % 3) +
-                Math.min(x, w - x) * 0.21,
-            )
-          ctx.fillRect(x, height, 1, 320 - height)
+// Draw at the portrait screen's native aspect, independent of the game buffer.
+// The cloud banks and hill are painted just once, then composited at 15 fps.
+function wallpaper() {
+  const w = 360,
+    h = 640
+  const layer = (width, height, willReadFrequently = false) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    return canvas.getContext('2d', { willReadFrequently })
+  }
+  let seed = 782
+  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+
+  const sky = layer(w, h)
+  sky.fillStyle = gradient(sky, 0, 492, [
+    '#00233b',
+    '#00344f',
+    '#00516b',
+    '#077e96',
+    '#2bbac4',
+    '#93e3e4',
+    '#f1fcfc',
+  ])
+  sky.fillRect(0, 0, w, h)
+
+  // Warp the edges with the same multiscale noise field in all three banks.
+  const width = w + 96,
+    height = h - 230
+  const noise = layer(width, height, true)
+  const grain = layer(64, 64, true)
+  const pixels = grain.createImageData(64, 64)
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    pixels.data[i] = rand() * 255
+    pixels.data[i + 1] = rand() * 255
+    pixels.data[i + 3] = 255
+  }
+  grain.putImageData(pixels, 0, 0)
+  for (const scale of [24, 12, 6, 3, 1]) {
+    noise.globalAlpha = scale / (48 - scale)
+    const span = 64 * scale
+    for (let x = 0; x < width; x += span)
+      for (let y = 0; y < height; y += span) noise.drawImage(grain.canvas, x, y, span, span)
+  }
+  const offsets = noise.getImageData(0, 0, width, height).data
+  const sourcePixel = new Uint32Array(width * height)
+  for (let i = 0; i < sourcePixel.length; i++) {
+    const x = i % width,
+      y = Math.floor(i / width)
+    const dx = Math.round((offsets[4 * i] - 128) * 0.14)
+    const dy = Math.round((offsets[4 * i + 1] - 128) * 0.14)
+    const u = Math.max(0, Math.min(width - 1, x + dx))
+    const v = Math.max(0, Math.min(height - 1, y + dy))
+    sourcePixel[i] = u + v * width
+  }
+  // Each bank has a different silhouette. Smaller lobes catch the sunlight
+  // around larger forms, with a wash of mist obscuring their lower edges.
+  function bank(peaks, base) {
+    const c = layer(width, height, true)
+    c.translate(48, -230)
+    c.fillStyle = '#cae7f5'
+    c.fillRect(-48, base, w + 96, h - base)
+    function puff(x, y, r) {
+      const light = c.createRadialGradient(x + r * 0.22, y - r * 0.65, 0, x, y, r)
+      light.addColorStop(0, '#fffffc')
+      light.addColorStop(0.31, '#fffffc')
+      light.addColorStop(0.65, '#d1e8f8cb')
+      light.addColorStop(0.85, '#bbd9f37a')
+      light.addColorStop(1, '#bcdff100')
+      c.fillStyle = light
+      c.fillRect(x - r, y - r, r * 2, r * 2)
+    }
+    for (const [x, y, r] of peaks) {
+      puff(x, y, r)
+      for (let i = 0; i < 28; i++) {
+        const a = Math.PI * (0.95 + 1.12 * rand())
+        const d = r * (0.55 + rand() * 0.32)
+        const u = x + Math.cos(a) * d,
+          v = y + Math.sin(a) * d
+        const size = r * (0.08 + rand() * 0.25)
+        puff(u, v, size)
+        for (let j = 0; j < 2; j++) {
+          const b = Math.PI * (1 + rand())
+          puff(u + Math.cos(b) * size * 0.86, v + Math.sin(b) * size * 0.86, size * (0.08 + 0.25 * rand()))
         }
       }
-      ctx.fillStyle = gradient(ctx, 267, 117, ['#f4a2af', '#795f9f', '#3e3578'])
-      ctx.fillRect(0, 267, w, 117)
-      for (let i = 0; i < 170; i++) {
-        const y = 267 + ((i * 23) % 114)
-        ctx.fillStyle = i % 2 === 0 ? '#ffc4a2' : '#ffe2ad'
-        ctx.fillRect(117 + Math.round(Math.sin(i * 19.14) * (y - 248) * 0.22) - (i % 12), y, 1 + (i % 19), 1)
-        ctx.fillStyle = '#57468698'
-        ctx.fillRect((i * 71) % 216, y + 1, 3 + (i % 30), 1)
-      }
-      function pine(x, y, size) {
-        ctx.fillRect(x - 1, y - size, 3, size + 20)
-        for (let j = 1; j < size; j += 2) {
-          const b = Math.floor(j * 0.18 + Math.sin(j * 0.45) * 1.7)
-          ctx.fillRect(x - b, y - size + j, b * 2 + 1, 3)
-        }
-      }
-      for (let layer = 0; layer < 2; layer++) {
-        ctx.fillStyle = layer ? '#151632' : '#292459'
-        for (let x = 0; x < 230; x += 4) {
-          const y = 270 + layer * 64 + Math.round(Math.min(x * 0.8, (216 - x) * 0.61))
-          ctx.fillRect(x, y, 4, h - y)
-          if (x < 69 || x > 156 || layer) pine(x, y, 9 + ((x * 19) % 38))
-        }
-      }
-      pine(10, 319, 120)
-      pine(205, 300, 87)
-      pine(183, 308, 63)
-    },
-    true,
+    }
+    c.fillStyle = gradient(c, base - 58, 103, ['#e9f6ff00', '#e9f6ff', '#fffefa'])
+    c.fillRect(-48, base - 58, w + 96, h)
+    const source = new Uint32Array(c.getImageData(0, 0, width, height).data.buffer)
+    const result = c.createImageData(width, height)
+    const out = new Uint32Array(result.data.buffer)
+    for (let i = 0; i < out.length; i++) out[i] = source[sourcePixel[i]]
+    c.putImageData(result, 0, 0)
+    return c.canvas
+  }
+  const far = bank(
+    [
+      [-20, 442, 72],
+      [57, 457, 70],
+      [161, 448, 51],
+      [221, 437, 42],
+      [295, 436, 66],
+      [393, 430, 74],
+    ],
+    472,
   )
-  const face = texture(648, 1152, () => {}, true)
-  const ctx = face.image.getContext('2d')
-  const zone = { timeZone: 'America/New_York' }
-  const clock = new Intl.DateTimeFormat('en-GB', {
-    ...zone,
-    hour: '2-digit',
+  const high = bank(
+    [
+      [-9, 351, 83],
+      [56, 334, 61],
+      [100, 379, 59],
+      [43, 407, 65],
+      [130, 438, 50],
+      [202, 464, 46],
+      [311, 461, 63],
+      [394, 434, 69],
+    ],
+    498,
+  )
+  const near = bank(
+    [
+      [-12, 444, 77],
+      [75, 471, 62],
+      [133, 500, 43],
+      [239, 488, 55],
+      [322, 488, 68],
+      [390, 466, 81],
+    ],
+    525,
+  )
+
+  // Blades spring from permanent roots along the same slope as the turf.
+  const hill = layer(w, 133)
+  const ground = (x) => 621 - 0.225 * x + Math.sin(x / 55) * 2.5
+  const greens = ['#15442a', '#286234', '#41822a', '#72a92c', '#acd430', '#d0e735']
+  const tufts = greens.map(() => [])
+  for (let x = 0; x < w; x++) {
+    const y = ground(x) - 507
+    hill.fillStyle = gradient(hill, y - 5, 61, ['#b7df39', '#69a526', '#36732f', '#14462a'])
+    hill.fillRect(x, y, 1, 133)
+  }
+  for (let i = 0; i < 1300; i++) {
+    const x = rand() * (w + 22) - 11,
+      depth = rand() ** 2 * 80
+    const y = ground(x) + depth
+    if (y > h + 17) continue
+    const tone = Math.min(5, Math.max(0, Math.floor(3.5 - depth / 14 + rand() * 3)))
+    tufts[tone].push({ x, y, length: 4 + rand() * 13, tilt: rand() * 7 - 4 })
+  }
+  const bar = layer(w, 17)
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hour: 'numeric',
     minute: '2-digit',
-    hourCycle: 'h23',
   })
-  const calendar = new Intl.DateTimeFormat('en-US', { ...zone, weekday: 'short', month: 'short', day: 'numeric' })
-  let previous = -1
-  function update() {
+  let lastMinute = -1
+  function taskbar() {
     const minute = Math.floor(Date.now() / 60000)
-    if (minute === previous) return
-    previous = minute
-    const now = new Date()
-    ctx.imageSmoothingEnabled = false
-    ctx.drawImage(landscape.image, 0, 0, 648, 1152)
-    ctx.textAlign = 'center'
-    ctx.shadowColor = '#1e205a'
-    ctx.shadowOffsetY = 7
-    ctx.fillStyle = '#fff7e0'
-    ctx.font = '700 156px "IBM Plex Mono",monospace'
-    ctx.fillText(clock.format(now), 324, 230)
-    ctx.font = '400 44px Silkscreen,monospace'
-    ctx.fillText(calendar.format(now).replaceAll(',', ''), 324, 310)
+    if (minute === lastMinute) return
+    lastMinute = minute
+    bar.clearRect(0, 0, w, 17)
+    bar.fillStyle = '#111a2be8'
+    bar.fillRect(0, 0, w, 17)
+    const icons = [
+      '#36bdf7',
+      '#c4d6ff',
+      '#ffc253',
+      '#2adac5',
+      '#b68fff',
+      '#ec6567',
+      '#70b3ff',
+      '#84c56e',
+      '#ff8132',
+    ]
+    icons.forEach((color, i) => {
+      bar.fillStyle = color
+      bar.beginPath()
+      bar.roundRect(120 + i * 14, 4, 8, 8, i % 2 ? 4 : 1.5)
+      bar.fill()
+      bar.fillStyle = '#fff9'
+      bar.fillRect(122 + i * 14, 6, 4, 2)
+    })
+    bar.fillStyle = '#ffffff'
+    bar.font = '6px "IBM Plex Mono", monospace'
+    bar.textAlign = 'right'
+    bar.fillText(clock.format(new Date()), w - 5, 11)
+    for (let i = 0; i < 4; i++) bar.fillRect(w - 51 + i * 2, 11 - i, 1, i + 1)
+    bar.fillRect(w - 40, 7, 6, 4)
+  }
+
+  const face = texture(w, h, () => {})
+  face.generateMipmaps = false
+  face.minFilter = THREE.LinearFilter
+  const ctx = face.image.getContext('2d')
+  let previous = -1
+  function update(time = 0) {
+    const frame = Math.floor(time * 15)
+    if (frame === previous) return
+    previous = frame
+    ctx.drawImage(sky.canvas, 0, 0)
+    ctx.drawImage(far, -48 + 18 * Math.sin(time * 0.11), 230)
+    ctx.drawImage(high, -48 + 33 * Math.sin(time * 0.14), 230)
+    ctx.drawImage(near, -48 + 43 * Math.sin(time * 0.19), 230)
+    ctx.drawImage(hill.canvas, 0, 507)
+    for (let i = greens.length - 1; i >= 0; i--) {
+      ctx.fillStyle = greens[i]
+      ctx.beginPath()
+      for (const { x, y, length, tilt } of tufts[i]) {
+        const wind = Math.sin(time * 3.3 - x / 39) + 0.38 * Math.sin(time * 5 - x / 18)
+        const dx = tilt + length * (0.22 + wind * 0.53)
+        ctx.moveTo(x - 1.2, y)
+        ctx.quadraticCurveTo(x + dx / 4, y - length * 0.63, x + dx, y - length)
+        ctx.lineTo(x + 1.2, y)
+      }
+      ctx.fill()
+    }
+    // A tiny sprout peeks out of the desktop corner.
+    const top = 17 + Math.round(1.6 * Math.sin(time * 2.8))
+    ctx.fillStyle = '#70dc42'
+    ctx.fillRect(335, top - 5, 2, 7)
+    ctx.fillRect(330, top - 6, 5, 3)
+    ctx.fillRect(337, top - 8, 6, 4)
+    ctx.fillStyle = '#edfbd2'
+    ctx.fillRect(330, top, 12, 9)
+    ctx.fillRect(328, top + 2, 16, 5)
+    ctx.fillStyle = '#193b46'
+    ctx.fillRect(332, top + 3, 2, 3)
+    ctx.fillRect(338, top + 3, 2, 3)
+    taskbar()
+    ctx.drawImage(bar.canvas, 0, h - 17)
     face.needsUpdate = true
   }
   update()
@@ -189,6 +326,6 @@ export async function displays() {
     document.fonts.load('500 24px "IBM Plex Mono"'),
     document.fonts.load('400 25px Silkscreen'),
   ])
-  const { face, update } = clockFace()
+  const { face, update } = wallpaper()
   return { main: portrait(avatar.naturalWidth ? avatar : null), portrait: face, update }
 }

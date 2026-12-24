@@ -54,7 +54,6 @@ async function start() {
   const desk = createDesk(scene, textures)
   const pets = createCats(scene)
   const companion = createCompanion(scene)
-  obstacles.push({ x: -2.31, z: 1.69, w: 0.35, d: 0.37 })
   lightApartment(scene, renderer, touch)
   const computer = createComputer(desk.screen, camera, view)
   const game = setupControls({ view, camera, desk, pets, computer, obstacles: [...obstacles, ...desk.obstacles] })
@@ -76,9 +75,11 @@ async function start() {
     sizeBuffer(w, h)
     game.resize(w / h)
   }
+  // Track the displayed canvas through browser toolbar and fullscreen changes.
+  new ResizeObserver(resize).observe(view)
   window.addEventListener('resize', resize)
   resize()
-  const companionBounds = new THREE.Sphere(new THREE.Vector3(-2.55, 0.75, 1.7), 1)
+  const companionBounds = new THREE.Sphere(new THREE.Vector3(5.78, 0.9, 2.84), 1.1)
   const frustum = new THREE.Frustum()
   const vp = new THREE.Matrix4()
   let last = performance.now(),
@@ -89,12 +90,12 @@ async function start() {
     last = now
     time += dt
     game.update(dt)
-    textures.update()
     sky(time)
-    pets.update(time, dt)
+    pets.update(time, dt, camera.position)
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-    // No skinning or phone-feed work while the sofa is behind the viewer.
+    if (frustum.intersectsObject(desk.portrait)) textures.update(time)
+    // No skinning or phone-feed work while the bed is behind the viewer.
     if (frustum.intersectsSphere(companionBounds)) companion(time, dt)
     if (touch && dt > 0) {
       samples++
