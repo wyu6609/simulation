@@ -7,7 +7,7 @@ const byId = (id) => document.getElementById(id)
 const deskPitch = -0.169
 const standing = { x: 0.76, z: 2.02, y: 1.62, yaw: 2.12, pitch: -0.26 }
 
-export function setupControls({ view, camera, desk, pets, computer, sound, obstacles }) {
+export function setupControls({ view, camera, desk, pets, computer, sound, bedroomDoor, obstacles }) {
   const controls = byId('controls'),
     pose = byId('pose'),
     doorExit = byId('doorExit'),
@@ -40,7 +40,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
   reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
-  const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root)]
+  const hitTargets = [desk.screen, bedroomDoor.mesh, ...pets.cats.map((cat) => cat.root)]
   const touch = window.matchMedia('(pointer: coarse)')
   function resize(aspect) {
     camera.aspect = aspect
@@ -176,6 +176,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
     // Block interaction through walls, the chair or other opaque furnishings.
     const threshold = found.distance - 0.005
     if (walking && ray.intersectObjects(blockers, false).some((i) => i.distance < threshold)) return null
+    if (found.object === bedroomDoor.mesh) return walking ? bedroomDoor : null
     if (found.object === desk.screen) return desk.screen
     let obj = found.object
     while (obj.parent && !hitTargets.includes(obj)) obj = obj.parent
@@ -208,7 +209,8 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
     if (e.pointerId !== drag?.id) return
     const target = !drag.moved && hit(e.clientX, e.clientY)
     drag = null
-    if (target?.pet) target.pet()
+    if (target === bedroomDoor) bedroomDoor.toggle(player)
+    else if (target?.pet) target.pet()
     else if (target === desk.screen) {
       sound.click()
       if (walking) changePose()
@@ -239,6 +241,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
   joy.addEventListener('lostpointercapture', stopStick)
   const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
   function update(dt) {
+    bedroomDoor.update(dt, player, pets.cats, reduced.checked)
     if (!manual.open && !computer.zoomed) {
       look(axis('ArrowRight', 'ArrowLeft') * dt * 1.9, axis('ArrowDown', 'ArrowUp') * dt * 1.4)
       if (walking) {

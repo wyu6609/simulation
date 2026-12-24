@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
-import { createInterior } from '../src/interior.js'
+import { createBedroomDoor, createInterior } from '../src/interior.js'
 import { atFrontDoor, movePlayer } from '../src/navigation.js'
 import { hammockPost } from '../src/hammocks.js'
 
@@ -48,19 +48,82 @@ test('the living room, bedroom and both kitchen aisles connect to the chair', ()
   ])
 })
 
+test('the bedroom door slides behind the turntable and clears a crossing in both directions', () => {
+  const door = createBedroomDoor(new THREE.Scene())
+  const player = { x: 1.9, z: 2.9 }
+  const walls = [...obstacles, door.obstacle]
+  const resting = door.mesh.position.z
+  door.toggle(player)
+  for (let i = 0; i < 12; i++) door.update(1 / 15, player, [], false)
+  assert.ok(door.mesh.position.z > 3.5)
+  const probe = { ...player }
+  movePlayer(probe, 2, 0, walls)
+  at(probe, 3.45 - radius - 0.03, 2.9, 'closed door')
+  for (const sign of [1, -1]) {
+    for (let i = 0; i < 36; i++) {
+      door.update(1 / 30, player, [], false)
+      movePlayer(player, sign * 0.07, 0, walls)
+      const front = door.obstacle.z + door.obstacle.d / 2
+      assert.ok(Math.abs(front - door.mesh.position.z) < 1e-6)
+      if (Math.abs(player.x - 3.45) < 0.12) {
+        assert.ok(front < 2.4, 'panel and brass pull retract toward the vinyl console')
+        door.toggle(player)
+      }
+    }
+    at(player, sign > 0 ? 4.42 : 1.9, 2.9, 'walking through the door')
+    if (sign > 0) {
+      door.toggle(player)
+      door.update(0.1, player, [], true)
+      assert.ok(door.mesh.position.z > 3.5, 'can close the door from inside the bedroom')
+    }
+  }
+  for (let i = 0; i < 60; i++) door.update(1 / 30, player, [], false)
+  assert.equal(door.mesh.position.z, resting)
+})
+
+test('the pocket door waits for the roaming cat and respects reduced motion', () => {
+  const door = createBedroomDoor(new THREE.Scene())
+  const player = spawn()
+  const cat = { root: { position: { x: 2.25, z: 2.89 } } }
+  door.toggle(player)
+  door.update(1 / 60, player, [], true)
+  assert.ok(door.mesh.position.z > 3.5)
+  for (let i = 0; i < 38; i++) {
+    door.update(1 / 30, player, [cat], false)
+    cat.root.position.x += 0.06
+    if (i > 19) assert.ok(door.mesh.position.z < 2.4)
+  }
+  door.update(0.4, player, [], false)
+  assert.ok(door.mesh.position.z < 2.4)
+  door.update(0.5, player, [], true)
+  assert.ok(door.mesh.position.z > 2.4 && door.mesh.position.z < 2.9)
+})
+
 test('walk through the foyer to the bath and back to the chair', () => {
   followRoute([
     [1.88, 2.02],
     [1.88, 5.47], // skirt the island
     [4, 5.47],
     [4, 7.18], // apartment entrance
-    [4, 5.47],
-    [5.52, 5.47], // enter through the pocket door
-    [5.52, 6.35], // beside the tub
-    [5.52, 5.47],
-    [1.88, 5.47],
+    [4, 5.99],
+    [5.52, 5.99], // enter through the pocket door
+    [5.52, 6.87], // beside the tub
+    [5.52, 5.99],
+    [1.88, 5.99],
     [1.88, 2.02],
     [0.76, 2.02],
+  ])
+})
+
+test('the full vanity aisle is clear of both litter trays', () => {
+  followRoute([
+    [1.88, 2.02],
+    [1.88, 5.99],
+    [5.85, 5.99],
+    [5.85, 5.235], // walk up to the near corner of the counter
+    [5.85, 6.505], // pass the full width of the vanity
+    [5.85, 5.87],
+    [6.33 - radius, 5.87], // stand at the basin
   ])
 })
 
@@ -74,7 +137,7 @@ test('the refrigerator is accessible all the way to the left wall', () => {
   ])
 })
 
-test('the exit is confined to the front-door rug and clears on departure', () => {
+test('the exit is confined to the front-door area and clears on departure', () => {
   const player = { x: 4, z: 5.47 }
   assert.equal(atFrontDoor(player), false)
   walk(player, 0, 0.85, 25)
@@ -106,14 +169,14 @@ const hits = [
   ['occupied stool', -0.806, 2.9, 0, 10, -0.806, 4.102 - radius],
   ['counter', 0, 6.28, 0, 10, 0, 6.934 - radius],
   ['foyer entrance wall', 4, 5.47, 0, 10, 4, 7.6 - radius],
-  ['bathroom partition', 4, 6.35, 10, 0, 4.5 - radius, 6.35],
-  ['pocket door edge', 4.56, 5.47, 0, 10, 4.56, 5.8875 - radius],
-  ['left litter tray', 5.12, 5.47, 0, -10, 5.12, 5.05 + radius],
-  ['right litter tray', 5.78, 5.47, 0, -10, 5.78, 5.05 + radius],
+  ['bathroom partition', 4, 6.87, 10, 0, 4.5 - radius, 6.87],
+  ['pocket door edge', 4.56, 5.99, 0, 10, 4.56, 6.4075 - radius],
+  ['left litter tray', 5.12, 5.99, 0, -10, 5.12, 5.025 + radius],
+  ['right litter tray', 5.78, 5.99, 0, -10, 5.78, 5.025 + radius],
   ['foyer to bedroom', 4, 5.47, 0, -10, 4, 4.35 + radius],
-  ['vanity', 4, 5.47, 10, 0, 6.33 - radius, 5.47],
-  ['toilet', 5.52, 6.35, 10, 0, 6.18 - radius, 6.35],
-  ['bathtub', 5.52, 5.47, 0, 10, 5.52, 6.78 - radius],
+  ['vanity', 4, 5.99, 10, 0, 6.33 - radius, 5.99],
+  ['toilet', 5.52, 6.87, 10, 0, 6.18 - radius, 6.87],
+  ['bathtub', 5.52, 5.99, 0, 10, 5.52, 7.3 - radius],
 ]
 for (const [name, steps] of [
   ['swept', 1],

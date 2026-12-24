@@ -2,7 +2,6 @@ import * as THREE from 'three'
 import { createBathroom } from './bathroom.js'
 import { createClock } from './clock.js'
 import { islandSeat } from './island.js'
-import { entryRug } from './navigation.js'
 
 // Local units are meters. Coordinates at a wall refer to the finished interior face.
 // Bake the small, static props into one indexed batch per surface type.
@@ -160,6 +159,70 @@ function builder(scene) {
   return { box, ball, cyl, rod, shadow, quad, led, finish }
 }
 
+// Build the pocket door in its own batch. Local z=0 is the leading edge.
+export function createBedroomDoor(scene) {
+  const panel = new THREE.Group()
+  const { box, finish } = builder(panel)
+  const width = 1.29, open = 2.382, resting = 2.704, closed = 3.531
+  box(0xa76540, 0, 1.107, -width / 2, 0.043, 2.17, width, 0.004)
+  box(0x75422e, 0, 1.107, -0.009, 0.046, 2.17, 0.018, 0.002)
+  // Matched veneers and flush brass finger pulls on the two faces.
+  for (const side of [-1, 1]) {
+    const plank = (width - 0.018) / 7
+    for (let i = 0; i < 7; i++) {
+      const z = -0.018 - plank * (i + 0.5)
+      box([0xae704b, 0xb0744d, 0xaa6743][i % 3], side * 0.022, 1.107, z, 0.002, 2.162, plank - 0.002)
+      box(0xb7774b, side * 0.023, 1.107, z - 0.079, 0.001, 2.16, 0.004)
+    }
+    box(0xd5a364, side * 0.025, 1.015, -0.064, 0.006, 0.171, 0.049, 0.003)
+    box(0x593730, side * 0.028, 1.015, -0.064, 0.002, 0.139, 0.03)
+    box(0xf2c782, side * 0.03, 1.015, -0.05, 0.003, 0.146, 0.005)
+  }
+  finish()
+  const mesh = panel.children[0]
+  mesh.name = 'Bedroom pocket door'
+  mesh.matrixAutoUpdate = true
+  scene.add(mesh)
+  const obstacle = { x: 3.45, z: 0, w: 0.06, d: width }
+  function place(edge) {
+    mesh.position.set(obstacle.x, 0, edge)
+    obstacle.z = edge - width / 2
+  }
+  place(resting)
+  let target = resting, from = resting, progress = 1, hold = 0, approach = 1.14
+  const near = (p, distance) => Math.abs(p.x - obstacle.x) < distance && Math.abs(p.z - 2.9) < 0.97
+  function slide(to) {
+    if (to === target) return
+    from = mesh.position.z
+    target = to
+    progress = 0
+  }
+  return {
+    mesh, obstacle,
+    toggle(player) {
+      // Leave room to close it from the narrow aisle at the foot of the bed.
+      // Reopen if the player then steps toward the threshold.
+      if (target === closed) hold = 2
+      else approach = THREE.MathUtils.clamp(Math.abs(player.x - obstacle.x) - 0.08, 0.43, 1.14)
+      slide(target === closed ? open : closed)
+    },
+    update(dt, player, cats, reduced) {
+      // Clear the threshold from either side and wait for the cat's tail.
+      const catNear = cats.some(({ root }) => near(root.position, 1.32))
+      const occupied = near(player, 1.32) || catNear
+      hold = occupied ? 0.75 : Math.max(0, hold - dt)
+      if (target === closed && (near(player, approach) || catNear)) slide(open)
+      if (target !== closed) slide(hold > 0 ? open : resting)
+      if (progress === 1) return
+      const duration = target === open
+        ? Math.min(approach / 2.6, 0.17 + 0.23 * Math.abs(target - from))
+        : 0.18 + 0.38 * Math.abs(target - from)
+      progress = reduced ? 1 : Math.min(1, progress + dt / duration)
+      place(THREE.MathUtils.lerp(from, target, THREE.MathUtils.smoothstep(progress, 0, 1)))
+    },
+  }
+}
+
 // Update just the segment colors in the existing light fixture batch.
 function connectClocks(clock, segments, colors) {
   const on = new THREE.Color(0x91efdf)
@@ -305,9 +368,18 @@ export function createInterior(scene, clock = createClock()) {
       }
     }
   }
-  function wall(x, z, w, d, c = 0xf6ddbd, height = 2.85) {
-    box(c, x, height * 0.5, z, w, height, d)
-    box(cream, x, 0.062, z, w + 0.033, 0.124, d + 0.033)
+  function wall(x, z, w, d, c = 0xf6ddbd, height = 2.85, pocket = false) {
+    if (pocket) {
+      // Two finished faces around the sliding panel behind the turntable.
+      for (const side of [-1, 1]) {
+        box(c, x + side * 0.042, height * 0.5, z, 0.016, height, d)
+        box(cream, x + side * 0.057, 0.062, z, 0.019, 0.124, d)
+      }
+      box(dark, x, height * 0.5, 0.45, 0.07, height, 0.9)
+    } else {
+      box(c, x, height * 0.5, z, w, height, d)
+      box(cream, x, 0.062, z, w + 0.033, 0.124, d + 0.033)
+    }
     if (height > 2.8) box(stone, x, 2.816, z, w + 0.025, 0.067, d + 0.025)
     block(x, z, w, d)
     const u = w > d ? 1 : 0,
@@ -349,25 +421,29 @@ export function createInterior(scene, clock = createClock()) {
   floor(-3.4, 3.4, 7.6)
   floor(3.4, 6.95, 7.6)
   wall(-3.46, 3.8, 0.12, 7.6)
-  wall(1.775, 7.66, 10.35, 0.12)
-  wall(3.45, 1.125, 0.1, 2.25, 0xf6ddbd, 2.26)
+  // Extend just the bathroom to the rear, leaving the foyer door in place.
+  box(dark, 5.785, -0.04, 7.86, 2.33, 0.072, 0.52)
+  box(0xf6e5d2, 5.785, 2.91, 7.86, 2.33, 0.12, 0.52)
+  wall(0.55, 7.66, 7.9, 0.12)
+  wall(5.785, 8.18, 2.57, 0.12)
+  wall(3.45, 1.125, 0.1, 2.25, 0xf6ddbd, 2.26, true)
   wall(3.45, 4.085, 0.1, 1.07, 0xf6ddbd, 2.26)
   wall(3.45, 6.99, 0.1, 1.22, 0xf6ddbd, 2.26)
   wall(7.01, 2.115, 0.12, 4.23, 0xa0ac94)
-  wall(7.01, 5.915, 0.12, 3.37, 0xf6f5ee)
+  wall(7.01, 6.175, 0.12, 3.89, 0xf6f5ee)
   wall(5.225, 4.29, 3.45, 0.12)
   // The foyer connects the kitchen aisle to the bath behind the bedroom.
   // Leave a 1.06 m entry clear between the two returns of the bathroom wall.
-  wall(4.56, 4.645, 0.12, 0.59, 0xf6f5ee)
-  wall(4.56, 6.8, 0.12, 1.6, 0xf6f5ee)
-  box(0xf6f5ee, 4.56, 2.555, 5.47, 0.12, 0.59, 1.06)
-  for (const z of [4.93, 6.01]) box(white, 4.56, 1.14, z, 0.18, 2.28, 0.08, 0.008)
-  box(white, 4.56, 2.255, 5.47, 0.18, 0.09, 1.16, 0.008)
-  box(stone, 4.56, 0.009, 5.47, 0.155, 0.018, 1.06)
+  wall(4.56, 4.905, 0.12, 1.11, 0xf6f5ee)
+  wall(4.56, 7.32, 0.12, 1.6, 0xf6f5ee)
+  box(0xf6f5ee, 4.56, 2.555, 5.99, 0.12, 0.59, 1.06)
+  for (const z of [5.45, 6.53]) box(white, 4.56, 1.14, z, 0.18, 2.28, 0.08, 0.008)
+  box(white, 4.56, 2.255, 5.99, 0.18, 0.09, 1.16, 0.008)
+  box(stone, 4.56, 0.009, 5.99, 0.155, 0.018, 1.06)
   // Open pocket door with a recessed brass pull.
-  box(teak, 4.56, 1.104, 5.934, 0.052, 2.206, 0.093)
-  for (const x of [4.531, 4.589]) box(brass, x, 1.015, 5.929, 0.009, 0.143, 0.031)
-  block(4.56, 5.934, 0.12, 0.093)
+  box(teak, 4.56, 1.115, 6.454, 0.052, 2.19, 0.093)
+  for (const x of [4.531, 4.589]) box(brass, x, 1.015, 6.449, 0.009, 0.143, 0.031)
+  block(4.56, 6.454, 0.12, 0.093)
   block(1.775, -0.05, 10.35, 0.1)
   box(0xf6ddbd, 3.45, 2.555, 3.8, 0.1, 0.59, 7.6)
   box(stone, 3.45, 2.816, 3.8, 0.125, 0.067, 7.6)
@@ -382,8 +458,10 @@ export function createInterior(scene, clock = createClock()) {
     0,
     0,
   )
-  for (const z of [2.23, 3.57]) box(teak, 3.45, 1.14, z, 0.15, 2.28, 0.076, 0.009)
+  for (const x of [3.395, 3.505]) box(teak, x, 1.14, 2.23, 0.04, 2.28, 0.076, 0.006)
+  box(teak, 3.45, 1.14, 3.57, 0.15, 2.28, 0.076, 0.009)
   box(teak, 3.45, 2.25, 2.9, 0.15, 0.086, 1.42, 0.009)
+  box(dark, 3.45, 2.202, 2.9, 0.053, 0.012, 1.26)
   box(honey, 3.45, 0.009, 2.9, 0.15, 0.015, 1.3)
   for (const x of [3.54, 5.21, 6.91]) box(ink, x, 1.425, 0.037, 0.074, 2.85, 0.075)
   for (const y of [0.175, 2.76]) box(ink, 5.22, y, 0.043, 3.46, y < 1 ? 0.35 : 0.18, 0.09)
@@ -402,27 +480,6 @@ export function createInterior(scene, clock = createClock()) {
         0.028,
       )
     }
-  // Traditional woven kilim with tassels and nested geometric borders.
-  function rug(x, z, w, d, c, border) {
-    shadow(x, z, w, d, 0.002, 0.26, 0.045)
-    box(c, x, 0.006, z, w, 0.012, d, 0.005)
-    for (const inset of [0.045, 0.079, 0.164, 0.188]) {
-      for (const side of [-1, 1]) {
-        box(border, x, 0.0125, z + side * (d / 2 - inset), w - inset * 2, 0.001, 0.011)
-        box(border, x + side * (w / 2 - inset), 0.0125, z, 0.011, 0.001, d - inset * 2)
-      }
-    }
-    for (const side of [-1, 1]) {
-      for (let k = 1; k < 47; k++)
-        box(border, x + w * (k / 47 - 0.5), 0.005, z + side * (d / 2 + 0.028), 0.026, 0.006, 0.062)
-      for (let k = 1; k < 16; k++)
-        for (const axis of [0, 1]) {
-          const u = axis ? side * (w / 2 - 0.123) : (w - 0.25) * (k / 16 - 0.5)
-          const v = axis ? (d - 0.25) * (k / 16 - 0.5) : side * (d / 2 - 0.123)
-          box(border, x + u, 0.0125, z + v, 0.048, 0.001, 0.048, 0, [0, pi / 4, 0])
-        }
-    }
-  }
   // Lounge
   block(-2.91, 2.32, 0.94, 2.35)
   wallGlow(-3.397, 0.526, 2.299, 1.64, 0.682, 0x291a38, 0.57)
@@ -514,18 +571,17 @@ export function createInterior(scene, clock = createClock()) {
     cyl(ink, 3.014, y, 1.786, y > 0.8 ? 0.028 : 0.046, 0.012, 1, [0, 0, pi / 2])
   }
   print(3.369, 1.671, 1.235, 1.015, 1.086, -1, 3)
-  // Entry off the kitchen, with a fluted oak door, a runner and a recessed light.
+  // Entry off the kitchen, with a fluted oak door and recessed light.
   box(dark, 4, 1.104, 7.571, 0.985, 2.207, 0.07)
   box(teak, 4, 1.069, 7.528, 0.907, 2.138, 0.034)
   for (let j = 0; j < 6; j++) box(walnut, 4, 0.29 + j * 0.312, 7.509, 0.907, 0.015, 0.01)
   cyl(brass, 3.661, 1.023, 7.482, 0.06, 0.049, 1, [pi / 2, 0, 0])
   cyl(ink, 4, 1.547, 7.496, 0.017, 0.04, 1, [pi / 2, 0, 0])
   box(brass, 3.71, 1.023, 7.444, 0.16, 0.028, 0.064, 0.01)
-  rug(entryRug.x, entryRug.z, entryRug.w, entryRug.d, moss, cream)
   cyl(brass, 4, 2.831, 5.72, 0.137, 0.038)
   cyl(0xffedc5, 4, 2.805, 5.72, 0.113, 0.016, 1, null, true)
-  box(stone, 4.479, 1.212, 6.178, 0.036, 0.133, 0.082)
-  box(white, 4.455, 1.212, 6.178, 0.015, 0.075, 0.043)
+  box(stone, 4.479, 1.212, 6.698, 0.036, 0.133, 0.082)
+  box(white, 4.455, 1.212, 6.698, 0.015, 0.075, 0.043)
   // Reading light
   block(-3.111, 4.91, 0.398, 0.413)
   shadow(-3.111, 4.91, 0.238, 0.275)
@@ -792,9 +848,8 @@ export function createInterior(scene, clock = createClock()) {
   createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, plant, block })
 
   // Bedroom, layered bed linen and a walnut slat headboard.
-  rug(5.245, 2.433, 2.644, 2.721, 0x69877a, 0xd4bd8d)
   block(5.839, 2.399, 2.189, 1.83)
-  shadow(5.82, 2.4, 2.163, 1.774, 0.018, 0.59, 0.137)
+  shadow(5.82, 2.4, 2.163, 1.774, 0.002, 0.59, 0.137)
   box(dark, 5.894, 0.184, 2.4, 1.989, 0.304, 1.651, 0.027)
   box(teak, 5.823, 0.287, 2.4, 2.154, 0.188, 1.84, 0.049)
   box(walnut, 6.865, 0.586, 2.4, 0.139, 1.167, 1.918, 0.041)
@@ -813,7 +868,7 @@ export function createInterior(scene, clock = createClock()) {
       box(sand, x, 0.551, 2.4 + side * 0.96, 0.017, 0.224, 0.006)
     }
     const nightstand = 2.4 + side * 1.269
-    shadow(6.598, nightstand, 0.493, 0.487, 0.019)
+    shadow(6.598, nightstand, 0.493, 0.487, 0.002)
     block(6.601, nightstand, 0.521, 0.548)
     box(walnut, 6.601, 0.278, nightstand, 0.48, 0.547, 0.521, 0.029)
     box(teak, 6.601, 0.553, nightstand, 0.518, 0.055, 0.549, 0.008)
@@ -862,10 +917,10 @@ export function createInterior(scene, clock = createClock()) {
   for (const x of [3.629, 5.254]) {
     quad(
       0xffc779,
-      [x, 0.019, 0.184],
-      [x + 1.49, 0.019, 0.184],
-      [x + 1.459, 0.019, 3.978],
-      [x - 0.032, 0.019, 3.978],
+      [x, 0.003, 0.184],
+      [x + 1.49, 0.003, 0.184],
+      [x + 1.459, 0.003, 3.978],
+      [x - 0.032, 0.003, 3.978],
       0.225,
       0.225,
       0,

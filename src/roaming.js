@@ -27,10 +27,10 @@ const join = (a, b) => [...a, ...b.slice(1)]
 function* routes(random) {
   const fridge = [-2.06, 6.12]
   const bath = [
-    [3.87, 5.42],
-    [4.84, 5.44],
-    [5.42, 5.65],
-    [5.54, 6.25],
+    [3.87, 5.94],
+    [4.84, 5.96],
+    [5.42, 6.17],
+    [5.54, 6.77],
   ]
   const left = [lounge, [-1.79, 3.51], [-1.98, 4.91], fridge]
   const aisle = [fridge, [-1.15, 6.33], [1.42, 6.34], [2.71, 5.66], ...bath]
@@ -59,16 +59,14 @@ function* routes(random) {
   }
 }
 
-// Ease the paws over the bedroom rug, sills, bathroom tiles and raised bath mat.
+// Ease the paws over the sills and bathroom tiles.
 function ground(x, z) {
   const patch = (cx, cz, w, d) =>
     smoothstep(Math.min(w / 2 - Math.abs(x - cx), d / 2 - Math.abs(z - cz)), -0.06, 0.06)
   return Math.max(
-    0.013 * patch(5.245, 2.433, 2.644, 2.721),
     0.0165 * patch(3.45, 2.9, 0.15, 1.3),
-    0.018 * patch(4.56, 5.47, 0.155, 1.06),
-    0.014 * patch(5.785, 5.975, 2.33, 3.25),
-    0.045 * patch(5.62, 6.262, 1.18, 0.589),
+    0.018 * patch(4.56, 5.99, 0.155, 1.06),
+    0.014 * patch(5.785, 6.235, 2.33, 3.77),
   )
 }
 

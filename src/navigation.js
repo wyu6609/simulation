@@ -1,10 +1,9 @@
 const radius = 0.2
 export const stepLength = 0.52
 
-// The rug marks the usable exit area, bounded by the foyer's side walls.
-export const entryRug = { x: 4, z: 6.808, w: 0.826, d: 1.17 }
+// Only offer the exit directly in front of the apartment door.
 export function atFrontDoor({ x, z }) {
-  return Math.abs(x - entryRug.x) <= entryRug.w / 2 + 0.08 && Math.abs(z - entryRug.z) <= entryRug.d / 2 + 0.08
+  return Math.abs(x - 4) <= 0.493 && Math.abs(z - 6.808) <= 0.665
 }
 
 // Limit step length to avoid tunnelling through thin walls. Resolve axes

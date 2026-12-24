@@ -8,7 +8,8 @@ test('the bathroom mirror is occluded in the bedroom and outside the foyer sight
   assert.equal(mirrorInSight({ x: 0, z: 1.63 }), false)
   assert.equal(mirrorInSight({ x: 5.45, z: 3.8 }), false)
   assert.equal(mirrorInSight({ x: 4, z: 7.12 }), false)
-  assert.equal(mirrorInSight({ x: 4, z: 5.47 }), true)
+  assert.equal(mirrorInSight({ x: 4, z: 5.06 }), false)
+  assert.equal(mirrorInSight({ x: 4, z: 5.99 }), true)
   assert.equal(mirrorInSight({ x: 5.4, z: 6.32 }), true)
 })
 
@@ -19,7 +20,8 @@ test('mirror tracks the eye and reveals the walking player without obstructing f
   const body = createPlayerBody(scene)
   const eye = new THREE.PerspectiveCamera()
   eye.rotation.y = -Math.PI / 2
-  const state = { walking: true, distance: 0, player: { x: 5.6, z: 5.35 } }
+  assert.equal(surface.position.z, 5.87)
+  const state = { walking: true, distance: 0, player: { x: 5.6, z: 5.87 } }
   let passes = 0
   const renderer = {
     getRenderTarget: () => null,
@@ -41,7 +43,7 @@ test('mirror tracks the eye and reveals the walking player without obstructing f
       })
     },
   }
-  for (const z of [5.35, 5.68]) {
+  for (const z of [5.87, 6.2]) {
     state.player.z = z
     eye.position.set(5.6, 1.62, z)
     body(eye, state, 0, 1 / 60)

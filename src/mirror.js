@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 
-const x = 6.846, y = 1.635, z = 5.35, radius = 0.455
+const x = 6.846, y = 1.635, z = 5.87, radius = 0.455
 const bounds = new THREE.Box3(
   new THREE.Vector3(x, y - radius, z - radius),
   new THREE.Vector3(x, y + radius, z + radius),
@@ -16,7 +16,7 @@ export function mirrorInSight(eye) {
     const center = eye.z + (z - eye.z) * fraction
     return center + radius * fraction > from && center - radius * fraction < to
   }
-  return through(4.56, 4.94, 5.89) && through(3.45, 4.62, 6.38)
+  return through(4.56, 5.46, 6.4075) && through(3.45, 4.62, 6.38)
 }
 
 // Reflect the eye across the glass. An off-center frustum through the four
