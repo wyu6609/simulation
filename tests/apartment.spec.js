@@ -143,6 +143,27 @@ test('the direct portfolio link opens a separate tab while walking', async ({ pa
   await opensSite(page)
 })
 
+test('only the portfolio origin receives location access on the monitor', async ({ page, context }) => {
+  await waitForMonitor(page)
+  const frame = page.locator('#desktopSite')
+  const site = await (await frame.elementHandle()).contentFrame()
+  const policy = await frame.evaluate((node) => ({
+    portfolio: node.featurePolicy.allowsFeature('geolocation', 'https://www.yuwilliam.com'),
+    other: node.featurePolicy.allowsFeature('geolocation', 'https://example.org'),
+  }))
+  expect(policy).toEqual({ portfolio: true, other: false })
+  await context.setGeolocation({ latitude: 51.5054, longitude: -0.1276 })
+  await context.grantPermissions(['geolocation'])
+  const position = await site.evaluate(() => new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => resolve([coords.latitude, coords.longitude]),
+      (error) => reject(new Error(error.message)),
+      { timeout: 5000 },
+    )
+  }))
+  expect(position).toEqual([51.5054, -0.1276])
+})
+
 test('keyboard movement and drag change the scene, and sitting restores the desk', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.locator('#help').click()
