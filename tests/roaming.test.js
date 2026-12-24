@@ -97,6 +97,20 @@ test('Bean clears the furniture, visits each room and lands on all three trees a
   }
 })
 
+test('Bean bends on the ground before launch and absorbs each landing independently of frame rate', () => {
+  for (const fps of [20, 30, 60]) {
+    const { root, tick } = roamer(() => 0.25)
+    let takeoff = 0, landing = 0
+    for (let i = 0; i < 6 * fps; i++) {
+      const { bend, leap } = tick(1 / fps)
+      if (leap) assert.equal(bend, 0)
+      else if (root.position.y === 0) takeoff = Math.max(takeoff, bend)
+      else landing = Math.max(landing, bend)
+    }
+    assert.ok(takeoff > 0.8 && landing > 0.5)
+  }
+})
+
 test('a pet pauses a walk but lets a jump finish before holding the perch', () => {
   const { root, shadow, tick } = roamer(() => 0.25)
   tick(0.6)

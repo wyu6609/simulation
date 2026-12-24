@@ -84,20 +84,28 @@ const shortestTurn = (from, to) => atan2(sin(to - from), cos(to - from))
 function* animate(pose, random) {
   const { position } = pose
   const tangent = new THREE.Vector3()
+  let landing = 0
 
   // Take the shortest turn while settling or getting up.
-  function turn(yaw, walk, sit) {
+  function turn(yaw, walk, sit, launch = 0) {
+    const land = landing
+    landing = 0
     const from = pose.yaw
     const angle = shortestTurn(from, yaw)
     const startWalk = pose.walk,
       startSit = pose.sit
+    const duration = 0.32 + Math.abs(angle) * 0.19
     return {
-      duration: 0.32 + Math.abs(angle) * 0.19,
+      duration,
       sample(t) {
         const u = smoothstep(t, 0, 1)
         pose.yaw = from + u * angle
         pose.walk = lerp(startWalk, walk, u)
         pose.sit = lerp(startSit, sit, u)
+        // Bend the legs just before launch and just after landing, while
+        // the paws are still on the surface. Keep the flight path intact.
+        const weight = launch ? (1 - t) * duration : t * duration
+        pose.bend = weight < 0.2 ? (launch || land) * sin(PI * weight / 0.2) ** 2 : 0
       },
     }
   }
@@ -105,6 +113,7 @@ function* animate(pose, random) {
   function jump(from, to) {
     // A ballistic arc that clears both the platform rim and the dangling toy.
     const rise = to.y - from.y
+    landing = rise > 0 ? 0.68 : 1
     const startWalk = pose.walk, startSit = pose.sit
     const tuck = from === pole.next.top
     const apex = 0.24,
@@ -129,14 +138,14 @@ function* animate(pose, random) {
   function* visit(tree) {
     const base = position.clone()
     const aim = heading(tangent.subVectors(tree.top, base))
-    yield turn(aim, 0.52, 0)
+    yield turn(aim, 0.52, 0, 1)
     yield jump(base, tree.top)
     yield turn(tree.yaw, 0, 1)
     yield { duration: tree.next ? 1.6 + 0.9 * random() : 2.6 + 2.5 * random() }
     if (tree.next) yield* visit(tree.next)
     // Keep the tail curled while pivoting beside the glass or the post.
     const tuck = tree === pole || tree === pole.next
-    yield turn(aim + PI, tuck ? 0 : 0.52, tuck ? 1 : 0)
+    yield turn(aim + PI, tuck ? 0 : 0.52, tuck ? 1 : 0, 0.6)
     yield jump(tree.top, base)
   }
 
@@ -179,7 +188,7 @@ function* animate(pose, random) {
 }
 
 export function createRoamer(shadow, random = Math.random) {
-  const pose = { position: new THREE.Vector3(), walk: 1, sit: 0, phase: 0, pitch: 0, leap: 0, scurry: 0 }
+  const pose = { position: new THREE.Vector3(), walk: 1, sit: 0, phase: 0, pitch: 0, leap: 0, scurry: 0, bend: 0 }
   const steps = animate(pose, random)
   let step = steps.next().value,
     elapsed = 0
@@ -209,6 +218,7 @@ export function createRoamer(shadow, random = Math.random) {
       sit: lerp(pose.sit, 1, pause),
       phase: pose.phase,
       leap: pose.leap,
+      bend: pose.bend * (1 - pause),
       scurry: pose.scurry * (1 - pause),
     }
   }

@@ -2,7 +2,7 @@
 // https://github.com/wyu6609/pearl-garage/tree/main/src/model
 // passengerHead.js, passengerBody.js and passenger.js.
 import * as T from 'three'
-import { islandSeat, laptop, islandCat } from './island.js'
+import { islandSeat, laptop, islandCat, islandGlance, typingPause, typingActivity } from './island.js'
 const { clamp } = T.MathUtils
 const vec = (...args) => new T.Vector3(...args)
 const down = vec(0, -1, 0)
@@ -1118,8 +1118,18 @@ function makePassengerHead() {
       side: T.DoubleSide,
       ...properties[finish],
     })
-    if (finish === 'eyes') head.userData.blink = blinkController(geo.attributes.position, closed, gaze)
     const mesh = finish === 'hair' ? new T.SkinnedMesh(geo, mat) : new T.Mesh(geo, mat)
+    if (finish === 'eyes') {
+      // Send two weights per frame instead of uploading all the eye vertices.
+      const delta = geo.attributes.position.array.map((p, i) => closed[i] * 0.001 - p)
+      geo.morphTargetsRelative = true
+      geo.morphAttributes.position = [new T.BufferAttribute(delta, 3), new T.Float32BufferAttribute(gaze, 3)]
+      mesh.updateMorphTargets()
+      head.userData.blink = (amount, look) => {
+        mesh.morphTargetInfluences[0] = amount
+        mesh.morphTargetInfluences[1] = (1 - amount) * look
+      }
+    }
     if (finish === 'expression') {
       geo.morphAttributes.position = expressions.map(({ points }) => new T.Float32BufferAttribute(points, 3))
       mesh.updateMorphTargets()
@@ -1187,23 +1197,6 @@ function makePassengerHead() {
     head.add(mesh)
   }
   return head
-}
-
-// Keep the dynamic eye buffer small and skip unchanged frames.
-function blinkController(position, closed, gaze) {
-  position.setUsage(T.DynamicDrawUsage)
-  const open = position.array.slice()
-  const delta = open.map((p, i) => closed[i] * 0.001 - p)
-  let last = 0,
-    lastLook = 0
-  return (amount, look = 0) => {
-    if (last === amount && lastLook === look) return
-    last = amount
-    lastLook = look
-    const shift = (1 - amount) * look
-    for (let i = 0; i < open.length; i++) position.array[i] = open[i] + amount * delta[i] + shift * gaze[i]
-    position.needsUpdate = true
-  }
 }
 
 // Two-bone solver. The end joint has an independent orientation for the
@@ -1294,11 +1287,9 @@ export function createCompanion(scene) {
   }
 
   function update(time) {
-    const cycle = time % 13.8
-    const glance = smoothstep(cycle, 7.36, 7.94) - smoothstep(cycle, 9.13, 9.76)
-    const pause = smoothstep(cycle, 7.01, 7.4) - smoothstep(cycle, 9.57, 10.08)
-    const reading = smoothstep(cycle, 3.2, 3.48) - smoothstep(cycle, 4.35, 4.78)
-    const typing = 1 - pause - reading
+    const glance = islandGlance(time)
+    const pause = typingPause(time)
+    const typing = typingActivity(time, pause)
     const breath = sin(time * 1.77)
     const shift = sin(time * 0.93)
     spine.rotation.set(shift * 0.012, 0.055 * glance, 0.21 + 0.008 * breath - 0.034 * pause, 'YXZ')
@@ -1317,7 +1308,9 @@ export function createCompanion(scene) {
       'YZX',
     )
     const blink = Math.max(0, cos(1.73 * time + 1 + 0.48 * sin(0.9 * time))) ** 194
-    face.userData.blink(blink, 0.16 * sin(time * 3.2) * (1 - glance))
+    // Lead the turn slightly with the eyes, then settle as the head catches up.
+    const lead = islandGlance(time + 0.16) - glance
+    face.userData.blink(blink, 0.16 * sin(time * 3.2) * (1 - glance) + 0.9 * lead)
     face.userData.speak(0, 0, 0.16 + 0.27 * glance + 0.04 * shift)
     face.userData.motion(0.045 * shift, 0.12)
 

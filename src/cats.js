@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { hammocks } from './hammocks.js'
-import { islandCat, islandSeat } from './island.js'
+import { islandCat, islandSeat, typingActivity } from './island.js'
 import { createRoamer } from './roaming.js'
 
 const { sin, cos, PI } = Math
@@ -290,19 +290,19 @@ function sculpt(rig, id) {
   return { torso, head, ears, lids, legs, tail, heart }
 }
 
-function poseLegs(legs, walk, sit, phase, desk, leap, scurry) {
+function poseLegs(legs, walk, sit, phase, desk, leap, scurry, bend) {
   for (const { side, front, thigh, shin, foot } of legs) {
     // Diagonal pairs alternate. Only lift a paw on its return stroke.
     const a = phase + (side > 0 ? PI : 0) + (front ? 0 : PI + 0.46)
-    const lift = Math.max(0, sin(a)) * walk * (1 - leap)
+    const lift = Math.max(0, sin(a)) * walk * (1 - leap) * (1 - bend)
     const stride = -cos(a) * (7.7 + 1.6 * scurry) * walk * (1 - leap)
     const x = side * (front ? 4.86 : 5.97)
     const z = front ? 9.3 : -10
-    const shoulderY = 8.43 + walk * 9.1 + sit * (front ? 11.4 : 0.55)
+    const shoulderY = 8.43 + walk * 9.1 + sit * (front ? 11.4 : 0.55) - bend * (front ? 2.7 : 1.7)
     const toeZ = z + stride + (front ? (10 + (desk ? side * 2 : 0)) * (1 - walk - sit) : 6 * (1 - walk))
     const toeY = 2.24 + lift * 3.76 + leap * 4
-    const elbowY = lerp(4.52, 10.6, walk + (front ? sit : 0)) + lift * 2 + leap * 2
-    const elbowZ = lerp(z, toeZ, 0.44) + (front ? -1.73 : -2.72) * walk
+    const elbowY = lerp(4.52, 10.6, walk + (front ? sit : 0)) + lift * 2 + leap * 2 - bend
+    const elbowZ = lerp(z, toeZ, 0.44) + (front ? -1.73 : -2.72) * walk - bend * 1.4
     thigh.position.set(x, shoulderY, z)
     shin.position.set(x, elbowY, elbowZ)
     foot.position.set(x, toeY, toeZ)
@@ -374,32 +374,36 @@ function makeCat(id, material, contact) {
     shadow.scale.set(0.8, 0.7, 1)
   }
   let sincePet = Infinity,
+    love = 0,
+    startLove = 0,
+    heartLift = 0,
     gaze = 0.82,
     elevation = -0.3
   function update(time, dt = 0, eye) {
     sincePet += dt
     const t = time + id * 4.41
-    const love = smoothstep(sincePet, 0, 0.24) * (1 - smoothstep(sincePet, 1.18, 1.93))
+    love = lerp(startLove, 1, smoothstep(sincePet, 0, 0.24)) * (1 - smoothstep(sincePet, 1.18, 1.93))
     const {
       walk,
       sit,
       phase,
       leap = 0,
       scurry = 0,
+      bend = 0,
     } = move ? move(root, dt, love) : { walk: 0, sit: onIsland ? 1 : 0, phase: 0 }
     const rest = 1 - walk - sit
     const sleep = watching ? 0 : bellyUp ? 1 : rest * smoothstep(sin(t * 0.39), -0.88, -0.29) * (1 - love)
-    const breath = sin(t * 2.68)
+    const breath = sin(t * (bellyUp ? 1.63 : 2.68 - id * 0.12))
     const bob = (0.53 + scurry * 0.32) * walk * sin(phase * 2) * (1 - leap)
-    torso.position.y = 9.1 + 8.65 * walk + 4.86 * sit + bob + 0.19 * breath
-    torso.rotation.x = -0.49 * sit
+    torso.position.y = 9.1 + 8.65 * walk + 4.86 * sit + bob + 0.19 * breath - bend * 2.2
+    torso.rotation.x = -0.49 * sit + bend * 0.055
     if (bellyUp) torso.rotation.z = PI - 0.15
     torso.scale.y = 1 + 0.018 * breath
     if (bellyUp) sleepingPaws(legs, breath)
-    else poseLegs(legs, walk, sit, phase, watching, leap, scurry)
+    else poseLegs(legs, walk, sit, phase, watching, leap, scurry, bend)
     head.position.set(
       0,
-      12.06 + 9.7 * walk + 13.16 * sit - 2.65 * sleep + bob + 0.23 * breath + 2.28 * love,
+      12.06 + 9.7 * walk + 13.16 * sit - 2.65 * sleep + bob + 0.23 * breath + 2.28 * love - bend * 2.8,
       14.35 - sit * 2.9,
     )
     if (watching && eye) {
@@ -414,12 +418,13 @@ function makeCat(id, material, contact) {
         rate,
       )
     }
-    // Miso follows the typist's hands, then looks up at her face again.
-    const glance = onIsland ? smoothstep(sin(t * 0.78), 0.18, 0.93) : 0
+    // Miso follows the keys, lifting her head just after the typist pauses.
+    const glance = onIsland ? typingActivity(time - 0.19) : 0
     const pitch = watching ? elevation : -0.08 - sit * 0.25 + 0.31 * sleep + 0.78 * glance
+    const yaw = watching ? gaze : (onIsland ? 0.19 + 0.63 * glance : 0) + 0.1 * sin(t * 0.81)
     head.rotation.set(
       pitch + sin(t * 1.51) * 0.028 - love * 0.22,
-      (watching ? gaze : 0.13 * sin(t * 0.81) + 0.63 * glance) + 0.14 * love,
+      yaw + 0.14 * love,
       headTilt + 0.063 * cos(t * 1.13) + 0.19 * love + 0.24 * sleep,
       'YXZ',
     )
@@ -433,10 +438,10 @@ function makeCat(id, material, contact) {
       ear.position.set(6.61 * s, 5.62, 0.6)
       ear.rotation.z = -s * (earAngle + 0.21 * sleep + 0.27 * twitch + 0.34 * love)
     })
-    const blink = smoothstep(cos(1.54 * t - 3.4), 0.97, 0.998)
+    const blink = smoothstep(cos(1.54 * t - 3.4 + 0.41 * sin(t * 0.74)), 0.97, 0.998)
     lids.scale.y = Math.max(0.003, 1 - Math.max(blink, sleep, love))
     let x = 0,
-      y = 7.52 + 10.71 * walk,
+      y = 7.52 + 10.71 * walk - bend * 1.7 * walk,
       z = -14.3
     for (let i = 0; i < tail.length; i++) {
       const part = tail[i]
@@ -452,8 +457,9 @@ function makeCat(id, material, contact) {
       y += 2.9 * sin(tilt)
       z -= 2.9 * cos(yaw) * cos(tilt)
     }
+    heartLift = love > 0 ? Math.min(13.5, heartLift + dt * 7) : 0
     heart.position.copy(head.position)
-    if (love > 0) heart.position.y += 19 + sincePet * 7
+    if (love > 0) heart.position.y += 19 + heartLift
     heart.rotation.y = head.rotation.y + 0.3 * sin(t * 4)
     heart.scale.setScalar(Math.max(0.001, love * (1.1 + 0.11 * sin(t * 9))))
   }
@@ -463,6 +469,9 @@ function makeCat(id, material, contact) {
     name,
     update,
     pet() {
+      // Continue from the current pose on a repeat tap instead of snapping
+      // an already seated cat back onto all fours for a single frame.
+      startLove = love
       sincePet = 0
     },
   }
