@@ -233,16 +233,26 @@ function hudson(reflection, sky) {
           float slope = -ray.y/dist;
           float line = floor(440. * atan(slope));
           float flux = hash(vec2(line, 5.));
-          float wave = hash(vec2(floor(angle*63. + flux*7. + time*(flux-.5)), line));
+          // Slide the pixel ripples sideways without popping whole reflection
+          // samples between unrelated heights on consecutive frames.
+          float current = angle*63. + flux*7. + time*(flux-.5);
+          float cell = floor(current);
+          float wave = mix(hash(vec2(cell, line)), hash(vec2(cell+1., line)),
+                           smoothstep(.72, 1., fract(current)));
           float light = smoothstep(.02, .4, slope);
           vec3 farWater = tint(vec3(.56,.83,.96),vec3(.96,.58,.56),vec3(.15,.20,.40));
           vec3 nearWater = tint(vec3(.13,.46,.69),vec3(.28,.34,.60),vec3(.045,.08,.21));
           vec3 water = mix(farWater, nearWater, light);
-          vec2 uv = vec2(.5 + angle/6.2831853 + (wave-.5)*.007,
-            (slope + ray.y/radius) * 2.54648 + (wave-.5)*.085);
+          vec2 uv = vec2(.5 + angle/6.2831853 + (wave-.5)*.004,
+            (slope + ray.y/radius) * 2.54648 + (wave-.5)*.064);
           vec4 building = texture2D(city, clamp(uv, 0., 1.));
           vec3 reflected = facade(building.rgb, angle, .5);
-          water = mix(water, reflected, (.58 - phase.z*.05) * building.a);
+          water = mix(water, reflected, (.59 - phase.z*.04) * building.a);
+          // Break the reflected apartment lights into short, warm streaks.
+          float shore = 1. - smoothstep(.065,.28,slope);
+          float lamps = hash(vec2(floor(angle*55.+.62*wave), 3.));
+          water += vec3(1.,.55,.21)*smoothstep(.7,.98,lamps)*smoothstep(.62,.96,wave)
+            * shore * (.52*phase.z+.26*phase.y) * (1.-fog);
           float path = abs(angle - bearing) + abs(wave-.5)*.24;
           water += (wave - .5) * .14;
           vec3 sparkle = tint(vec3(.94,1.,1.),vec3(1.,.94,.69),vec3(.64,.79,1.));
@@ -477,7 +487,7 @@ export function createSkyline(scene) {
       0.81 * day + 0.69 * dusk + 0.26 * night,
       0.88 * day + 0.68 * dusk + 0.42 * night,
     )
-    ambient.setRGB(1 - 0.64 * night - 0.12 * gloom, 1 - 0.49 * night + 0.21 * day, 1 - 0.15 * night + 0.3 * day)
+    ambient.setRGB(1 - 0.52 * night - 0.12 * gloom, 1 - 0.42 * night + 0.33 * day, 1 - 0.13 * night + 0.48 * day)
     for (const [material, color] of materials) material.color.copy(color).multiply(ambient)
     boat.position.set(((time * 4 + 275) % 640) - 320, RIVER + 3.45 + 0.07 * Math.sin(time * 2), -146)
   }

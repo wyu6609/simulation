@@ -341,7 +341,12 @@ function peripherals(b) {
     ctx.fillStyle = fabric
     ctx.fillRect(227, 0, w / 2, h)
   })
-  b.label(p, 0.006, 0.0061, 0.796, 0.955, 0.403, mat).rotation.x = -Math.PI / 2
+  // Keep the contour fabric in the same lighting space as the keyboard.
+  const cloth = b.put(p, new THREE.PlaneGeometry(0.955, 0.403),
+    new THREE.MeshLambertMaterial({ map: mat, emissive: 0x070819 }),
+    0.006, 0.0061, 0.796)
+  cloth.rotation.x = -Math.PI / 2
+  cloth.receiveShadow = true
   const updateKeys = mechanicalKeyboard(b, p)
   const mouse = b.group(0.275, 0.007, 0.821, -0.145, p)
   b.shadow(mouse, 0, 0.0003, 0, 0.168, 0.2)
@@ -364,6 +369,11 @@ function peripherals(b) {
   b.cyl(cup, 0, 0.14, 0, 0.066, 0.066, 0.005, 0xffebc2)
   b.cyl(cup, 0, 0.143, 0, 0.058, 0.058, 0.002, 0x432237)
   b.cyl(cup, 0, 0.1441, 0, 0.053, 0.053, 0.001, 0x623632)
+  // Broken glints along the coffee rim facing the portrait monitor.
+  for (const [a, span] of [[2.14, 0.64], [2.93, 0.26]]) {
+    const highlight = new THREE.RingGeometry(0.048, 0.051, 10, 1, a, span)
+    b.put(cup, highlight, 0xe7ae7c, 0, 0.1448, 0).rotation.x = -Math.PI / 2
+  }
   b.pipe(cup, 0xf0cea7, 0.01, [-0.054, 0.114, 0], [-0.098, 0.104, 0], [-0.101, 0.059, 0], [-0.053, 0.041, 0])
   for (const sign of [-1, 1]) {
     b.box(cup, 0.022 * sign, 0.081, 0.058, 0.009, 0.014, 0.005, 0x402438)

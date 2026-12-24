@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { createBathroom } from './bathroom.js'
 import { createCatPole } from './catPole.js'
+import { createFloor } from './floor.js'
 import { createClock } from './clock.js'
 import { islandSeat } from './island.js'
 
@@ -64,9 +65,26 @@ function builder(scene) {
       }
       data.xyz.push(pos.x, pos.y, pos.z)
       data.n.push(normal.x, normal.y, normal.z)
-      // A little ambient occlusion in the corners, around skirting and under furniture.
-      const k = material === glow ? 1 : 1 - 0.18 * Math.max(0, 1 - pos.y * 4)
-      data.rgb.push(color.r * k, color.g * k, color.b * k)
+      // Bake indirect light into the static batch. Small fixtures don't
+      // need another light per pixel on every mobile frame.
+      const { x: px, y: py, z: pz } = pos
+      const k = material === glow ? 1 : 1 - 0.21 * Math.max(0, 1 - py * 4)
+      let spill = 0
+      if (material === solid) {
+        if (pz > 6.7 && px < 3.4) {
+          // The light strip under the cabinets washes down the tile.
+          spill = 0.23 * Math.max(0, 1 - Math.abs(py - 1.5))
+          if (pz > 7.1 && py < 1.63) spill += 0.72 * Math.max(0, py - 0.86)
+        } else if (px > 4.7 && pz > 4.36) {
+          const dz = Math.abs(pz - 5.87) - 0.56
+          spill = 0.12 + 0.63 * Math.max(0, 1 - (6.92 - px) ** 2 - dz * dz - (py - 1.65) ** 2)
+        } else if (px < -2 && pz > 3.1) {
+          spill = 0.6 * Math.max(0, 1 - 0.55 * ((px + 3.11) ** 2 + (pz - 4.91) ** 2 + (py - 1.55) ** 2))
+        } else if (px > 5.55 && pz < 4.23) {
+          spill = 0.67 * Math.max(0, 1 - 0.69 * ((px - 6.6) ** 2 + (pz - 3.67) ** 2 + (py - 1) ** 2))
+        }
+      }
+      data.rgb.push(color.r * (k + spill), color.g * (k + 0.61 * spill), color.b * (k + 0.21 * spill))
     }
     if (g.index) for (const i of g.index.array) data.ix.push(first + i)
     else for (let i = 0; i < p.count; i++) data.ix.push(first + i)
@@ -107,7 +125,7 @@ function builder(scene) {
     quat.setFromUnitVectors(up, delta.normalize())
     cyl(c, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, r, length, 1, quat, false, sides)
   }
-  // Soft transparent floor contacts and shafts of window light.
+  // Soft contact shadows and light spilling from fixtures.
   function quad(c, a, b, d, e, aa, ab = aa, ad = aa, ae = aa) {
     const data = batch(shade)
     const i = data.xyz.length / 3
@@ -383,32 +401,8 @@ export function createInterior(scene, clock = createClock()) {
       quad(0x412244, edge(-1, bottom), edge(1, bottom), edge(1, top), edge(-1, top), 0.16, 0.16, 0, 0)
     }
   }
-  // Continuous walnut floorboards with irregular joints.
-  function floor(x0, x1, end) {
-    const colors = [0x975b41, 0x995940, 0xa76446, 0xa56849, 0xb2734b, 0x9d6040, 0xa76545]
-    box(dark, (x0 + x1) / 2, -0.04, end / 2, x1 - x0, 0.072, end)
-    const count = Math.round((x1 - x0) / 0.158),
-      w = (x1 - x0) / count
-    for (let i = 0; i < count; i++) {
-      for (let z = -0.04 - random() * 1.55; z < end; ) {
-        const len = Math.min(end - z, 1.25 + random() * 0.8),
-          x = x0 + (i + 0.5) * w
-        const f = Math.max(z, 0),
-          d = z + len - f
-        if (d > 0.006) {
-          box(pick(colors), x, -0.024, f + d / 2, w - 0.002, 0.048, d - 0.003)
-          if (d > 0.3) {
-            box(pick(colors), x + 0.046, 0.00018, f + 0.46 * d, 0.007, 0.00025, 0.75 * d)
-            box(pick(colors), x - 0.033, 0.00018, f + 0.59 * d, 0.002, 0.00025, 0.5 * d)
-          }
-        }
-        z += len
-      }
-    }
-    box(0xf6e5d2, (x0 + x1) / 2, 2.91, end / 2, x1 - x0, 0.12, end)
-  }
-  floor(-3.4, 3.4, 7.6)
-  floor(3.4, 6.95, 7.6)
+  createFloor(scene, random)
+  box(0xf6e5d2, 1.775, 2.91, 3.8, 10.35, 0.12, 7.6)
   wall(-3.46, 3.8, 0.12, 7.6)
   // Extend just the bathroom to the rear, leaving the foyer door in place.
   box(dark, 5.785, -0.04, 7.86, 2.33, 0.072, 0.52)
@@ -602,6 +596,9 @@ export function createInterior(scene, clock = createClock()) {
   // Keep the bowl on the far side of the sink, clear of the keyboard.
   const fruitX = 0.986,
     fruitZ = 5.436
+  shadow(fruitX, fruitZ, 0.157, 0.157, 0.931, 0.31, 0.117)
+  shadow(0.802, 5.002, 0.075, 0.075, 0.931, 0.34, 0.061)
+  shadow(0.238, 5.029, 0.057, 0.057, 0.931, 0.36, 0.038)
   cyl(cream, fruitX, 0.997, fruitZ, 0.113, 0.13, 2)
   for (let i = 0; i < 8; i++) {
     const x = fruitX + 0.124 * Math.sin(i * 2.39),
@@ -620,6 +617,7 @@ export function createInterior(scene, clock = createClock()) {
     shadow(x, z, 0.256, 0.264)
     for (const a of [-1, 1])
       for (const b of [-1, 1]) {
+        shadow(x + a * 0.173, z + b * 0.165, 0.031, 0.031, 0.001, 0.53, 0.059)
         rod(ink, [x + a * 0.173, 0.012, z + b * 0.165], [x + a * 0.108, 0.638, z + b * 0.108], 0.017)
       }
     if (seated) {
@@ -788,6 +786,11 @@ export function createInterior(scene, clock = createClock()) {
   cyl(ink, 0.32, 1.144, 7.367, 0.038, 0.041)
   box(ink, 0.32, 1.075, 7.367, 0.361, 0.026, 0.038)
   // Coffee station, cutting boards, crock, kettle and herbs.
+  for (const [x, z, w, d] of [
+    [-1.984, 7.268, 0.14, 0.14], [-1.448, 7.289, 0.48, 0.38],
+    [-0.742, 7.313, 0.46, 0.097], [1.82, 7.39, 0.48, 0.12],
+    [2.198, 7.337, 0.135, 0.135], [2.997, 7.282, 0.158, 0.158],
+  ]) shadow(x, z, w, d, 0.938, 0.29, 0.086)
   plant(-1.984, 0.94, 7.268, 0.8, cream)
   box(ink, -1.448, 1.13, 7.329, 0.507, 0.379, 0.38, 0.039)
   box(charcoal, -1.448, 1.224, 7.118, 0.501, 0.195, 0.087, 0.016)
@@ -849,6 +852,7 @@ export function createInterior(scene, clock = createClock()) {
   }
   print(6.914, 1.826, 2.394, 1.122, 0.904, -1, 2)
   wallGlow(6.947, 0.943, 3.669, 0.462, 0.592, 0xffb12f, 0.53)
+  for (const z of [5.31, 6.43]) wallGlow(6.913, 1.65, z, 0.34, 0.538, 0xffdd96, 0.38)
   // Recessed wardrobe with louvered panels.
   box(walnut, 5.224, 1.153, 4.191, 2.461, 2.306, 0.074)
   block(5.224, 4.16, 2.461, 0.14)
@@ -862,36 +866,6 @@ export function createInterior(scene, clock = createClock()) {
   plant(4.161, 0.003, 0.572, 1.674, sand)
   block(4.161, 0.572, 0.544, 0.544)
   shadow(4.161, 0.572, 0.268, 0.268)
-  // Daylight crosses the open floor at an angle and falls off into the apartment.
-  for (let i = 0; i < 4; i++) {
-    const x = -1.851 + i * 1.323,
-      y = 0.003,
-      z = 3.87 + i * 0.296
-    quad(
-      0xffbc66,
-      [x, y, 0.119],
-      [x + 1.243, y, 0.119],
-      [x + 1.243 - z * 0.343, y, z],
-      [x - z * 0.343, y, z],
-      0.203,
-      0.203,
-      0,
-      0,
-    )
-  }
-  for (const x of [3.629, 5.254]) {
-    quad(
-      0xffc779,
-      [x, 0.003, 0.184],
-      [x + 1.49, 0.003, 0.184],
-      [x + 1.459, 0.003, 3.978],
-      [x - 0.032, 0.003, 3.978],
-      0.225,
-      0.225,
-      0,
-      0,
-    )
-  }
   const lightColors = finish()
   connectClocks(clock, segments, lightColors)
   return obstacles

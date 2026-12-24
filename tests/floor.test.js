@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as THREE from 'three'
+import { createFloor } from '../src/floor.js'
+
+test('walnut boards cover both rooms with one upward-facing surface and mipmapped seams', () => {
+  const scene = new THREE.Scene()
+  let seed = 481
+  createFloor(scene, () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
+  const floor = scene.getObjectByName('Walnut floor')
+  assert.ok(floor.receiveShadow && floor.material.map.generateMipmaps)
+  const { position, normal, uv } = floor.geometry.attributes
+  assert.equal(position.count, uv.count)
+  assert.ok(floor.geometry.index.count / 3 < 1000)
+  let area = 0
+  for (let i = 0; i < position.count; i += 4) {
+    const width = position.getX(i + 2) - position.getX(i)
+    const length = position.getZ(i + 1) - position.getZ(i)
+    assert.ok(width > 0 && length > 0)
+    assert.equal(normal.getY(i), 1)
+    assert.equal(position.getY(i), 0)
+    area += length * width
+  }
+  assert.ok(Math.abs(area - 10.35 * 7.6) < 0.0001)
+})

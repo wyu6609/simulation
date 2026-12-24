@@ -22,11 +22,13 @@ export const cityShader =
     vec3 blue = mix(vec3(.04,.22,.40), vec3(.8,.93,1.), shade);
     blue += max(0.,ink.r-ink.b) * vec3(.72,.43,.21);
     vec3 sunset = mix(ink, vec3(1.,.65,.39),.5*glow);
-    vec3 dark = mix(vec3(.005,.02,.105), vec3(.31,.38,.66), shade*shade);
-    dark += (.05 + .05*glow) * vec3(.88,.5,1.) * (1.-layer);
+    // Keep a cool separation between the three shorelines at night. A
+    // little reflected sky on the high glass makes the towers read as facets.
+    vec3 dark = mix(vec3(.018,.043,.14), vec3(.34,.44,.70), shade*shade);
+    dark += (.087 + .048*glow) * vec3(.72,.6,1.) * (1.-layer);
     vec3 city = tint(blue,sunset,dark);
     city = mix(city,mist,(.07+.2*gloom)*(1.-layer) + .11*gloom);
-    vec3 lit = mix(vec3(1.,.67,.31),vec3(1.,.98,.77),smoothstep(.69,.94,ink.g));
+    vec3 lit = mix(vec3(.99,.61,.30),vec3(1.,.91,.68),smoothstep(.69,.94,ink.g));
     city = mix(city,lit,windowLight*(phase.z+.28*phase.y));
     return mix(city, mist, fog*(.96-layer*.26));
   }

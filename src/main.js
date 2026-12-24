@@ -19,10 +19,10 @@ const view = document.querySelector('#view')
 const loading = document.querySelector('#loading')
 
 function lightApartment(scene, renderer, compact) {
-  const ambient = new THREE.HemisphereLight(0xffefd9, 0x9787c0, 1.95)
+  const ambient = new THREE.HemisphereLight(0xffefd9, 0xaca0b5, 1.95)
   scene.add(ambient)
   const sun = new THREE.DirectionalLight(0xffce90, 2.25)
-  sun.position.set(4.2, 5.2, -6)
+  sun.position.set(3, 5.2, -6)
   sun.target.position.set(0, 0, 3)
   scene.add(sun, sun.target)
   renderer.shadowMap.enabled = true
@@ -42,21 +42,25 @@ function lightApartment(scene, renderer, compact) {
   scene.add(bounce)
   const monitor = new THREE.PointLight(0x9eb5ff, 0.18, 1.5, 1.8)
   monitor.position.set(0, 1.13, 0.82)
-  const pendants = new THREE.PointLight(0xffce8a, 0, 3.3, 1.7)
-  pendants.position.set(-0.24, 2.07, 5.02)
+  const pendants = new THREE.PointLight(0xffd798, 0, 3.5, 1.65)
+  pendants.position.set(-0.14, 2.23, 5.17)
   scene.add(monitor, pendants)
   const daylight = new THREE.Color(0xfff4dd)
   const sunset = new THREE.Color(0xffce90)
-  const moonlight = new THREE.Color(0x8cafff)
-  return function update({ day, night, clouds, fog }) {
-    const overcast = Math.max(fog, clouds)
+  const moonlight = new THREE.Color(0x80aaff)
+  const floor = scene.getObjectByName('Walnut floor').material
+  return function update({ day, night, clouds, fog, rain, snow }) {
+    // The static shadow map already projects the desk and individual window
+    // frames. The floor catches that light directly, including in moonlight.
+    const overcast = Math.max(fog, clouds, rain, snow)
     sun.color.copy(sunset).lerp(daylight, day).lerp(moonlight, night)
-    sun.intensity = (2.25 - 1.38 * night) * (1 - 0.8 * overcast)
-    ambient.color.setRGB(1 - night * 0.51, 0.86 + 0.1 * day - 0.35 * night, 0.71 + day * 0.29 + 0.17 * night)
-    ambient.intensity = 1.95 - 0.51 * night - 0.19 * overcast
-    bounce.intensity = 0.78 + 0.56 * night
-    monitor.intensity = 0.18 + 0.35 * night
-    pendants.intensity = 0.27 + 1.3 * night + 0.44 * overcast
+    sun.intensity = (2.38 - 1.48 * night) * (1 - 0.92 * overcast)
+    floor.specular.copy(sun.color).multiplyScalar(0.037 + 0.034 * night)
+    ambient.color.setRGB(1 - night * 0.65, 0.82 + 0.14 * day - 0.41 * night, 0.68 + day * 0.32 + 0.21 * night)
+    ambient.intensity = 1.92 - 0.73 * night - 0.12 * overcast
+    bounce.intensity = 0.79 + 0.23 * night
+    monitor.intensity = 0.2 + 0.39 * night
+    pendants.intensity = 0.57 + 1.95 * night + 0.54 * overcast
   }
 }
 
