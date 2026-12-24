@@ -38,3 +38,25 @@ test('the companion looks from the MacBook to Miso between typing bursts', () =>
   assert.ok(glance.x > 0.42)
   assert.ok(gaze(11).dot(typing) > 0.99)
 })
+
+test('both feet rest on the stool rail with the toes tucked below the island', () => {
+  const scene = new THREE.Scene()
+  createCompanion(scene)
+  const feet = scene.getObjectsByProperty('name', 'Companion foot')
+  assert.equal(feet.length, 2)
+  const point = new THREE.Vector3()
+  for (const foot of feet) {
+    foot.geometry.computeBoundingBox()
+    assert.ok(Math.abs(foot.geometry.boundingBox.getSize(point).x - 0.241) < 0.001)
+    const bounds = new THREE.Box3().setFromObject(foot, true)
+    assert.ok(bounds.getSize(point).z < 0.21, 'compact seated profile')
+    const vertices = foot.geometry.attributes.position
+    let gap = Infinity
+    for (let i = 0; i < vertices.count; i++) {
+      point.fromBufferAttribute(vertices, i).applyMatrix4(foot.matrixWorld)
+      if (Math.abs(point.x - islandSeat.x) <= 0.176)
+        gap = Math.min(gap, Math.hypot(point.y - 0.275, point.z - 4.72) - 0.015)
+    }
+    assert.ok(Math.abs(gap) < 0.001, 'sole touches the brass footrest')
+  }
+})

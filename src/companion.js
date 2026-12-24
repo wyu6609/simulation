@@ -431,32 +431,33 @@ function bareFoot(loft, patch) {
     [-44, 32, 24, -6],
     [-51, 0, 0],
   ])
+  // Approximate US women's 8, 241 mm from heel to longest toe.
   const rows = [
-    [45, -34, 1, 1],
-    [37, -33, 20, 19],
-    [20, -34, 29, 28],
-    [-9, -32, 33, 31],
-    [-43, -31, 29, 32],
-    [-79, -35, 23, 38],
-    [-108, -42, 22, 43],
-    [-129, -44, 19, 43],
-    [-142, -46, 14, 38],
-    [-149, -46, 3, 32],
+    [51, -35, 1, 1],
+    [40, -34, 19, 18],
+    [21, -34, 28, 26],
+    [-9, -32, 31, 29],
+    [-46, -31, 26, 30],
+    [-87, -35, 22, 36],
+    [-119, -42, 20, 41],
+    [-139, -44, 18, 41],
+    [-151, -46, 14, 37],
+    [-160, -46, 3, 32],
   ]
   patch(skin, 14, rows.length - 1, (u, v) => {
     const [x, y, d, w] = rows[Math.round(v * (rows.length - 1))]
     return [x, y - d * cos(u * tau), w * sin(u * tau)]
   })
   for (const [z, length, radius] of [
-    [-29, 54, 10.5],
-    [-10.5, 53, 8.5],
-    [6.5, 46, 8],
-    [21.5, 38, 7],
-    [34, 28, 6.5],
+    [-29, 46, 10],
+    [-10.5, 44, 8.5],
+    [6.5, 38, 8],
+    [21.5, 32, 7],
+    [34, 24, 6.5],
   ]) {
     patch(skin, 8, 5, (u, v) => {
       const r = radius * sin(v * PI) ** 0.56
-      return [-127 - v * length, -49 - r * cos(u * tau), z + r * sin(u * tau)]
+      return [-144 - v * length, -49 + v * 4 - r * cos(u * tau), z + r * sin(u * tau)]
     })
   }
 }
@@ -521,6 +522,7 @@ function makePassengerBody(face) {
   const thigh = shape(matte, trouserThigh)
   const leg = shape(matte, trouserLeg)
   const foot = shape(matte, bareFoot)
+  foot.name = 'Companion foot'
   const sleeves = shape(matte, sleeve)
   root.add(shape(matte, waistband))
   function side(s) {
@@ -1252,13 +1254,14 @@ export function createCompanion(scene) {
     islandCat.x - islandSeat.x - 0.06,
   )
 
-  // Knees tuck beneath the overhang, with the balls of both bare feet on
-  // the stool rail. The feet point slightly apart and one sits farther back.
+  // Rest the ball of each foot on the round rail and lift the heels slightly.
+  // Work back from the sole contact to the ankle in the stool's local frame.
   for (const limb of [left, right]) {
     const side = limb === left ? 1 : -1
-    target.set(-0.269 + 0.002 * side, 0.354 - islandSeat.y, 0.09 * side)
+    const ankle = new T.Quaternion().setFromEuler(new T.Euler(0, 0.1 * side, 0.53 + 0.02 * side, 'YZX'))
+    target.set(0.119, 0.062 + 0.015, 0).applyQuaternion(ankle)
+    target.add(vec(islandSeat.z - 4.72, 0.275 - islandSeat.y, 0.1 * side))
     pole.set(-1, 0, 0.07 * side)
-    const ankle = new T.Quaternion().setFromAxisAngle(vec(0, 1, 0), 0.084 * side)
     solve(limb.hip, limb.knee, limb.ankle, target, pole, ankle)
     limb.shin.scale.y = shinLength / 0.389
   }
