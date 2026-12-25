@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { atFrontDoor, movePlayer, nearbyRest, restSpots } from './navigation.js'
+import { advanceGait, atFrontDoor, movePlayer, nearbyRest, restSpots, steer, walkSpeed } from './navigation.js'
 import { setupFullscreen } from './fullscreen.js'
 import { advanceRest, startRest } from './player/rest.js'
 
@@ -27,6 +27,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
   const seat = { x: 0, y: 1.295, z: 1.63, yaw: 0, pitch: deskPitch }
   const player = { ...seat }
   const stick = { x: 0, y: 0, id: null }
+  const gait = { steps: 0, pace: 0, stride: 0 }
   let walking = false,
     resting = null,
     prompt = null,
@@ -36,10 +37,10 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
     drag = null,
     hover = null,
     distance = 0,
-    bob = 0,
     baseFov = 0
   const state = {
     player,
+    gait,
     get walking() {
       return walking
     },
@@ -62,6 +63,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
   const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root)]
   const touch = window.matchMedia('(pointer: coarse)')
   function resize(aspect) {
+    if (stick.id !== null) stopStick()
     camera.aspect = aspect
     const narrow = clamp((1.65 - aspect) / 1.2, 0, 1)
     const oldPitch = seat.pitch
@@ -109,6 +111,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
   function clear() {
     hover = null
     drag = null
+    gait.pace = gait.stride = 0
     stopStick()
     keys.clear()
     view.classList.remove('action')
@@ -118,7 +121,6 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
   function changeRest() {
     if (manual.open || (!resting && (!prompt || restButton.hidden))) return
     clear()
-    bob = 0
     restButton.hidden = true
     restMotion = reduced.checked ? null : startRest(camera, resting ?? prompt, !resting, restMotion)
     if (resting) {
@@ -280,28 +282,33 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
       else computer.open()
     }
   })
-  view.addEventListener('lostpointercapture', () => {
-    drag = null
-  })
+  for (const type of ['lostpointercapture', 'pointercancel']) {
+    view.addEventListener(type, (e) => {
+      if (e.pointerId === drag?.id) drag = null
+    })
+  }
   const stickMove = (e) => {
     if (e.pointerId !== stick.id) return
-    const rect = joy.getBoundingClientRect()
-    const x = e.clientX - rect.x - rect.width / 2,
-      y = e.clientY - rect.y - rect.height / 2
-    const radius = rect.width * 0.325
-    const max = Math.max(radius, Math.hypot(x, y))
-    stick.x = x / max
-    stick.y = y / max
+    steer(stick, e.clientX - stick.cx, e.clientY - stick.cy)
+    const radius = stick.radius
     joy.firstElementChild.style.transform = 'translate(' + stick.x * radius + 'px,' + stick.y * radius + 'px)'
   }
   joy.addEventListener('pointerdown', (e) => {
-    if (stick.id !== null) return
+    if (stick.id !== null || e.button !== 0) return
+    const rect = joy.getBoundingClientRect()
+    stick.cx = rect.x + rect.width / 2
+    stick.cy = rect.y + rect.height / 2
+    stick.radius = rect.width * 0.325
     stick.id = e.pointerId
     joy.setPointerCapture(e.pointerId)
     stickMove(e)
   })
   joy.addEventListener('pointermove', stickMove)
-  joy.addEventListener('lostpointercapture', stopStick)
+  for (const type of ['lostpointercapture', 'pointercancel', 'pointerup']) {
+    joy.addEventListener(type, (e) => {
+      if (e.pointerId === stick.id) stopStick()
+    })
+  }
   const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
   function update(dt) {
     // High polling-rate mice can deliver several events per frame. Test
@@ -315,14 +322,14 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
       if (walking && !resting && !restMotion) {
         const forward = axis('KeyW', 'KeyS') - stick.y
         const side = axis('KeyD', 'KeyA') + stick.x
-        const speed = (dt * 2.15) / Math.max(1, Math.hypot(forward, side))
+        const speed = (dt * walkSpeed) / Math.max(1, Math.hypot(forward, side))
         const sin = Math.sin(player.yaw),
           cos = Math.cos(player.yaw)
         const { x, z } = player
         movePlayer(player, (side * cos - forward * sin) * speed, (-forward * cos - side * sin) * speed, obstacles)
         const walked = Math.hypot(x - player.x, z - player.z)
         distance += walked
-        bob = lerp(bob, walked > 0 ? 0.021 : 0, 1 - Math.exp(-dt * 11))
+        advanceGait(gait, walked, dt)
       }
     }
     const busy = !walking || !!transition || !!restMotion || manual.open || !!resting
@@ -337,7 +344,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
       }
       restButton.hidden = !target
     }
-    const offset = walking && !reduced.checked ? Math.sin(distance * 8) * bob : 0
+    const offset = walking && !reduced.checked ? -0.012 * gait.pace * Math.cos(gait.steps * Math.PI * 2) : 0
     if (restMotion && !reduced.checked) {
       if (advanceRest(restMotion, camera, player, baseFov, dt)) restMotion = null
       return

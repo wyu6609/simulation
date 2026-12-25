@@ -21,7 +21,7 @@ test('mirror tracks the eye and reveals the walking player without obstructing f
   const eye = new THREE.PerspectiveCamera()
   eye.rotation.y = -Math.PI / 2
   assert.equal(surface.position.z, 5.87)
-  const state = { walking: true, distance: 0, player: { x: 5.6, z: 5.87 } }
+  const state = { walking: true, gait: { steps: 0, pace: 0, stride: 0 }, player: { x: 5.6, z: 5.87 } }
   let passes = 0
   const renderer = {
     getRenderTarget: () => null,

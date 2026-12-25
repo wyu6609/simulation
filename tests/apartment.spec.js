@@ -366,6 +366,12 @@ test.describe('touch', () => {
       stick.y = y
       await touch('touchMove', [stick, look])
       const walked = await patch(page)
+      // Another fingertip losing capture must not cancel either active touch.
+      await page.evaluate(() => {
+        for (const id of ['view', 'joy']) {
+          document.getElementById(id).dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: 998 }))
+        }
+      })
       look.x -= 125
       await touch('touchMove', [stick, look])
       await expect.poll(() => patch(page), { timeout: 8000 }).not.toEqual(walked)
@@ -381,6 +387,9 @@ test.describe('touch', () => {
     } finally {
       await touch('touchEnd')
     }
+    const released = await page.locator('#joy span').boundingBox()
+    expect(released.x + released.width / 2).toBeCloseTo(x, 0)
+    expect(released.y + released.height / 2).toBeCloseTo(y, 0)
     await page.locator('#pose').tap()
     await expect(page.locator('#joy')).toBeHidden()
     await waitForMonitor(page)

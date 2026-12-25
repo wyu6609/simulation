@@ -2,13 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as THREE from 'three'
 import { createPlayerBody } from '../src/player/body.js'
-import { restSpots } from '../src/navigation.js'
+import { advanceGait, restSpots, walkSpeed } from '../src/navigation.js'
 
 function setup() {
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(75, 390 / 844, 0.018, 3000)
   const update = createPlayerBody(scene)
-  const state = { walking: false, transition: null, distance: 0, player: { x: 0, z: 1.63 } }
+  const state = { walking: false, transition: null, gait: { steps: 0, pace: 0, stride: 0 }, player: { x: 0, z: 1.63 } }
   const mesh = (name) => scene.getObjectByName(name)
   const position = (name) => mesh(name).getWorldPosition(new THREE.Vector3())
   function frame(time = 0) {
@@ -102,12 +102,50 @@ test('lying on the bed reclines the whole body toward the footboard and getting 
   }
 })
 
+test('a planted foot stays on its mark at slow and full walking speeds', () => {
+  for (const speed of [0.36, 1.2, walkSpeed, -walkSpeed]) {
+    const { state, frame, position } = setup()
+    state.walking = true
+    let lastStep, contact
+    for (let i = 0; i <= 150; i++) {
+      const dz = speed / 60
+      advanceGait(state.gait, Math.abs(dz), 1 / 60)
+      state.player.z -= dz
+      frame(i / 60)
+      if (i < 40) continue
+      const step = Math.floor(state.gait.steps)
+      const foot = position(step % 2 ? 'Right Air Max' : 'Left Air Max')
+      if (lastStep !== step) contact = foot
+      assert.ok(Math.abs(foot.y) < 0.003, `speed ${speed}, height ${foot.y}`)
+      assert.ok(foot.distanceTo(contact) < 0.002, `speed ${speed}, slip ${foot.distanceTo(contact)}`)
+      lastStep = step
+    }
+  }
+})
+
+test('the shoes stay separated and clear of the floor while shuffling and reversing', () => {
+  const { state, frame, position } = setup()
+  state.walking = true
+  for (const angle of [0, Math.PI, Math.PI / 4, -Math.PI / 4, Math.PI * 0.75]) {
+    for (let i = 0; i < 60; i++) {
+      const distance = walkSpeed / 60
+      advanceGait(state.gait, distance, 1 / 60)
+      state.player.x += Math.cos(angle) * distance
+      state.player.z += Math.sin(angle) * distance
+      frame(i / 60)
+      const left = position('Left Air Max'), right = position('Right Air Max')
+      assert.ok(right.x - left.x > 0.115, `shoe clearance ${right.x - left.x}`)
+      assert.ok(Math.abs(Math.min(left.y, right.y)) < 0.004, `heights ${left.y}, ${right.y}`)
+    }
+  }
+})
+
 test('during a stride each arm swings opposite its leg and one foot stays planted', () => {
   const { state, frame, position } = setup()
   state.walking = true
   for (let i = 0; i <= 78; i++) {
-    state.distance = i * 0.02
-    state.player.z = 2 - state.distance
+    advanceGait(state.gait, i ? 0.02 : 0, 1 / 60)
+    state.player.z = 2 - i * 0.02
     frame(i / 60)
     if (i < 35) continue
     const left = position('Left Air Max'),

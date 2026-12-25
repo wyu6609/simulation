@@ -1,5 +1,26 @@
 const radius = 0.2
 export const stepLength = 0.52
+export const walkSpeed = 2.15
+
+// Measure both axes together so a diagonal thumb movement can't outrun WASD.
+export function steer(stick, dx, dy) {
+  const length = Math.hypot(dx, dy)
+  const dead = 0.16
+  const travel = Math.max(0, Math.min(1, (length / stick.radius - dead) / (1 - dead)))
+  const gain = length ? travel * (0.75 + 0.25 * travel) / length : 0
+  stick.x = dx * gain
+  stick.y = dy * gain
+}
+
+// Only distance actually covered after collision resolution can cause a
+// footfall. Shorten the stride for small adjustments with the thumbstick.
+export function advanceGait(gait, walked, dt) {
+  const pace = Math.min(1, walked / Math.max(0.001, dt * walkSpeed))
+  const scale = 0.3 + 0.7 * pace
+  gait.steps += walked / (stepLength * scale)
+  gait.pace += (pace - gait.pace) * (1 - Math.exp(-dt * 16))
+  gait.stride += ((walked ? scale : 0) - gait.stride) * (1 - Math.exp(-dt * 21))
+}
 
 // Eye, pelvis and gaze are independent so looking around never swivels
 // the player's body through the cushions, counter or headboard.

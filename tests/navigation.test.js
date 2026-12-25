@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { createInterior } from '../src/interior.js'
-import { atCouch, atFrontDoor, movePlayer, nearbyRest, restSpots } from '../src/navigation.js'
+import { advanceGait, atCouch, atFrontDoor, movePlayer, nearbyRest, restSpots, steer, stepLength, walkSpeed } from '../src/navigation.js'
 import { hammockPost } from '../src/hammocks.js'
 
 const obstacles = [
@@ -13,6 +13,34 @@ const obstacles = [
 ]
 const spawn = () => ({ x: 0.76, z: 2.02 })
 const radius = 0.2
+
+test('small touches are stationary and diagonal travel has a circular speed limit', () => {
+  for (const radius of [26, 30, 35]) {
+    const stick = { radius }
+    let previous = 0
+    for (let i = 0; i <= 125; i++) {
+      steer(stick, 0.6 * radius * i / 100, -0.8 * radius * i / 100)
+      const speed = Math.hypot(stick.x, stick.y)
+      assert.ok(speed >= previous - 1e-9 && speed <= 1 + 1e-9)
+      if (i < 16) assert.equal(speed, 0)
+      if (i >= 100) assert.ok(Math.abs(speed - 1) < 1e-9)
+      assert.ok(Math.abs(4 * stick.x + 3 * stick.y) < 1e-9)
+      previous = speed
+    }
+  }
+})
+
+test('cadence follows travel across frame rates and ends at the last real footfall', () => {
+  for (const hz of [15, 30, 60, 120]) {
+    const gait = { steps: 0, pace: 0, stride: 0 }
+    for (let i = 0; i < hz; i++) advanceGait(gait, walkSpeed / hz, 1 / hz)
+    assert.ok(Math.abs(gait.steps * stepLength - walkSpeed) < 1e-7)
+    const contacts = gait.steps
+    for (let i = 0; i < hz; i++) advanceGait(gait, 0, 1 / hz)
+    assert.equal(gait.steps, contacts)
+    assert.ok(gait.pace < 1e-6 && gait.stride < 1e-6)
+  }
+})
 
 function at(player, x, z, label) {
   const error = Math.hypot(player.x - x, player.z - z)

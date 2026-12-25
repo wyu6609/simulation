@@ -44,10 +44,14 @@ export function createPlayerBody(scene) {
     const rest = 1 - speed
     const stool = resting === restSpots.stool
     const floor = (1 - standing) * (stool ? 0.23 : resting === restSpots.toilet ? 0.014 : 0)
+    // Widen the stance for a shuffle. Limit inward travel so the shoes
+    // never cross when moving sideways or reversing a diagonal.
+    const spread = 0.137 + 0.057 * Math.abs(sideways) * speed
+    const lateral = clamp(sideways * stride, 0.081 - spread, spread - 0.081)
     end.set(
       lerp((stool ? -0.31 : -0.52) + side * 0.038, -0.06 * rest - forward * stride, standing),
       sole + lift + floor - height,
-      lerp(side * 0.178, side * 0.137 - 0.32 * sideways * stride, standing),
+      lerp(side * 0.178, side * spread - lateral, standing),
     )
     const thigh = -knee.position.y
     const calf = -ankle.position.y
@@ -65,16 +69,19 @@ export function createPlayerBody(scene) {
     articulate(hip, knee, ankle)
   }
 
-  function arm(limb, side, stride, standing, reach, time) {
+  function arm(limb, side, phase, standing, reach, time) {
     const { shoulder, elbow, wrist, upper, lower, hand } = limb
-    // Relaxed hands swing opposite the legs while the elbows stay bent.
+    // The upper arm leads. A small phase lag keeps the forearm and wrist
+    // swinging through the instant the heel touches down.
+    const stride = 0.25 * speed * cos(phase)
+    const follow = forward * speed * cos(phase - 0.34)
     shoulder.rotation.set(
-      -side * (0.084 + 0.074 * speed) - 0.2 * sideways * stride,
+      -side * (0.084 + 0.045 * speed) - 0.22 * sideways * stride,
       0,
       -0.04 + forward * stride * 1.35 + 0.012 * sin(time * 1.63),
     )
-    elbow.rotation.set(0.095 * side * (1 - speed), 0, -0.39 - 0.1 * speed + 0.24 * forward * stride)
-    wrist.rotation.set(0, side * 1.23, -0.04 - 0.16 * forward * stride)
+    elbow.rotation.set(0.095 * side * (1 - speed), 0, -0.39 - 0.1 * speed + 0.096 * follow)
+    wrist.rotation.set(0, side * 1.23, -0.04 - 0.05 * forward * speed * cos(phase - 0.59))
     const keys = side === 1
     hand.morphTargetInfluences[1] = keys ? 0 : reach
     if (standing === 1) {
@@ -154,7 +161,7 @@ export function createPlayerBody(scene) {
   }
 
   return function update(camera, state, time, dt) {
-    const { player, walking, distance, transition, restMotion } = state
+    const { player, walking, gait, transition, restMotion } = state
     const resting = restMotion?.spot ?? state.resting
     const seated = restMotion?.progress ?? (resting ? 1 : 0)
     const standing = !walking ? 0 : transition ? smoothstep(transition.t, 0, 0.49) : 1 - seated
@@ -179,7 +186,7 @@ export function createPlayerBody(scene) {
       forward = lerp(forward, f, speed < 0.05 ? 1 : ease)
       sideways = lerp(sideways, s, speed < 0.05 ? 1 : ease)
     }
-    speed = free ? lerp(speed, clamp(travel / Math.max(dt * 1.8, 0.001), 0, 1), ease) : 0
+    speed = free ? gait.pace : 0
     if (speed < 0.001) speed = 0
     const inBed = resting === restSpots.bed
     const socks = inBed && seated > 0.02
@@ -191,8 +198,8 @@ export function createPlayerBody(scene) {
     }
     if (inBed && seated > 0) return recline(camera, time, facing, seated)
 
-    const phase = (distance / (2 * stepLength)) % 1
-    const height = lerp(resting?.height ?? 0.599, 0.902 - speed * (0.014 + 0.014 * cos(4 * PI * phase)), standing)
+    const phase = (gait.steps / 2) % 1
+    const height = lerp(resting?.height ?? 0.599, 0.902 - speed * (0.016 + 0.016 * cos(4 * PI * phase)), standing)
     const offset = lerp(0.195, 0.204, standing)
     root.position.set(camera.position.x + offset * sin(facing), height, camera.position.z + offset * cos(facing))
     root.rotation.set(0, facing - PI / 2, 0)
@@ -210,11 +217,11 @@ export function createPlayerBody(scene) {
       const swing = Math.max(0, 2 * step - 1)
       // During stance the shoe travels back exactly as far as the camera
       // travels forward. Swing it clear of the floor on the return.
-      const stride = speed * stepLength * (step < 0.5 ? 0.5 - 2 * step : smoothstep(swing, 0, 1) - 0.5)
+      const stride = free ? gait.stride * stepLength * (step < 0.5 ? 0.5 - 2 * step : smoothstep(swing, 0, 1) - 0.5) : 0
       const lift = 0.086 * speed * sin(PI * swing)
-      const tilt = 0.16 * speed * sin(2 * PI * swing)
+      const tilt = 0.14 * speed * forward * sin(2 * PI * swing)
       leg(limb, side, stride, lift, tilt, standing, height, resting)
-      arm(limb, side, stride, release, reach, time)
+      arm(limb, side, step * 2 * PI, release, reach, time)
     }
   }
 }

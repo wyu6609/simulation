@@ -59,7 +59,7 @@ test('the eye stays clear of the jacket when reclining, reversing and getting up
   const center = new THREE.Vector2()
   const spot = restSpots.bed
   const camera = view()
-  const state = { walking: true, player: { ...home }, distance: 0 }
+  const state = { walking: true, player: { ...home }, gait: { steps: 0, pace: 0, stride: 0 } }
   for (const interrupt of [0.16, 0.48, 0.66, 0.9, 1]) {
     for (const entering of [true, false]) {
       const motion = startRest(camera, spot, entering, state.restMotion)

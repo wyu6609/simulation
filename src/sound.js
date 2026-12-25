@@ -1,5 +1,3 @@
-import { stepLength } from './navigation.js'
-
 const ambience = ['city', 'wind', 'rain']
 const steps = ['step0', 'step1', 'step2', 'step3']
 const url = (name) => './audio/' + name + (steps.includes(name) ? '.wav' : '.mp3')
@@ -138,10 +136,10 @@ export function createSound() {
     if (mixer) sync()
   })
 
-  function update({ walking, distance, transition, player }, outside, time) {
+  function update({ walking, gait, transition, player }, outside, time) {
     // Use the same foot contacts as the body animation, never wall-clock
     // time or held keys. Pushing against a wall produces no footsteps.
-    const step = Math.floor(distance / stepLength)
+    const step = Math.floor(gait.steps)
     const landed = step !== lastStep && walking && !transition
     lastStep = step
     if (!mixer || !audible()) return
