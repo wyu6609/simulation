@@ -171,7 +171,7 @@ test('hammock cats outside the portrait view return on turn or reaction', () => 
   assert.ok(root.visible)
 })
 
-test('both hammock rigs clear the phone desk view but still draw on a turn, rotation or mirror pass', () => {
+test('both hammock rigs return on a turn or rotation and stay hidden behind the bathroom wall', () => {
   const scene = new T.Scene()
   const cats = createCats(scene).cats.filter(cat => cat.hammock)
   const { camera, apply } = room(undefined, cats)
@@ -211,7 +211,37 @@ test('both hammock rigs clear the phone desk view but still draw on a turn, rota
   camera.updateProjectionMatrix()
   assert.equal(visibleRigs(), 2)
   alignReflection(camera, new T.Vector3(6, 1.62, 6.6))
-  assert.equal(visibleRigs(true), 2)
+  assert.equal(visibleRigs(true), 0, 'the mirror frustum extends behind the partition')
+})
+
+test('an oblique reflection keeps the island through the opening and skips the hidden desk and skyline', () => {
+  const scene = new T.Scene()
+  const structure = new T.Group()
+  structure.name = 'Apartment'
+  const companion = new T.Group()
+  companion.name = 'Companion'
+  const exterior = new T.Group()
+  const details = [new T.Group(), new T.Mesh(), new T.Mesh()]
+  const disabled = new T.Mesh()
+  disabled.visible = false
+  scene.add(structure, companion, exterior, ...details, disabled)
+  const desk = { geometry: { boundingBox: bounds(-1, 0, 0.15, 1, 1.55, 1.03) } }
+  const { apply } = createVisibility(scene, { solids: [desk], details: [...details, disabled] }, exterior)
+  const camera = new T.PerspectiveCamera()
+  alignReflection(camera, new T.Vector3(6, 1.62, 6.6))
+  const frustum = apply(camera, false, true)
+  assert.ok(frustum.intersectsBox(desk.geometry.boundingBox), 'ordinary camera culling alone would draw the desk')
+  assert.ok(companion.visible && !desk.visible && !exterior.visible)
+  assert.ok(details.every(part => !part.visible), 'skip the chassis, labels and LEDs together')
+  apply(camera, true, true)
+  assert.ok(desk.visible && details.every(part => part.visible), 'shadow baking includes hidden desk geometry')
+  apply(camera, false, true)
+  camera.position.set(0, 1.62, 2.5)
+  camera.lookAt(0, 1, 0.5)
+  camera.updateProjectionMatrix()
+  apply(camera)
+  assert.ok(desk.visible && details.every(part => part.visible) && exterior.visible, 'restore the main view')
+  assert.ok(!disabled.visible, 'preserve an already hidden detail')
 })
 
 test('held and perched cats use their current positions until back in their hammocks', () => {

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { finishCode, finishFurniture } from './furnitureMaterial.js'
 import { bedroom, bed, bedside } from './bedroomLayout.js'
 import { createBedroom } from './bedroom.js'
 import { createDesktop } from './bedroomDesk.js'
@@ -104,7 +105,7 @@ function builder(scene, fixtures) {
   })
   function batch(material) {
     const name = material === solid ? area : material === glow ? 'Light fixtures' : 'Contact shadows'
-    if (!batches.has(name)) batches.set(name, { material, xyz: [], rgb: [], n: [], ix: [], switches: {} })
+    if (!batches.has(name)) batches.set(name, { material, xyz: [], rgb: [], n: [], ix: [], finishes: [], switches: {} })
     return batches.get(name)
   }
   function dim(data, name, start, r, g, b) {
@@ -120,6 +121,8 @@ function builder(scene, fixtures) {
     normalMatrix.getNormalMatrix(matrix)
     const p = g.attributes.position,
       n = g.attributes.normal
+    const code = material === solid && finishCode(area, c, sx, sy, sz)
+    if (code) data.finishes.push([first, p.count, code])
     for (let i = 0; i < p.count; i++) {
       pos.fromBufferAttribute(p, i)
       if (radius) {
@@ -267,6 +270,7 @@ function builder(scene, fixtures) {
       if (data.n.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(data.n, 3))
       g.computeBoundingBox()
       const mesh = new THREE.Mesh(g, name === 'Granite counters' ? graniteMaterial(g) : material)
+      finishFurniture(mesh, data.finishes)
       mesh.name = name
       mesh.receiveShadow = material === solid
       mesh.matrixAutoUpdate = false
@@ -431,7 +435,9 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   }
   const plaster = 0xeee9df, whiteTrim = 0xf8f7f1, ceiling = 0xfbf9f2
   const nickel = 0xa2a5a9, oak = 0xb78c64, oat = 0xdac7aa, linen = 0xf4eee1, olive = 0x829281
+  const walls = []
   function wall(x, z, w, d, c = plaster, height = 2.85, pocket = false) {
+    walls.push({ x, z, w, d })
     if (pocket) {
       // Two finished faces around the sliding panel behind the cat pole.
       for (const side of [-1, 1]) {
@@ -610,7 +616,8 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   cyl(ink, entry, 1.547, exitWall - 0.104, 0.017, 0.04, 1, [pi / 2, 0, 0])
   box(nickel, entry - 0.414, 1.023, exitWall - 0.156, 0.174, 0.028, 0.064, 0.01)
   // Frosted flush mounts. Feather the light into the existing static batch.
-  for (const [entry, z] of [[4.2, 5.16], [4.2, 6.89], [exitX, kitchenBack + 0.7], [exitX, exitWall - 1.06]]) {
+  const mounts = [[4.2, 5.16], [4.2, 6.89], [exitX, kitchenBack + 0.7], [exitX, exitWall - 1.06]]
+  for (const [entry, z] of mounts) {
     cyl(nickel, entry, 2.831, z, 0.166, 0.038)
     cyl(0xffe4ae, entry, 2.788, z, 0.124, 0.049, 1.225, null, true, 16, true)
     cyl(0xfff4d6, entry, 2.75, z, 0.061, 0.027, 2.035, null, true, 16)
@@ -960,6 +967,7 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   zone('Bedroom')
   createBedroom({ ...draw, block, plant, print })
   const lightColors = finish()
+  scene.getObjectByName('Apartment').userData.plan = { walls, mounts }
   // Parenting the lift to this batch keeps room culling in sync with the desk.
   const lift = movable(scene.getObjectByName('Bedroom'), 'Bedroom desktop', part => createDesktop(part, plant))
   lift.children.find(mesh => mesh.material.isMeshLambertMaterial).castShadow = true

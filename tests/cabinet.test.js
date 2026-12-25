@@ -12,6 +12,7 @@ test('the medicine cabinet opens over the counter and can be closed by targeting
   const mirror = createMirror(scene, false)
   const cabinet = createCabinetDoor(scene, false, mirror)
   const door = scene.getObjectByName('Medicine cabinet')
+  assert.equal(door.children.length, 3, 'one panel, one trim batch and one mirror')
   const player = { x: 6.37, y: 1.62, z: 6.04, yaw: -0.675, pitch: 0 }
   assert.equal(cabinet.nearby({ ...player, x: 5 }), null)
   assert.equal(cabinet.nearby({ ...player, yaw: Math.PI }), null)
@@ -19,7 +20,8 @@ test('the medicine cabinet opens over the counter and can be closed by targeting
   cabinet.toggle()
   for (let i = 0; i < 30; i++) {
     cabinet.update(1 / 60, false)
-    const bounds = new THREE.Box3().setFromObject(door)
+    // Check the actual moving vertices, not the empty space between hinges and handle.
+    const bounds = new THREE.Box3().setFromObject(door, true)
     assert.ok(bounds.min.x > 6.73 && bounds.max.x < 7.246)
     assert.ok(bounds.min.y > 1.14 && bounds.max.y < 2.15)
   }

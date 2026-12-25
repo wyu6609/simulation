@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { aimMirror } from './mirror.js'
 
 const hingeX = 7.216, hingeZ = 5.315, height = 1.645
@@ -12,18 +13,19 @@ export function createCabinetDoor(scene, touch, mirror) {
   door.name = 'Medicine cabinet'
   door.position.set(hingeX, height, hingeZ)
   scene.add(door)
-  const trim = new THREE.MeshLambertMaterial({ color: 0xc8d1d3 })
-  function box(x, y, z, w, h, d, material = trim) {
-    const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material)
-    part.position.set(x, y, z)
-    door.add(part)
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(width, 0.984, 0.018), new THREE.MeshLambertMaterial({ color: 0xffffff }))
+  panel.position.x = -width / 2
+  // Both hinges, the two standoffs and the grip share one finish and pivot.
+  const parts = []
+  function box(x, y, z, w, h, d) {
+    parts.push(new THREE.BoxGeometry(w, h, d).translate(x, y, z))
   }
-  box(-width / 2, 0, 0, width, 0.984, 0.018, new THREE.MeshLambertMaterial({ color: 0xffffff }))
   for (const side of [-1, 1]) {
     box(-0.003, side * 0.358, -0.006, 0.016, 0.064, 0.02)
     box(-0.459, side * 0.054, 0.023, 0.012, 0.013, 0.03)
   }
   box(-0.459, 0, 0.039, 0.014, 0.126, 0.012)
+  door.add(panel, new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ color: 0xc8d1d3 })))
 
   // The outer face is glass. The solid white panel forms the interior.
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(2 * halfGlass, 0.963),

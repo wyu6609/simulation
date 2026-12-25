@@ -13,6 +13,27 @@ const bedroomDoor = opening(bedroomDoorX, 2.2, 3.6)
 const foyer = opening(3.45, 4.56, 6.44)
 const bathroomDoor = opening(bathroomDoorX, 5.4, 6.56)
 const glass = new THREE.Box3(new THREE.Vector3(-3.48, -0.03, -0.08), new THREE.Vector3(bedroom.right + 0.05, 2.9, 0.08))
+const loungeWindow = glass.clone()
+loungeWindow.max.x = 3.45
+// Includes the swivelling chair, both monitors, the tower and the slings.
+const workstation = new THREE.Box3(new THREE.Vector3(-1.4, -0.1, -0.1), new THREE.Vector3(1.6, 2.1, 2.2))
+
+// A mirror's wide frustum can include the kitchen door and the desk even
+// when every ray to the desk hits the wall. Project the jambs past the wall,
+// keeping the widest span over the full depth of the object.
+function throughOpening(eye, box, gap) {
+  const wall = (gap.min.x + gap.max.x) / 2
+  if (eye.x <= wall || box.max.x > wall) return true
+  const near = (wall - box.max.x) / (eye.x - wall)
+  const far = (wall - box.min.x) / (eye.x - wall)
+  const left = gap.min.z - eye.z, right = gap.max.z - eye.z
+  return box.max.z >= gap.min.z + Math.min(left * near, left * far) &&
+    box.min.z <= gap.max.z + Math.max(right * near, right * far)
+}
+function inReflection(eye, box) {
+  return throughOpening(eye, box, bathroomDoor) && throughOpening(eye, box, foyer)
+}
+
 // Reject objects below the window sill or completely hidden behind the
 // desktop. Bound the rays through the entire box, including its far edge.
 export function belowDesk(eye, { min, max }) {
@@ -55,6 +76,10 @@ function hammockInView(frustum, center) {
 export function createVisibility(scene, desk, exterior, pocket, cats = [], bedroomPocket) {
   const structure = scene.getObjectByName('Apartment')
   const groups = [...structure.children, ...desk.solids]
+  // Textured panels, the PC internals and moving chair are separate from the
+  // baked furniture. Restore only the groups hidden by the preceding pass.
+  const deskParts = desk.details ?? []
+  const hidden = []
   const buildings = exterior.userData.buildings || []
   const bedroom = scene.getObjectByName('Bedroom')
   const bathroom = scene.getObjectByName('Bathroom')
@@ -84,6 +109,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   // Positions are already baked into world coordinates. Check the tighter
   // boxes here since the default spheres span several rooms on long meshes.
   function apply(camera, baking = false, reflected = false) {
+    while (hidden.length) hidden.pop().visible = true
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     const { x, z } = camera.position
@@ -108,18 +134,27 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     // The shoe closet is recessed beyond the kitchen's solid return.
     if (closet) closet.visible = !inBedroom && (!inBathroom || throughBath) &&
       (x >= 3.4 || z >= layout.kitchenBack) && frustum.intersectsBox(closetBounds)
+    const deskInView = !reflected || baking || (lounge && inReflection(camera.position, workstation))
+    if (!deskInView) {
+      for (const part of deskParts) if (part.visible) {
+        part.visible = false
+        hidden.push(part)
+      }
+    }
     for (const { cat, center } of hammocks) {
-      cat.root.visible = cat.held || cat.returning || (lounge && (cat.reacting || hammockInView(frustum, center)))
+      cat.root.visible = cat.held || cat.returning || (lounge && (cat.reacting || (deskInView && hammockInView(frustum, center))))
     }
     const seeStation = !inBedroom && (!inBathroom || throughBath) && (x >= 3.35 || z >= layout.kitchenBack || throughFoyer)
     for (const mesh of groups) {
       const visible = mesh === station ? seeStation : mesh === bedroom ? seeBed :
         mesh === bathroom || mesh === trays ? seeBath : lounge
       const box = mesh.geometry.boundingBox
-      mesh.visible = baking || (visible && frustum.intersectsBox(box) && !belowDesk(camera.position, box))
+      mesh.visible = baking || (visible && frustum.intersectsBox(box) && !belowDesk(camera.position, box) &&
+        (!reflected || mesh === station || inReflection(camera.position, box)))
     }
-    if (companion) companion.visible = lounge && frustum.intersectsBox(seat)
-    exterior.visible = (lounge || inBedroom) && frustum.intersectsBox(glass)
+    if (companion) companion.visible = lounge && frustum.intersectsBox(seat) && (!reflected || inReflection(camera.position, seat))
+    exterior.visible = (lounge || inBedroom) && frustum.intersectsBox(glass) &&
+      (!reflected || inReflection(camera.position, loungeWindow))
     if (exterior.visible) {
       for (const block of buildings) {
         const bounds = block.boundingBox

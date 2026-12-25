@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { finishCode, finishFurniture } from './furnitureMaterial.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { texture } from './displays.js'
@@ -23,6 +24,7 @@ function curve(geometry, radius) {
 
 function workbench(scene, area) {
   const batches = new Map()
+  const lights = []
   function zone(name) {
     area = name
   }
@@ -41,6 +43,7 @@ function workbench(scene, area) {
     const attr = new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3)
     for (let i = 0; i < attr.count; i++) attr.setXYZ(i, color.r, color.g, color.b)
     g.setAttribute('color', attr)
+    if (!lit) obj.userData.finish = finishCode(area, c)
     const name = lit ? 'Desk LEDs' : area
     if (!batches.has(name)) batches.set(name, [])
     batches.get(name).push(obj)
@@ -101,10 +104,14 @@ function workbench(scene, area) {
     }
     const solids = []
     for (const [name, batch] of batches) {
+      const finishes = []
+      let first = 0
       const geometries = batch.map((obj) => {
         // Keep reusable vertices on curved screens, tubes and fabric. Only
         // the bevelled boxes arrive as independent triangles.
         const g = obj.geometry
+        if (obj.userData.finish) finishes.push([first, g.attributes.position.count, obj.userData.finish])
+        first += g.attributes.position.count
         if (!g.index) {
           const index = new Uint16Array(g.attributes.position.count)
           for (let i = 0; i < index.length; i++) index[i] = i
@@ -122,12 +129,14 @@ function workbench(scene, area) {
       merged.matrixAutoUpdate = false
       merged.castShadow = merged.receiveShadow = merged.material === solid
       if (merged.castShadow) solids.push(merged)
+      else lights.push(merged)
+      finishFurniture(merged, finishes)
       scene.add(merged)
       for (const g of geometries) g.dispose()
     }
     return solids
   }
-  return { box, cyl, pipe, put, group, label, shadow, zone, bake }
+  return { box, cyl, pipe, put, group, label, shadow, zone, bake, lights }
 }
 
 function balcony(b) {
@@ -452,7 +461,7 @@ function peripherals(b) {
   // Aim both speakers at the chair, with the left behind the portrait panel.
   speaker(b, p, -0.908, 0.346, 0.6)
   speaker(b, p, 0.552, 0.426, -0.32)
-  return updateKeys
+  return { accessories: p, updateKeys }
 }
 
 function speaker(b, p, x, z, yaw) {
@@ -612,12 +621,12 @@ export function createDesk(scene, maps) {
     ctx.fillStyle = '#ddd9e8'
     ctx.fillText('  - +  M', 103, 44)
   })
-  b.label(scene, 0.702, 0.696, 1.025, 0.169, 0.026, ctrl)
+  const heightLabel = b.label(scene, 0.702, 0.696, 1.025, 0.169, 0.026, ctrl)
   b.zone('Gaming PC')
   const { displayPorts, updateFans, glass } = addGamingPC(b)
   b.zone('Desk')
   const { screen, portrait } = monitors(b, maps, displayPorts)
-  const updateKeys = peripherals(b)
+  const { accessories, updateKeys } = peripherals(b)
   b.zone('Desk hammocks')
   hammockMount(b)
   b.zone('MacBook')
@@ -641,6 +650,9 @@ export function createDesk(scene, maps) {
     seat,
     base, cushion,
     solids,
+    // The laptop and shared contact shadows extend into the kitchen.
+    // Only these independent draws belong entirely to the window desk.
+    details: [screen.parent, portrait.parent, glass.parent, seat, heightLabel, accessories, ...b.lights],
     update(time) {
       updateFans(time)
       updateKeys(time)

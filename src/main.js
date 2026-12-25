@@ -3,6 +3,7 @@ import { createSkyline, loadSkyline } from './skyline.js'
 import { createWeather } from './weather.js'
 import { createClock } from './clock.js'
 import { createPrecipitation } from './precipitation.js'
+import { lightApartment } from './lighting.js'
 import { createInterior } from './interior.js'
 import { createStationFlow } from './catStation.js'
 import { createCats } from './cats.js'
@@ -26,53 +27,6 @@ import { createVisibility } from './visibility.js'
 
 const view = document.querySelector('#view')
 const loading = document.querySelector('#loading')
-
-function lightApartment(scene, renderer, compact, fixtures) {
-  const ambient = new THREE.HemisphereLight(0xffefd9, 0xaca0b5, 1.95)
-  scene.add(ambient)
-  const sun = new THREE.DirectionalLight(0xffce90, 2.25)
-  sun.position.set(3, 5.2, -6)
-  sun.target.position.set(0, 0, 3)
-  scene.add(sun, sun.target)
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
-  // Cache the sun pass between furniture adjustments. Cats use contact shadows.
-  renderer.shadowMap.autoUpdate = false
-  renderer.shadowMap.needsUpdate = true
-  sun.castShadow = true
-  const shadowSize = compact ? 1024 : 2048
-  sun.shadow.mapSize.set(shadowSize, shadowSize)
-  // Cover the bedroom and the taller projection of the far entry wall.
-  Object.assign(sun.shadow.camera, { left: -9.5, right: 4.5, bottom: -5, top: 6.4, near: 0.5, far: 22 })
-  sun.shadow.normalBias = 0.009
-  sun.shadow.bias = -0.00024
-  scene.getObjectByName('Apartment').castShadow = true
-  const bounce = new THREE.DirectionalLight(0xffdcc6, 0.78)
-  bounce.position.set(-2, 2, 5)
-  scene.add(bounce)
-  const monitor = new THREE.PointLight(0x9eb5ff, 0.18, 1.5, 1.8)
-  monitor.position.set(0, 1.13, 0.82)
-  const kitchen = new THREE.PointLight(0xfff8ee, 0, 4.1, 1.65)
-  kitchen.position.set(0, 2.6, 5.8)
-  scene.add(monitor, kitchen)
-  const daylight = new THREE.Color(0xfff4dd)
-  const sunset = new THREE.Color(0xffce90)
-  const moonlight = new THREE.Color(0x80aaff)
-  const floor = scene.getObjectByName('Walnut floor').material
-  return function update({ day, night, clouds, fog, rain, snow }) {
-    // The static shadow map already projects the desk and individual window
-    // frames. The floor catches that light directly, including in moonlight.
-    const overcast = Math.max(fog, clouds, rain, snow)
-    sun.color.copy(sunset).lerp(daylight, day).lerp(moonlight, night)
-    sun.intensity = (2.38 - 1.48 * night) * (1 - 0.92 * overcast)
-    floor.specular.copy(sun.color).multiplyScalar(0.037 + 0.034 * night)
-    ambient.color.setRGB(1 - night * 0.65, 0.82 + 0.14 * day - 0.41 * night, 0.68 + day * 0.32 + 0.21 * night)
-    ambient.intensity = 1.92 - 0.73 * night - 0.12 * overcast
-    bounce.intensity = 0.79 + 0.23 * night
-    monitor.intensity = 0.2 + 0.39 * night
-    kitchen.intensity = fixtures.isOn('kitchen') ? 1.12 + 2.1 * night + 0.65 * overcast : 0
-  }
-}
 
 function createEnvironment(scene, touch, clock, layers) {
   const sky = createSkyline(scene, layers)
