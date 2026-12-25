@@ -32,7 +32,7 @@ const join = (a, b) => [...a, ...b.slice(1)]
 
 // Vary the tree order and the direction around the island. The waypoints
 // guide the splines through the open bedroom, foyer and bathroom doors.
-function* routes(random, pocket, bedroomPocket) {
+function* routes(random, position, pocket, bedroomPocket) {
   const fridge = [-2.06, 6.12]
   const bath = [
     [bathroomDoorX - 0.69, 5.94],
@@ -46,31 +46,26 @@ function* routes(random, pocket, bedroomPocket) {
     const bedside = [4.17, 1.48 + random() * 0.53]
     yield { points: first.approach, tree: first }
     yield { points: join(reverse(first.approach), pole.approach), tree: pole }
-    // Decide after the last perch. If shut, turn back in the lounge and
-    // keep the same stop for the return even if the door opens meanwhile.
-    const bed = [lounge, [1.15, 2.51], [2.52, 2.87]]
-    if (!bedroomPocket || bedroomPocket.open) bed.push([3.55, 2.9], [4.1, 2.64], bedside)
-    yield { points: [pole.approach.at(-1), [2.02, 2.36], ...bed.slice(2)] }
-    yield { points: join(reverse(bed), second.approach), tree: second }
+    // Start the return from the exact waiting spot if nobody opens the door.
+    const bed = [lounge, [1.15, 2.51], [2.52, 2.87], [3.55, 2.9], [4.1, 2.64], bedside]
+    yield { points: [pole.approach.at(-1), [2.02, 2.36], ...bed.slice(2)], door: bedroomPocket }
+    if (position.x < bedroomDoorX) bed.splice(3, 3, [position.x, position.z])
+    yield { points: join(reverse(bed), second.approach), door: bedroomPocket, tree: second }
 
     const exit = reverse(second.approach)
-    // With the door shut the foyer replaces the bathroom as the stop
-    // on this circuit. Use the same endpoint for the return path.
-    const visit = pocket && !pocket.open ? bath.slice(0, 1) : bath
-    const aisle = [fridge, [-1.15, 6.33], [1.42, 6.34], [2.71, 5.66], ...visit]
-    const right = [lounge, [0.69, 3.04], [1.8, 3.69], [2.05, 4.95], [2.84, 5.42], ...visit]
-    if (random() < 0.5) {
+    const aisle = [fridge, [-1.15, 6.33], [1.42, 6.34], [2.71, 5.66]]
+    const right = [lounge, [0.69, 3.04], [1.8, 3.69], [2.05, 4.95], [2.84, 5.42]]
+    const clockwise = random() < 0.5
+    if (clockwise) {
       // Continue down the sofa side instead of doubling back across the lounge.
       const points =
         second === trees[1] ? [exit[0], [-1.88, 5.06], fridge] : [...exit.slice(0, -1), ...left.slice(1)]
       yield { points }
-      yield { points: aisle }
-      yield { points: reverse(right) }
-    } else {
-      yield { points: join(exit, right) }
-      yield { points: reverse(aisle) }
-      yield { points: reverse(left) }
     }
+    yield { points: [...(clockwise ? aisle : join(exit, right)), ...bath], door: pocket }
+    const visit = position.x < bathroomDoorX ? [bath[0], [position.x, position.z]] : bath
+    yield { points: reverse([...(clockwise ? right : aisle), ...visit]), door: pocket }
+    if (!clockwise) yield { points: reverse(left) }
   }
 }
 
@@ -156,7 +151,7 @@ function* animate(pose, random, pocket, bedroomPocket) {
     yield jump(tree.top, base)
   }
 
-  for (const { points, tree } of routes(random, pocket, bedroomPocket)) {
+  for (const { points, tree, door } of routes(random, position, pocket, bedroomPocket)) {
     const curve = new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)))
     const distance = curve.getLength(),
       speed = 0.69 + random() * 0.15
@@ -171,7 +166,8 @@ function* animate(pose, random, pocket, bedroomPocket) {
     const yaw = heading(curve.getTangentAt(0, tangent))
     if (pose.yaw === undefined) pose.yaw = yaw
     else yield turn(yaw, 1, 0)
-    yield {
+    const turnedBack = yield {
+      door,
       duration,
       sample(t) {
         const u = burst ? clamp((t * duration - start) / burst, 0, 1) : 0
@@ -186,6 +182,7 @@ function* animate(pose, random, pocket, bedroomPocket) {
         pose.phase = phase + 2 * PI * (normal / 0.32 + fast / 0.47)
       },
     }
+    if (turnedBack) continue
     if (tree) yield* visit(tree)
     else {
       yield turn(pose.yaw, 0, random() < 0.68 ? 1 : 0)
@@ -209,25 +206,57 @@ export function createRoamer(shadow, random = Math.random, pocket, bedroomPocket
   let step = steps.next().value,
     elapsed = 0,
     sinceFlight = Infinity,
-    waiting = 0
+    waiting = 0,
+    request = null
   shadow.material = shadow.material.clone()
   return (root, dt, pet = 0) => {
     // Finish a jump even when petted. Hold still on the landing instead.
     // The door may have been shut after this path was chosen. Brake on
     // the correct side, with room for the muzzle, then sit until reopened.
-    const { x, z } = pose.position
-    const door = z > 2.25 && z < 3.55 ? bedroomPocket : z > 5.43 && z < 6.46 ? pocket : null
+    const door = step.door
+    const dx = door ? door.obstacle.x - pose.position.x : 0
     // Never brake for a panel sliding shut behind her after a crossing.
-    const blocked = door && (!door.open || door.offset !== 0) && (x - door.obstacle.x) * sin(pose.yaw) < 0
-    const limit = blocked ? smoothstep(Math.abs(x - door.obstacle.x), 0.41, 0.68) : 1
-    waiting = lerp(waiting, limit < 0.08 ? 1 : 0, 1 - Math.exp(-dt * 8))
-    elapsed += dt * (step.airborne ? 1 : (1 - pet) * limit * (1 - waiting))
+    const blocked = door && (!door.open || door.offset !== 0) && dx * sin(pose.yaw) > 0
+    const limit = blocked ? smoothstep(Math.abs(dx), 0.41, 0.68) : 1
+    let thanks = false, scratch = 0, scratchReach = 0
+    if (blocked && door.closed && Math.abs(dx) < 0.46 && !request) {
+      request = { time: 0, side: Math.sign(dx), yaw: pose.yaw, x: pose.position.x }
+    }
+    if (request) {
+      const ask = request
+      ask.time += dt
+      if (door.open && ask.released === undefined) {
+        thanks = true
+        ask.released = ask.time
+      }
+      // Back away along the approach before turning so the tail clears
+      // the panel. If inside, stay in the room and try again later.
+      const contact = smoothstep(ask.time, 0, 0.42)
+      const leave = Math.min(ask.released ?? Infinity, ask.side > 0 ? 7 : Infinity)
+      const release = smoothstep(ask.time - leave, 0, 0.35)
+      const align = contact * (1 - release)
+      pose.position.x = lerp(ask.x, door.obstacle.x - ask.side * 0.315, align)
+      pose.yaw = ask.yaw + shortestTurn(ask.yaw, ask.side * PI / 2) * align
+      const t = ask.time % 9
+      scratch = smoothstep(t, 0.42, 0.72) * (1 - smoothstep(t, 4.02, 4.32)) * (1 - release) * (1 - pet)
+      scratchReach = 0.315 - (door === bedroomPocket ? 0.023 : 0.034)
+      if (release === 1 && ask.released === undefined) {
+        pose.walk = pose.scurry = 0
+        pose.sit = 1
+        step = steps.next(true).value
+        elapsed = 0
+        request = null
+      } else if (release === 1) request = null
+    }
+    waiting = lerp(waiting, request || limit < 0.08 ? 1 : 0, 1 - Math.exp(-dt * 8))
+    if (request && request.time >= 0.42) waiting = 1
+    if (!request) elapsed += dt * (step.airborne ? 1 : (1 - pet) * limit * (1 - waiting))
     while (elapsed >= step.duration) {
       step.sample?.(1)
       elapsed -= step.duration
       step = steps.next().value
     }
-    step.sample?.(elapsed / step.duration)
+    if (!request) step.sample?.(elapsed / step.duration)
     root.position.copy(pose.position)
     root.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ')
 
@@ -250,6 +279,7 @@ export function createRoamer(shadow, random = Math.random, pocket, bedroomPocket
       bend: pose.bend * (1 - pause),
       stretch: pose.stretch * (1 - pause),
       scurry: pose.scurry * (1 - pause),
+      scratch, scratchReach, thanks,
     }
   }
 }

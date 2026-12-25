@@ -292,6 +292,14 @@ function sculpt(rig, id) {
   return { torso, head, ears, lids, legs, tail, heart }
 }
 
+function alignLeg(thigh, shin, foot) {
+  const hip = thigh.position, knee = shin.position, paw = foot.position
+  thigh.scale.y = hip.distanceTo(knee) / 8
+  thigh.rotation.x = Math.atan2(hip.z - knee.z, hip.y - knee.y)
+  shin.scale.y = knee.distanceTo(paw) / 8
+  shin.rotation.x = Math.atan2(knee.z - paw.z, knee.y - paw.y)
+}
+
 function poseLegs(legs, walk, sit, phase, desk, leap, scurry, bend, stretch) {
   for (const { side, front, thigh, shin, foot } of legs) {
     // Diagonal pairs alternate. Only lift a paw on its return stroke.
@@ -311,11 +319,31 @@ function poseLegs(legs, walk, sit, phase, desk, leap, scurry, bend, stretch) {
     thigh.position.set(x, shoulderY, z)
     shin.position.set(x, elbowY, elbowZ)
     foot.position.set(x, toeY, toeZ)
-    thigh.scale.y = Math.hypot(shoulderY - elbowY, z - elbowZ) / 8
-    thigh.rotation.x = Math.atan2(z - elbowZ, shoulderY - elbowY)
-    shin.scale.y = Math.hypot(elbowY - toeY, elbowZ - toeZ) / 8
-    shin.rotation.x = Math.atan2(elbowZ - toeZ, elbowY - toeY)
+    alignLeg(thigh, shin, foot)
     foot.rotation.x = -lift * 0.3
+  }
+}
+
+// Alternate little rakes down the panel. Lift the toes away on the upstroke,
+// then rest both paws against the wood for a beat before the next burst.
+function scratchPaws(legs, weight, reach, time) {
+  const t = time % 1.8
+  const burst = smoothstep(t, 0, 0.25) * (1 - smoothstep(t, 1.21, 1.55))
+  for (const { front, side, thigh, shin, foot } of legs) {
+    if (!front) continue
+    const phase = 4 * PI * t + (side > 0 ? PI : 0)
+    const pull = Math.max(0, cos(phase)) ** 2 * burst
+    const x = side * lerp(4.86, 6.8, weight)
+    const hip = thigh.position, knee = shin.position, paw = foot.position
+    hip.x = knee.x = paw.x = x
+    hip.z = lerp(hip.z, 11.7, weight)
+    // The toe tips extend 3.7 cm past the ankle at this pitch.
+    paw.z = lerp(paw.z, reach - 3.7 - 2.1 * pull, weight) + 2.8 * sin(PI * weight)
+    paw.y = lerp(paw.y, 20.6 + 4.6 * sin(phase) * burst, weight * (0.38 + 0.62 * weight))
+    knee.y = lerp(knee.y, (hip.y + paw.y) / 2 - 2.7 - pull, weight)
+    knee.z = lerp(hip.z, paw.z, 0.47) - 2.2 * sin(weight * PI)
+    foot.rotation.x = lerp(foot.rotation.x, -0.84, weight)
+    alignLeg(thigh, shin, foot)
   }
 }
 
@@ -380,11 +408,17 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
     shadow.scale.set(0.8, 0.7, 1)
   }
   let sincePet = Infinity,
+    scratchTime = 0,
     love = 0,
     startLove = 0,
     heartLift = 0,
     gaze = watching ? 0.82 : 0,
     elevation = watching ? -0.3 : 0
+  function pet() {
+    // Continue from the current pose on a repeat tap.
+    startLove = love
+    sincePet = 0
+  }
   function update(time, dt = 0, eye) {
     sincePet += dt
     const t = time + id * 4.41
@@ -397,7 +431,12 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
       scurry = 0,
       bend = 0,
       stretch = 0,
+      scratch = 0,
+      scratchReach = 0,
+      thanks = false,
     } = move ? move(root, dt, love) : { walk: 0, sit: onIsland ? 1 : 0, phase: 0 }
+    if (thanks) pet()
+    scratchTime = scratch > 0 ? scratchTime + dt : 0
     const rest = 1 - walk - sit
     const sleep = watching ? 0 : bellyUp ? 1 : rest * smoothstep(sin(t * 0.39), -0.88, -0.29) * (1 - love) * (1 - stretch)
     const breath = sin(t * (bellyUp ? 1.63 : 2.68 - id * 0.12))
@@ -413,6 +452,12 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
       lerp(12.06 + 9.7 * walk + 13.16 * sit - 2.65 * sleep + bob + 2.28 * love - bend * 2.8, 12.1, stretch) + 0.23 * breath,
       lerp(14.35 - sit * 2.9, 16.35, stretch),
     )
+    if (scratch) {
+      scratchPaws(legs, scratch, scratchReach / (0.01 * size), scratchTime)
+      head.position.y += 2.2 * scratch
+      head.position.x = 0.68 * scratch * sin(scratchTime * 4 * PI)
+      torso.rotation.z = -0.03 * scratch * sin(scratchTime * 4 * PI)
+    } else if (move) torso.rotation.z = 0
     // Miso follows the keys, lifting her head just after the typist pauses.
     const glance = onIsland ? typingActivity(time - 0.19) : 0
     const basePitch = lerp(-0.08 - sit * 0.25 + 0.31 * sleep + 0.78 * glance, 0.14, stretch)
@@ -432,7 +477,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
       const near = 1 - smoothstep(range, 1.35, watching ? 3.6 : 2.55)
       const attentive = watching ? 1 : onIsland ? love : (1 - leap) * (1 - bend) * (1 - scurry) *
         (1 - stretch) * (1 - sleep) * (1 - walk * 0.87)
-      const weight = visible * near * attentive
+      const weight = visible * near * attentive * (1 - scratch)
       const up = eye.y - root.position.y - unit * head.position.y
       const rate = 1 - Math.exp(-(watching ? 5 : 7) * dt)
       const targetYaw = clamp(heartYaw, -1.15, 1.24)
@@ -507,12 +552,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
     update,
     hammock: watching || bellyUp,
     get reacting() { return love > 0 },
-    pet() {
-      // Continue from the current pose on a repeat tap instead of snapping
-      // an already seated cat back onto all fours for a single frame.
-      startLove = love
-      sincePet = 0
-    },
+    pet,
   }
 }
 

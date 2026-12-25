@@ -93,6 +93,21 @@ test('bathroom panel stays parked until commanded and blocks from either side wh
   }
 })
 
+test('a player looking down at Bean can let her through without turning away from her', () => {
+  for (const door of [createBedroomPocket(), createPocket()]) {
+    door.toggle()
+    door.update(0, null, null, true)
+    const z = door.edge + (door.offset < 0 ? 0.46 : -0.56)
+    for (const side of [-1, 1]) {
+      const player = { x: door.obstacle.x + side, z, yaw: side * Math.PI / 2, pitch: -1.11 }
+      const cat = { x: door.obstacle.x + side * 0.315, z }
+      assert.ok(door.nearby(player, cat))
+      assert.ok(!door.nearby(player))
+      assert.ok(!door.nearby({ ...player, yaw: -player.yaw }, cat))
+    }
+  }
+})
+
 test('a person in the threshold or a cat approaching either side prevents a close', () => {
   const door = createPocket()
   assert.equal(door.canToggle(threshold), false)

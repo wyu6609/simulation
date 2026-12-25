@@ -81,7 +81,10 @@ function slidingDoor({ x, parked, jamb, width, length }) {
   function nearby(player, cat) {
     const dx = x - player.x, dz = (parked + jamb) / 2 - player.z
     const d = Math.hypot(dx, dz)
-    return Math.abs(dz) < 0.69 && d < 1.18 && Math.abs(player.pitch) < 0.95 &&
+    // Keep Open within reach while looking down at Bean's paws.
+    const waiting = !open && occupied(cat, 0.46)
+    return Math.abs(dz) < 0.69 && d < 1.18 && player.pitch < 0.95 &&
+      (player.pitch > -0.95 || waiting) &&
       -(dx * Math.sin(player.yaw) + dz * Math.cos(player.yaw)) > 0.71 * d &&
       canToggle(player, cat)
   }

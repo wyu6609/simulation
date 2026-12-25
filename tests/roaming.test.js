@@ -17,6 +17,63 @@ function roamer(random, pocket, bedroomPocket) {
   return { root, shadow, tick: (dt, pet) => move(root, dt, pet) }
 }
 
+test('Bean asks at both closed panels and resumes her rounds if ignored', () => {
+  const bath = createPocket(), bedroom = createBedroomPocket()
+  for (const door of [bath, bedroom]) {
+    door.toggle()
+    door.update(1)
+  }
+  const { root, tick } = roamer(() => 0.25, bath, bedroom)
+  const bursts = []
+  let scratching = false
+  for (let i = 0; i < 104 * 30; i++) {
+    const pose = tick(1 / 30)
+    assert.ok(!pose.thanks)
+    if (pose.scratch > 0) {
+      const { x, z } = root.position
+      const door = z < 4 ? bedroom : bath
+      assert.equal(x, door.obstacle.x - 0.315)
+      assert.ok(Math.abs(z - (door === bedroom ? 2.9 : 5.95)) < 0.16)
+      assert.ok(Math.sin(root.rotation.y) > 0.999)
+      assert.equal(pose.sit, 1)
+      assert.equal(pose.walk, 0)
+      if (!scratching) bursts.push(door)
+    }
+    scratching = pose.scratch > 0
+  }
+  assert.deepEqual(bursts, [bedroom, bath])
+  assert.ok(bath.closed && bedroom.closed)
+})
+
+test('opening during a scratch or the quiet wait gives one heart and lets Bean in', () => {
+  for (const room of ['bedroom', 'bath']) {
+    for (const delay of [1, 5]) {
+      const bath = createPocket(), bedroom = createBedroomPocket()
+      const door = room === 'bedroom' ? bedroom : bath
+      door.toggle()
+      door.update(1)
+      const { root, tick } = roamer(() => 0.25, bath, bedroom)
+      let start, hearts = 0, entered = false
+      for (let i = 0; i < 100 * 30; i++) {
+        door.update(1 / 30, null, root.position, delay === 1)
+        const pose = tick(1 / 30)
+        if (pose.scratch === 1) start ??= i
+        if (i === start + delay * 30) {
+          assert.equal(pose.scratch, delay === 1 ? 1 : 0)
+          assert.ok(door.toggle(null, root.position))
+        }
+        if (pose.thanks) hearts++
+        if (start && root.position.x > door.obstacle.x + 0.45) {
+          entered = true
+          break
+        }
+      }
+      assert.ok(entered)
+      assert.equal(hearts, 1)
+    }
+  }
+})
+
 test('a closed bedroom keeps Bean in the lounge without blocking visits to the kitchen and bath', () => {
   for (const seed of [0.25, 0.8]) {
     const bedroom = createBedroomPocket()
@@ -27,7 +84,7 @@ test('a closed bedroom keeps Bean in the lounge without blocking visits to the k
     for (let frame = 0; frame < 120 * 20; frame++) {
       tick(1 / 20)
       const { x, z } = root.position
-      if (z < 4.29) assert.ok(x < bedroomDoorX - 0.41)
+      if (z < 4.29) assert.ok(x <= bedroomDoorX - 0.315)
       if (z > 6 && x < -1.7) visits.add('kitchen')
       if (z > 6 && x > 5.4) visits.add('bath')
       if (visits.size >= 2 && z < 3.6 && x < 0) visits.add('lounge')
@@ -53,7 +110,7 @@ test('Bean waits on either side of a bedroom door closed mid-route until a manua
         const clearance = (root.position.x - bedroomDoorX) * side
         if (!door.open) {
           waited += dt
-          assert.ok(clearance > 0.35)
+          assert.ok(clearance >= (door.closed ? 0.3149 : 0.35))
           if (waited > 6) {
             assert.ok(pose.sit > 0.99 && door.closed)
             door.toggle()
@@ -79,7 +136,7 @@ test('a shut bathroom door diverts Bean through the foyer without interrupting h
       tick(1 / 20)
       const { x, z } = root.position
       if (z > 5.4) {
-        assert.ok(x < bathroomDoorX - 0.41)
+        assert.ok(x <= bathroomDoorX - 0.315)
         if (x > 4.1) passed = true
       }
       if (passed && z < 3.6 && x < 0) returned = true
@@ -104,7 +161,7 @@ test('closing mid-route leaves Bean clear of the panel in both directions', () =
         if (!paused) continue
         if (!door.open) {
           paused += dt
-          assert.ok((root.position.x - bathroomDoorX) * side > 0.35)
+          assert.ok((root.position.x - bathroomDoorX) * side >= (door.closed ? 0.3149 : 0.35))
           if (paused > 6) {
             assert.ok(pose.sit > 0.99)
             door.toggle()
