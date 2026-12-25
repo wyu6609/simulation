@@ -3,6 +3,7 @@ import { advanceGait, atFrontDoor, movePlayer, nearbyRest, restSpots, steer, wal
 import { tubTravel } from './tub.js'
 import { setupFullscreen } from './fullscreen.js'
 import { advanceRest, startRest } from './player/rest.js'
+import { createRemarks } from './remarks.js'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
 const byId = (id) => document.getElementById(id)
@@ -29,6 +30,7 @@ export function setupControls({
     sensitivity = byId('sensitivity'),
     reduced = byId('reduce')
   const keys = new Set()
+  const remark = createRemarks(byId('remark'), sound)
   const seat = { x: 0, y: 1.295, z: 1.63, yaw: 0, pitch: deskPitch }
   const player = { ...seat }
   const stick = { x: 0, y: 0, id: null }
@@ -143,6 +145,7 @@ export function setupControls({
       returnPoint = { ...player }
       resting = prompt
       Object.assign(player, resting.view)
+      if (!restMotion) remark(resting.id)
     }
     prompt = null
     resize(camera.aspect)
@@ -168,7 +171,10 @@ export function setupControls({
     prompt = null
     doorExit.hidden = restButton.hidden = true
     if (walking) computer.stand()
-    else computer.sit(reduced.checked)
+    else {
+      computer.sit(reduced.checked)
+      remark('desk')
+    }
     desk.seat.visible = walking && reduced.checked
     const start = { ...player, z: camera.position.z }
     Object.assign(player, walking ? standing : seat)
@@ -380,11 +386,13 @@ export function setupControls({
       restButton.hidden = !target
     }
     const offset = walking && !reduced.checked ? -0.012 * gait.pace * Math.cos(gait.steps * Math.PI * 2) : 0
-    if (restMotion && !reduced.checked) {
-      if (advanceRest(restMotion, camera, player, baseFov, dt)) restMotion = null
-      return
+    if (restMotion) {
+      if (reduced.checked || advanceRest(restMotion, camera, player, baseFov, dt)) {
+        restMotion = null
+        if (resting) remark(resting.id)
+      }
+      if (!reduced.checked) return
     }
-    restMotion = null
     if (transition) {
       const { start, fromFov, toFov } = transition
       transition.t += dt

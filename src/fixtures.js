@@ -21,6 +21,7 @@ function reachable(name, x, z) {
 // A toggle changes the baked spill, shade and wall halo in the existing
 // batches. No new lights, animation loop or per-frame buffer uploads.
 export function createFixtures() {
+  let revision = 0
   const switches = new Map()
   for (const [name, x, y, z, radius, label] of lights) {
     const sphere = new Sphere(new Vector3(x, y, z), radius)
@@ -44,6 +45,7 @@ export function createFixtures() {
   function toggle(name) {
     const light = switches.get(name)
     light.on = !light.on
+    revision++
     for (const { attribute, offsets, on, off } of light.parts) {
       const values = light.on ? on : off
       for (let i = 0; i < offsets.length; i++) {
@@ -74,5 +76,5 @@ export function createFixtures() {
     }
     return null
   }
-  return { isOn, bind, toggle, nearby }
+  return { isOn, bind, toggle, nearby, get revision() { return revision } }
 }

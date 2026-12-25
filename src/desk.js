@@ -273,7 +273,7 @@ function mechanicalKeyboard(b, p) {
   b.shadow(p, -0.055, 0.0068, 0.839, 0.61, 0.269)
   b.box(board, 0, 0.013, 0, 0.418, 0.026, 0.158, 0x10111c, 0.006)
   b.box(board, 0, 0.027, 0, 0.419, 0.006, 0.158, 0x252737, 0.002)
-  const rgb = texture(512, 128, (ctx, w, h) => {
+  const rgb = texture(512, 4, (ctx, w, h) => {
     const gradient = ctx.createLinearGradient(0, 0, w, 0)
     const colors = ['#ff5378', '#ffad44', '#cbfa4d', '#48ffba', '#44dbff', '#6875ff', '#c477ff', '#ff52db', '#ff5378']
     colors.forEach((color, i) => gradient.addColorStop(i / (colors.length - 1), color))

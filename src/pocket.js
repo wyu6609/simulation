@@ -57,5 +57,11 @@ export function createPocket() {
       -(dx * Math.sin(player.yaw) + dz * Math.cos(player.yaw)) > 0.71 * d &&
       canToggle(player, cat)
   }
-  return { obstacle, get offset() { return offset }, get open() { return open }, nearby, canToggle, toggle, update }
+  return {
+    obstacle, nearby, canToggle, toggle, update,
+    get offset() { return offset },
+    get edge() { return parked + offset },
+    get open() { return open },
+    get closed() { return progress === 1 },
+  }
 }

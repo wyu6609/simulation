@@ -1,0 +1,22 @@
+Driver dialogue from William Yu's Pearl Garage
+https://github.com/wyu6609/pearl-garage
+
+Short excerpts edited from public/audio and timed with src/drive/lines.js.
+Original voice rendered using Kokoro-82M (bm_lewis and bm_george).
+The simulation streams these mono clips on demand.
+
+loading.mp3: loading-screen.mp3, cues 0..0
+multiplayer.mp3: morning-simulation.mp3, cues 8 onward
+future.mp3: morning-fog.mp3, cues 4..5
+minute.mp3: last-song.mp3, cues 8..8
+score.mp3: morning-joy.mp3, cues 10 onward
+adult.mp3: morning-ticket.mp3, cues 7..8
+cereal.mp3: morning-address.mp3, cues 9 onward
+dream.mp3: plans.mp3, cues 9 onward
+lemon.mp3: morning-list.mp3, cues 1..2
+tab.mp3: witness.mp3, cues 0..1
+midnight.mp3: morning-keys.mp3, cues 7..9
+sleep.mp3: witness.mp3, cues 5..6
+secret.mp3: morning-exit.mp3, cues 8..9
+calm.mp3: one-seat.mp3, cues 0..1
+miracle.mp3: morning-detour.mp3, cues 6..7

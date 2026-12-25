@@ -505,6 +505,8 @@ function makeCat(id, material, contact, random, pocket) {
     root,
     name,
     update,
+    hammock: watching || bellyUp,
+    get reacting() { return love > 0 },
     pet() {
       // Continue from the current pose on a repeat tap instead of snapping
       // an already seated cat back onto all fours for a single frame.

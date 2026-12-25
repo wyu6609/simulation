@@ -15,12 +15,20 @@ const glass = new THREE.Box3(new THREE.Vector3(-3.48, -0.03, -0.08), new THREE.V
 const seat = new THREE.Box3(new THREE.Vector3(-0.36, -0.64, -0.29), new THREE.Vector3(0.36, 0.84, 0.76))
 seat.translate(islandSeat)
 
-export function createVisibility(scene, desk, exterior) {
+export function createVisibility(scene, desk, exterior, pocket, cats = []) {
   const structure = scene.getObjectByName('Apartment')
   const groups = [...structure.children, ...desk.solids]
   const buildings = exterior.userData.buildings || []
   const bedroom = scene.getObjectByName('Bedroom')
   const bathroom = scene.getObjectByName('Bathroom')
+  const tub = scene.getObjectByName('Tub slider')
+  // The default skinned bounds include a raised heart. These cats stay
+  // in their hammocks, so use their resting bounds until they react.
+  const hammocks = cats.filter(cat => cat.hammock).map(cat => ({
+    cat,
+    bounds: new THREE.Box3(new THREE.Vector3(-0.32, -0.08, -0.23), new THREE.Vector3(0.32, 0.36, 0.32))
+      .translate(cat.root.position),
+  }))
   const trays = scene.getObjectByName('Litter trays')
   const companion = scene.getObjectByName('Companion')
   const frustum = new THREE.Frustum()
@@ -37,12 +45,16 @@ export function createVisibility(scene, desk, exterior) {
     const inBedroom = !reflected && x > 3.55 && z < 4.29
     const inBathroom = reflected || (x > bathroomDoorX + 0.1 && z > 4.29)
     const throughBedroom = frustum.intersectsBox(bedroomDoor)
-    const throughBath = frustum.intersectsBox(bathroomDoor)
+    const throughBath = !pocket?.closed && frustum.intersectsBox(bathroomDoor)
     const throughFoyer = frustum.intersectsBox(foyer)
     const lounge = (!inBedroom || throughBedroom) && (!inBathroom || throughBath) &&
       (x < 3.55 || inBedroom || throughFoyer)
     const seeBed = !inBathroom && (x >= 3.35 || throughBedroom)
     const seeBath = !inBedroom && (x >= bathroomDoorX - 0.1 || throughBath) && (x >= 3.35 || throughFoyer)
+    if (tub) tub.visible = baking || seeBath
+    for (const { cat, bounds } of hammocks) {
+      cat.root.visible = lounge && (cat.reacting || frustum.intersectsBox(bounds))
+    }
     for (const mesh of groups) {
       const visible = mesh === bedroom ? seeBed : mesh === bathroom || mesh === trays ? seeBath : lounge
       mesh.visible = baking || (visible && frustum.intersectsBox(mesh.geometry.boundingBox))

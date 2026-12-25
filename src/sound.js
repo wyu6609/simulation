@@ -1,6 +1,7 @@
 const ambience = ['city', 'wind', 'rain']
 const steps = ['step0', 'step1', 'step2', 'step3']
 const url = (name) => './audio/' + name + (steps.includes(name) ? '.wav' : '.mp3')
+const remarkVolume = 0.48
 
 // The windows face the river at z = 0. Weather fades toward the back rooms.
 export function outdoorLevels({ windSpeed, rain, snow, fog, night }, z) {
@@ -24,22 +25,33 @@ function webAudio(context) {
     volume.gain.value = gain
     voice.connect(volume).connect(context.destination)
     voice.start()
-    return volume.gain
+    return { voice, gain: volume.gain }
   }
-  async function load(name) {
+  async function load(name, signal) {
     try {
-      const response = await fetch(url(name))
+      const response = await fetch(url(name), { signal })
       if (!response.ok) return
       buffers[name] = await context.decodeAudioData(await response.arrayBuffer())
-      if (ambience.includes(name)) layers[name] = play(name, 0, true)
+      if (ambience.includes(name)) layers[name] = play(name, 0, true).gain
     } catch {
       // Keep the other sounds available if a file is offline or unsupported.
     }
   }
   const clickReady = load('click')
-  steps.forEach(load)
-  ambience.forEach(load)
+  for (const name of [...steps, ...ambience]) load(name)
   return {
+    async say(name, signal, started) {
+      if (!buffers[name]) await load(name, signal)
+      // A mute or tab change may have happened during the decode.
+      if (signal.aborted || context.state !== 'running') return
+      const clip = play(name, remarkVolume)
+      if (!clip) return
+      started()
+      await new Promise(resolve => {
+        clip.voice.onended = resolve
+        signal.addEventListener('abort', () => clip.voice.stop(), { once: true })
+      })
+    },
     async click() {
       await clickReady
       if (context.state === 'running') play('click', 0.31)
@@ -72,6 +84,20 @@ function mediaAudio() {
     clip.play().catch(() => {})
   }
   return {
+    async say(name, signal, started) {
+      const clip = new Audio(url(name))
+      clip.volume = remarkVolume
+      const done = new Promise(resolve => {
+        clip.onended = clip.onerror = resolve
+        signal.addEventListener('abort', () => {
+          clip.pause()
+          resolve()
+        }, { once: true })
+      })
+      await clip.play()
+      started()
+      await done
+    },
     click: () => play('click'),
     step: play,
     mix(levels) {
@@ -93,7 +119,7 @@ export function createSound() {
     // In private browsing the switch still works for this visit.
   }
 
-  let mixer, lastStep = 0, nextMix = 0
+  let mixer, remark, lastStep = 0, nextMix = 0
   const audible = () => toggle.checked && !document.hidden
   function start() {
     if (!audible()) return
@@ -109,7 +135,22 @@ export function createSound() {
   }
   function sync() {
     if (audible()) start()
-    else mixer?.pause()
+    else {
+      remark?.abort()
+      mixer?.pause()
+    }
+  }
+  async function say(file, started) {
+    if (!audible()) return
+    start()
+    remark = new AbortController()
+    try {
+      await mixer?.say('remarks/' + file, remark.signal, started)
+    } catch {
+      // Captions still run when the browser blocks audio.
+    } finally {
+      remark = null
+    }
   }
   function click() {
     if (!audible()) return
@@ -148,5 +189,5 @@ export function createSound() {
     nextMix = time + 0.2
     mixer.mix(outdoorLevels(outside, player.z))
   }
-  return { click, update }
+  return { click, say, update }
 }

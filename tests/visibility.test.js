@@ -5,12 +5,13 @@ import { createInterior } from '../src/interior.js'
 import { createVisibility } from '../src/visibility.js'
 import { alignReflection, mirrorInSight } from '../src/mirror.js'
 import { restSpots } from '../src/navigation.js'
+import { createPocket } from '../src/pocket.js'
 
-function room() {
+function room(pocket, cats) {
   const scene = new T.Scene()
   createInterior(scene)
   const exterior = new T.Group()
-  const { apply } = createVisibility(scene, { solids: [] }, exterior)
+  const { apply } = createVisibility(scene, { solids: [] }, exterior, pocket, cats)
   const camera = new T.PerspectiveCamera(64, 390 / 844, 0.018, 3000)
   const shown = (name) => scene.getObjectByName(name).visible
   function look(x, z, yaw, baking = false) {
@@ -20,6 +21,41 @@ function room() {
   }
   return { apply, camera, exterior, look, shown }
 }
+
+test('only a fully closed bathroom door hides the fixtures from the hall', () => {
+  const pocket = createPocket()
+  const { look, shown } = room(pocket)
+  const eye = { x: 4.32, z: 5.87 }
+  pocket.toggle(eye)
+  for (const dt of [0, 0.31, 0.6]) {
+    pocket.update(dt, eye)
+    look(eye.x, eye.z, -Math.PI / 2)
+    assert.equal(shown('Bathroom'), dt !== 0.6)
+    assert.equal(shown('Tub slider'), dt !== 0.6)
+  }
+  look(5.6, 5.88, -Math.PI / 2)
+  assert.ok(shown('Bathroom'))
+  look(5.6, 5.88, Math.PI / 2)
+  assert.ok(!shown('Kitchen'))
+  pocket.toggle(eye)
+  pocket.update(0.1, eye)
+  look(eye.x, eye.z, -Math.PI / 2)
+  assert.ok(shown('Bathroom'))
+})
+
+test('hammock cats outside the portrait view return on turn or reaction', () => {
+  const root = new T.Group()
+  root.position.set(0.744, 0.88, 0.726)
+  const cat = { root, hammock: true, reacting: false }
+  const { look } = room(undefined, [cat])
+  look(0, 1.63, 0)
+  assert.ok(!root.visible)
+  look(0, 1.63, -0.65)
+  assert.ok(root.visible)
+  cat.reacting = true
+  look(0, 1.63, 0)
+  assert.ok(root.visible)
+})
 
 test('the shadow bake includes offscreen furniture, then only draw rooms in sight', () => {
   const { look, shown, exterior } = room()

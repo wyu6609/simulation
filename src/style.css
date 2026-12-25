@@ -300,6 +300,36 @@ dialog {
 #help:active {
   transform: translateY(2px);
 }
+#remark {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  translate: -50% 0;
+  bottom: calc(var(--bottom) + 70px);
+  width: max-content;
+  max-width: min(92%, 620px);
+  padding: 7px 13px;
+  border-radius: 6px;
+  color: var(--light);
+  background: #1b152dec;
+  font-size: clamp(13px, 1.4vw, 16px);
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+}
+@media (any-pointer: coarse) and (max-width: 680px) and (min-height: 540px) {
+  #game:has(#joy:not([hidden])) #remark {
+    bottom: calc(var(--bottom) + 124px);
+  }
+}
+@media (max-height: 500px) {
+  #remark {
+    max-width: 71%;
+    bottom: calc(var(--bottom) + 55px);
+    padding: 4px 9px;
+  }
+}
 #controls {
   bottom: var(--bottom);
   justify-content: center;
@@ -665,6 +695,7 @@ input[type='checkbox'] {
 .reading .identity,
 .reading .visit,
 .reading #help,
+.reading #remark,
 .reading #pose,
 .reading .drag,
 .reading #zoom:before {

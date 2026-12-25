@@ -13,6 +13,90 @@ test('the bathroom mirror is occluded in the bedroom and outside the foyer sight
   assert.equal(mirrorInSight({ x: 5.4, z: 6.32 }), true)
 })
 
+test('the pocket panel only obscures the mirror when it crosses the foyer sightline', () => {
+  const hall = { x: 4.02, z: 5.7 }
+  assert.ok(mirrorInSight(hall, { edge: 5.9 }))
+  assert.ok(!mirrorInSight(hall, { edge: 5.53 }))
+  assert.ok(!mirrorInSight(hall, { closed: true }))
+  assert.ok(mirrorInSight({ x: 5.74, z: 5.87 }, { closed: true, edge: 5.47 }))
+})
+
+function fixture(touch) {
+  const scene = new THREE.Scene()
+  const glass = new THREE.Group()
+  glass.name = 'Tub slider'
+  scene.add(glass)
+  const pocket = { edge: 6.4075 }, lights = { revision: 0 }
+  const mirror = createMirror(scene, touch, pocket, lights)
+  const surface = scene.getObjectByName('Vanity mirror')
+  const eye = new THREE.Vector3(5.74, 1.62, 5.87)
+  const facing = new THREE.Quaternion()
+  const previous = {}
+  let target = previous, passes = 0, prepared = 0
+  const renderer = {
+    getRenderTarget: () => target,
+    setRenderTarget(next) { target = next },
+    render() {
+      assert.notEqual(target, previous)
+      assert.equal(surface.visible, false)
+      passes++
+    },
+  }
+  function draw(now, visible = true) {
+    const before = passes
+    const rendered = mirror.render(renderer, eye, visible, () => prepared++, now, facing)
+    assert.equal(rendered, passes > before)
+    assert.equal(surface.visible, visible)
+    assert.equal(prepared, passes)
+    assert.equal(target, previous)
+    return rendered
+  }
+  return { glass, pocket, lights, mirror, eye, facing, renderer, draw }
+}
+
+test('parked reflections refresh at 15 Hz on touch and 30 Hz on desktop', () => {
+  for (const touch of [true, false]) {
+    const { draw } = fixture(touch)
+    const interval = touch ? 4 : 2
+    for (let i = 0; i < 120; i++)
+      assert.equal(draw(i * 1000 / 60), i % interval === 0)
+  }
+})
+
+test('the mirror follows movement and scene changes on the next frame', () => {
+  const { glass, pocket, lights, mirror, eye, facing, renderer, draw } = fixture(true)
+  assert.ok(draw(0))
+  assert.ok(!draw(1))
+  eye.x += 0.015
+  assert.ok(draw(2))
+  facing.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.04)
+  assert.ok(draw(3))
+  pocket.edge -= 0.1
+  assert.ok(draw(4))
+  lights.revision++
+  assert.ok(draw(5))
+  glass.position.x += 0.01
+  assert.ok(draw(6))
+  assert.ok(!draw(7, false))
+  assert.ok(draw(8))
+  assert.ok(!draw(9))
+  mirror.invalidate()
+  assert.ok(draw(10))
+  renderer.shadowMap = { needsUpdate: true }
+  assert.ok(draw(11))
+})
+
+test('a failed reflection restores the previous render target and retries immediately', () => {
+  const { renderer, draw } = fixture(true)
+  const initial = renderer.getRenderTarget()
+  const render = renderer.render
+  renderer.render = (...args) => { render(...args); throw Error('interrupted') }
+  assert.throws(() => draw(0), /interrupted/)
+  assert.equal(renderer.getRenderTarget(), initial)
+  renderer.render = render
+  assert.ok(draw(1))
+})
+
 test('mirror tracks the eye and reveals the walking player without obstructing first person', () => {
   const scene = new THREE.Scene()
   const mirror = createMirror(scene, true)

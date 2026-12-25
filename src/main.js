@@ -116,11 +116,11 @@ async function start() {
   const pocket = createPocket()
   const fixtures = createFixtures()
   const obstacles = createInterior(scene, clock, pocket, fixtures)
-  const mirror = createMirror(scene, touch)
+  const mirror = createMirror(scene, touch, pocket, fixtures)
   const desk = createDesk(scene, textures)
   const pets = createCats(scene, Math.random, pocket)
   const companion = createCompanion(scene)
-  const visibility = createVisibility(scene, desk, exterior)
+  const visibility = createVisibility(scene, desk, exterior, pocket, pets.cats)
   const typist = scene.getObjectByName('Companion')
   const player = createPlayerBody(scene)
   const light = lightApartment(scene, renderer, touch, fixtures)
@@ -146,6 +146,7 @@ async function start() {
     width = w
     height = h
     density = devicePixelRatio
+    mirror.invalidate()
     resolution.reset()
     frames.reset()
     sizeBuffer()
@@ -155,6 +156,7 @@ async function start() {
   new ResizeObserver(resize).observe(view)
   window.addEventListener('resize', resize)
   document.addEventListener('visibilitychange', () => {
+    mirror.invalidate()
     frames.reset()
     resolution.reset()
     if (!document.hidden) resize()
@@ -179,9 +181,10 @@ async function start() {
     textures.update(time)
     // The island is also visible through the bathroom doorway in the mirror.
     const inMirror = mirror.visible(camera.position, frustum)
-    if (typist.visible || inMirror) companion(time, dt)
-    mirror.render(renderer, camera.position, inMirror, visibility.apply)
-    if (inMirror) visibility.apply(camera)
+    if (typist.visible || (inMirror && !pocket.closed)) companion(time, dt)
+    if (mirror.render(renderer, camera.position, inMirror, visibility.apply, now, camera.quaternion)) {
+      visibility.apply(camera)
+    }
     renderer.render(scene, camera)
     computer.project(width, height)
   }
