@@ -380,20 +380,25 @@ function scratchPaws(legs, weight, reach, time) {
 // Sleeping belly up, forepaws tucked toward the chin and hind legs relaxed.
 function sleepingPaws(legs, breath, time, love, tucked = false) {
   for (const { side, front, thigh, shin, foot } of legs) {
-    const z = front ? 8 : -9
     const x = side * (front ? 4.5 : 6.6)
-    const knee = front ? (tucked ? 1.4 : 5) : -5
-    const curl = front ? 0.5 * love + 0.74 * Math.max(0, cos(time * 0.66 + side * 1.57)) ** 22 : 0
-    const height = (front ? 19 : 17) + 0.3 * breath + curl * 0.86
-    const pawZ = front ? (tucked ? 3 : 9) + side - 1.1 * curl : -13 + side
-    thigh.position.set(x, 10, z)
-    thigh.scale.y = Math.hypot(height - 10, knee - z) / 8
-    thigh.rotation.x = Math.atan2(z - knee, 10 - height)
-    shin.position.set(x, height, knee)
-    shin.scale.y = Math.hypot(2, pawZ - knee) / 8
-    shin.rotation.x = Math.atan2(knee - pawZ, -2)
-    foot.position.set(x, height + 2, pawZ)
-    foot.rotation.set(front ? 2.54 - 0.44 * curl : -2.7, side * 0.2, 0.1 * side)
+    const rise = 0.3 * breath
+    if (front) {
+      const curl = 0.5 * love + 0.74 * Math.max(0, cos(time * 0.66 + side * PI / 2)) ** 22
+      // Keep the elbow low so the wrist can curl without collapsing the forearm.
+      // Shadow can reach farther in the hammock, just short of his cheek.
+      const wristZ = (tucked ? 3.1 : 6.4) + 0.65 * side - 1.1 * curl
+      thigh.position.set(x, 10, 8)
+      shin.position.set(x, 16.2 + rise, tucked ? 0.6 : 2.2)
+      foot.position.set(x, 21.4 + rise + 0.86 * curl, wristZ)
+      // Roll the pads up around the toe axis (+Z), then flex at the wrist.
+      foot.rotation.set(-0.56 - 0.34 * curl, -side * 0.14, side * (PI - 0.1))
+    } else {
+      thigh.position.set(x, 10, -9)
+      shin.position.set(x, 17 + rise, -5)
+      foot.position.set(x, 19 + rise, -13 + side)
+      foot.rotation.set(-2.7, side * 0.2, 0.1 * side)
+    }
+    alignLeg(thigh, shin, foot)
   }
 }
 
