@@ -118,3 +118,27 @@ test('the bronze, granite and beds frame the plaza axis without obstructing its 
   }
   assert.equal(court.material.uniforms.promenade.value,beds.material.uniforms.promenade.value)
 })
+
+test('Safe Mode trims secondary leaf cards at distance and restores their original buffers', () => {
+  const tier = { value:3 }
+  const shore = createEsplanade({tier},river,[],true)
+  const camera = new THREE.OrthographicCamera(-800,800,500,-500,.1,900)
+  camera.updateMatrixWorld()
+  const cards = []
+  shore.traverse(mesh => { if (mesh.name.endsWith(' trees')) cards.push(mesh) })
+  const counts = value => {
+    tier.value = value
+    return cards.map(mesh => {
+      mesh.onBeforeRender(null,null,camera)
+      return mesh.count
+    })
+  }
+  const full = counts(3)
+  const versions = cards.map(m => m.instanceMatrix.version)
+  const reduced = counts(0)
+  assert.ok(reduced.every((n,i) => n>0 && n<=full[i]))
+  const total = list => list.reduce((a,b) => a+b,0)
+  assert.ok(total(reduced) < total(full)*.6)
+  assert.deepEqual(counts(2), full)
+  assert.deepEqual(cards.map(m => m.instanceMatrix.version), versions)
+})

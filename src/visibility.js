@@ -16,7 +16,44 @@ const foyer = opening(3.45, 4.56, 6.44)
 const bathroomDoor = opening(bathroomDoorX, 5.4, 6.56)
 const glass = new THREE.Box3(new THREE.Vector3(-3.48, -0.03, -0.08), new THREE.Vector3(bedroom.right + 0.05, 2.9, 0.08))
 const loungeWindow = glass.clone()
-loungeWindow.max.x = 3.45
+loungeWindow.max.x = bedroomDoorX
+
+// Both rooms share one exterior draw. A box around all the glazing can
+// cross the camera even when a solid partition hides the entire other
+// window. Clip its X span by projecting the open jambs onto the glass.
+// Allow the complete doorway during a slide and conservatively retain
+// both windows while crossing a threshold or looking through the foyer.
+function windowInSight(eye,frustum,inBedroom,throughBedroom) {
+  if (Math.abs(eye.x-bedroomDoorX)<.11 || (eye.x>bedroomDoorX && !inBedroom)) return true
+  let left = glass.min.x, right = glass.max.x
+  const wall = bedroomDoorX
+  const near = bedroomDoor.min.z, far = bedroomDoor.max.z
+  if (inBedroom) left = wall
+  else right = wall
+  // At the near jamb, no ray through the doorway can reach the glass.
+  // Beyond the far jamb, the doorway's projection has two finite edges.
+  let gapLeft = Infinity, gapRight = -Infinity
+  if (throughBedroom && eye.z>near) {
+    const dx = wall-eye.x
+    const a = wall+dx*(near-glass.max.z)/(eye.z-near)
+    const b = eye.z>far ? wall+dx*(far-glass.min.z)/(eye.z-far) :
+      inBedroom ? glass.min.x : glass.max.x
+    gapLeft = Math.max(glass.min.x,Math.min(a,b))
+    gapRight = Math.min(glass.max.x,Math.max(a,b))
+  }
+  // Bound the camera's rays on the glazing. Take the most permissive
+  // height and depth independently for each plane so tilted views and
+  // narrow slivers along either frame stay visible.
+  let start = glass.min.x, end = glass.max.x
+  for (const plane of frustum.planes) {
+    const {x,y,z} = plane.normal
+    const d = plane.constant+y*(y>0 ? glass.max.y : glass.min.y)+z*(z>0 ? glass.max.z : glass.min.z)+.005
+    if (x>.0001) start = Math.max(start,-d/x)
+    if (x<-.0001) end = Math.min(end,-d/x)
+  }
+  return start<=end && ((start<=right && end>=left) ||
+    (gapLeft<=gapRight && start<=gapRight && end>=gapLeft))
+}
 // Includes the swivelling chair, both monitors, the tower and the slings.
 const workstation = new THREE.Box3(new THREE.Vector3(-1.4, -0.1, -0.1), new THREE.Vector3(1.6, 2.1, 2.2))
 
@@ -181,6 +218,8 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const companion = scene.getObjectByName('Companion')
   const frustum = new THREE.Frustum()
   const shoreFrustum = new THREE.Frustum()
+  const shoreView = new THREE.Matrix4(), shoreEye = new THREE.Vector3()
+  let shoreCount = -1
   const vp = new THREE.Matrix4()
   const eye = new THREE.Vector3()
   const inView = box => frustum.intersectsBox(box) && !belowDesk(eye, box, frustum)
@@ -272,9 +311,15 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     }
     if (companion) companion.visible = lounge && loungeView(seat)
     exterior.visible = (lounge || inBedroom) && frustum.intersectsBox(glass) &&
-      (inBedroom || throughDoors(loungeWindow))
+      (inBedroom || throughDoors(loungeWindow)) &&
+      (reflected || windowInSight(eye,frustum,inBedroom,throughBedroom))
     if (weatherLayer) weatherLayer.visible = exterior.visible
-    if (exterior.visible) {
+    // Only the fixed shoreline bounds depend solely on the eye and
+    // projection. Doors, actors and the window test stay live above.
+    if (exterior.visible && (shoreCount !== buildings.length || !shoreView.equals(vp) || !shoreEye.equals(eye))) {
+      shoreView.copy(vp)
+      shoreEye.copy(eye)
+      shoreCount = buildings.length
       // Share the window's sight lines, never the 48 m interior far clip.
       // Plane 4 is Three's normalized far plane. Extend the copy to match
       // the Hudson camera without changing indoor or mirror visibility.

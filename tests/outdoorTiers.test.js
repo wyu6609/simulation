@@ -4,6 +4,7 @@ import * as T from 'three'
 import { createPrecipitation } from '../src/precipitation.js'
 import { createBoatTraffic } from '../src/boats.js'
 import { createManhattan } from '../src/sky/manhattan.js'
+import { riverCapture } from '../src/sky/river.js'
 import { weatherNoise } from '../src/sky/sky.js'
 
 const weather = { day:1, night:0, dusk:0, fog:0, clouds:.5, wind:2, rain:1, snow:0 }
@@ -88,4 +89,28 @@ test('landmark indices retain every front-facing facet for the apartment and ref
   camera.updateMatrixWorld()
   mesh.onBeforeRender(null,null,camera)
   assert.ok(mesh.geometry.drawRange.count>0 && mesh.geometry.drawRange.count<index.count)
+})
+
+test('the same reflection sampler resizes and refreshes on entry and exit from Safe Mode',()=>{
+  const sky = {
+    phase:{value:new T.Vector3(1,0,0)}, tier:{value:2}, resolution:{value:new T.Vector2()},
+    fog:{value:0}, gloom:{value:0},
+  }
+  const capture = riverCapture(new T.Group(),sky,-120,true)
+  const sampler = capture.texture
+  const passes = []
+  const renderer = {
+    shadowMap:{needsUpdate:true}, getRenderTarget(){return null}, getClearAlpha(){return 1},
+    getClearColor(){}, setClearColor(){}, setRenderTarget(){}, getDrawingBufferSize(v){v.set(390,844)},
+    render(){passes.push(sky.resolution.value.toArray())},
+  }
+  for(const tier of [2,0,0,2]) {
+    sky.tier.value=tier
+    capture.refresh(renderer)
+    assert.equal(capture.texture,sampler)
+    assert.deepEqual(sky.resolution.value.toArray(),[390,844])
+    assert.ok(renderer.shadowMap.needsUpdate)
+  }
+  assert.deepEqual(passes,[[1024,171],[512,85],[1024,171]])
+  capture.dispose()
 })

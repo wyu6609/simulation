@@ -11,6 +11,9 @@ export function markEmitter(material) {
   material.customProgramCacheKey = () => key + ':emitter'
   material.onBeforeCompile = shader => {
     prepare.call(material,shader)
+    // Only linear render targets feed the bloom pass. The direct sRGB
+    // path on tiers 0 and 1 must leave opaque screens and lamps opaque.
+    if (shader.outputColorSpace !== THREE.LinearSRGBColorSpace) return
     shader.fragmentShader = shader.fragmentShader.replace(/}\s*$/, 'gl_FragColor.a = 0.;\n}')
   }
 }
@@ -102,6 +105,7 @@ export function roomEffects(renderer) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = exposure
   let target, effects, ldr, collect, resolve, smaa, preset, pending
+  let suspended = false
   function release() {
     target?.dispose()
     effects?.dispose()
@@ -114,7 +118,7 @@ export function roomEffects(renderer) {
   function configure(next) {
     release()
     preset = next
-    if (!next.post) return
+    if (suspended || !next.post) return
     target = new THREE.WebGLRenderTarget(1,1,{
       type:THREE.HalfFloatType, depthTexture:new THREE.DepthTexture(1,1,THREE.UnsignedIntType),
     })
@@ -144,6 +148,7 @@ export function roomEffects(renderer) {
   }
   function draw(camera,render) {
     // Rebuild the active preset on the first frame back from B1.
+    suspended = false
     if (!target && preset?.post) configure(preset)
     if (!target) return render(camera)
     renderer.getDrawingBufferSize(size)
@@ -176,5 +181,5 @@ export function roomEffects(renderer) {
   function bytes() {
     return target ? target.width*target.height*(12+1+(smaa ? 12 : 0)) : 0
   }
-  return {configure,draw,bytes,dispose:release,ready:()=>pending,get level(){return preset}}
+  return {configure,draw,bytes,dispose() { suspended = true; release() },ready:()=>pending,get level(){return preset}}
 }

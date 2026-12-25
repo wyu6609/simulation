@@ -3,8 +3,8 @@
 const mobile = {
   'ultra-low': { cap:.87, budget:245_000 },
   low:    { cap:1,    budget:440_000 },
-  medium: { cap:1.22, budget:640_000 },
-  high:   { cap:1.45, budget:850_000 },
+  medium: { cap:1.15, budget:640_000 },
+  high:   { cap:1.25, budget:850_000 },
 }
 const desktop = {
   'ultra-low': { cap:.8, budget:465_000 },

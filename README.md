@@ -20,16 +20,20 @@ At the Jersey City landing, the commuter ferry spends 22 seconds unloading and b
 
 The apartment and garage show separate loading progress. The normal entry loads the apartment only. The B1 module, car and sound clips stay deferred until garage entry. Production builds package the same KTX2 mip chains for direct upload on supported ASTC phones and BC7 desktops, with the regular Basis path available as a fallback.
 
+On a slower phone, open **?** and check **Low-Spec Safe Mode**, or [start in Safe Mode](https://wyu6609.github.io/simulation/?quality=ultra-low). This pins Ultra-low. Uncheck it to restore your prior graphics choice. Auto can temporarily reach the same tier under sustained load. The hint shows when that happens and the checkbox stays available to pin it.
+
 Open **?** and choose **Graphics**. Auto uses the existing WebGL context and coarse browser hints to select a tier. It never requests an unmasked GPU identifier. A manual selection pins the tier across reloads, with adaptive resolution within that tier. Use `?quality=ultra-low`, `low`, `medium`, `high` or `auto` to override the saved setting for a visit.
 
 | Tier | Phone pixel ratio cap | Sun shadows | Effects | Harbor refresh during slow pans |
 | --- | --- | --- | --- | --- |
 | 0 · Ultra-low | 0.87 | Baked light and contact masks | ACES | 8 Hz |
 | 1 · Low | 1.00 | 512, cached | ACES | 12 Hz |
-| 2 · Medium | 1.22 | 1024, cached | ACES and bloom | 20 Hz at native resolution |
-| 3 · High | 1.45 | 1024 on phones, 2048 on desktop | ACES, bloom, AO and SMAA | Every frame |
+| 2 · Medium | 1.15 | 1024, cached | ACES and bloom | 20 Hz at native resolution |
+| 3 · High | 1.25 | 1024 on phones, 2048 on desktop | ACES, bloom, AO and SMAA | Every frame |
 
 The HUD stays at CSS resolution. Medium and the lower tiers reproject the waterfront on camera movement and redraw it on fast turns. Only the outdoor layer is cached. Interior geometry, window frames and player controls continue to use the current camera. Fewer particles, pedestrians and wake segments reduce work on distant objects. Room lighting stays baked. A change in furniture can invalidate the sun map. Medium keeps its reflection probe, High refreshes it on light or weather changes and the lower tiers skip it.
+
+The apartment clips the visible window span through open doorways before drawing the waterfront. In B1, concrete columns mask fully covered objects. Pearl's opaque body panels also mask enclosed parts when all panels are closed. A moving door, hood or hatch restores those parts immediately. Mirrors and picking use their own view of the full car.
 
 Auto checks the last 90 active frame times twice a second. After sustained pressure (2.5 seconds over 21 ms mean or 32 ms p95) it drops a single tier. A steady capped 30 Hz cadence is exempt. Recovery requires 12 seconds of headroom at full resolution, plus a 22-second recovery hold after a downgrade. Auto can rise one tier above its hardware estimate, subject to floating-point framebuffer support. Loading, idle, hidden tabs, reading and resume warm-up are excluded. The phone renderer targets 60 FPS during interaction and rests at 30 FPS when idle. Actual rates depend on the GPU and browser. The 3D experience requires WebGL 2.
 
@@ -39,10 +43,24 @@ The 48 m indoor camera and the distant skyline camera use independent depth rang
 
 Run `PROFILE_TRIPS=1 npm run profile` to check the first load, repeated B1 entries, E returns, hidden scene draws and WebGL resource counts. The profile harness runs three visits on phone and desktop layouts. Keep the default view when checking round trips.
 
-Use `PROFILE_GARAGE=1` for five basement views, `PROFILE_COMPANION=1` for five island and typing views, or `PROFILE_NEWPORT=1` for six waterfront views. Set `PROFILE_MEMORY=1` for storage estimates and `PROFILE_QUALITY=ultra-low`, `low`, `medium` or `high` to pin a preset. To regenerate the checked-in mipmapped surface maps, install Playwright Chromium and the Basis Universal encoder, then run `npm run bake:surfaces` with `BASISU` set to the encoder path.
+Use `PROFILE_GARAGE=1` for six basement views, `PROFILE_COMPANION=1` for five island and typing views, or `PROFILE_NEWPORT=1` for six waterfront views. Set `PROFILE_MEMORY=1` for storage estimates and `PROFILE_QUALITY=ultra-low`, `low`, `medium` or `high` to pin a preset. To regenerate the checked-in mipmapped surface maps, install Playwright Chromium and the Basis Universal encoder, then run `npm run bake:surfaces` with `BASISU` set to the encoder path.
 
 
 Toggle **Performance overlay** in the controls menu, open [the live performance panel](https://wyu6609.github.io/simulation/?debug=performance) or append `?debug=performance` to a local preview. The optional panel shows tier, effective pixel ratio, FPS, active p95 frame time, GPU time when available, resolution, draw counts, enabled and hidden scene objects, and estimated mesh and texture memory. Object counts precede GPU clipping. Memory estimates exclude driver overhead and internal render buffers. The panel module only loads when requested.
+
+### Safe Mode and cleanup details
+
+| Area | Work saved | Visible trade-off |
+| --- | --- | --- |
+| Apartment effects | Tier 0 skips the HDR scene target, half-size AO/bloom gather, composite, SMAA edge/weight/blend passes, environment probe and sun shadow passes. Direct ACES shading and baked light remain. | Less reflection, edge smoothing and moving shade. |
+| Apartment geometry | Five closed ceiling slabs become five undersides, 60 to 10 triangles. The fixed contact and spill decals use one pass, saving up to 950 triangles per visible pass. Five solid material instances share one finish. Desk and chair share one 64 × 64 contact mask and material. | Overlapping translucent decals can blend slightly differently. Moving glass keeps both sides. |
+| Desk textures | On tier 0 the mat goes from 1024 × 432 to 512 × 216 and the R8 keyboard mask from 1600 × 560 to 800 × 280. The monitor and screen input coordinates retain their resolution. | Softer key labels and mat lines. |
+| B1 textures and lighting | Tier 0 halves the floor from 1024² to 512² and the signs from 1024 × 512 to 512 × 256. This saves about 6 MiB including mipmaps, with 1.5 MiB of smaller canvas copies in CPU memory. The environment source is 128 instead of 512 wide. Mirror targets use one eighth of their full dimensions. No shadow map or live cube pass is needed in B1. | Softer lane paint, signs and mirrors. B1 releases its resources on exit and rebuilds on re-entry. |
+| Pearl | Wheel geometry falls from 156,104 to 116,856 triangles. The showroom engine is built only on opening the hood, about 7,483 triangles instead of 45,000. Distance trim and closed-panel occlusion vary by view. | Less small mechanical detail. Doors, hood and liftgate keep the detailed picking surfaces. Opening any panel suspends the closed-pose occlusion shortcut. |
+| Manhattan and the river | Instanced blocks use six triangles instead of twelve. The mobile landmark mesh retains 1,106 of 2,438 triangles facing possible views. Tier 0 uses a 512 × 85 reflection instead of 1024 × 171 on phones and omits the second specular sample. It skips one sky detail sample, reduces facade shading and limits cached harbor frames to 200,000 pixels before rounding. | Softer far windows and reflections. Fast turns refresh immediately. Weather and ferry timing stay live. |
+| Street and marine activity | Tier 0 retains all main tree crowns, with 263 of 524 mobile leaf cards before view culling. Pedestrian budget is 18% with family groups kept together. Mobile rain capacity falls from 880 to 220. A typical commuter ferry uses 354, 310 or 214 triangles by distance and tier. The closest shuttle keeps its hull and passengers. | Sparser foliage, people, precipitation and wakes. |
+
+The nine packed KTX2 textures already fit within 1024 pixels and include mip chains. Compatible devices load native ASTC or BC7 blocks. The original KTX2 path remains for other supported formats. Static image changes retain texture identities and UVs. Downgrading does not reset room, camera, appliance or vehicle state. The desktop monitor, hidden objects used for hit tests, collision boxes, hinge transforms and audio state stay independent of render visibility.
 
 See [the phase 3 benchmarks](PERFORMANCE.md) for the before and after measurements and the six-view mirror profile.
 

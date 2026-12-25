@@ -4,7 +4,7 @@ import * as THREE from 'three'
 // reach the apartment even when a phone shows only the central towers.
 // The outer districts start at the river-facing centre and extend outwards.
 // Cull a suffix of whole lots, so no instance buffer changes between views.
-export function trimTowers(mesh) {
+export function trimTowers(mesh, tier, coreCount) {
   const { geometry } = mesh
   geometry.computeBoundingBox()
   const box = new THREE.Box3()
@@ -24,8 +24,11 @@ export function trimTowers(mesh) {
   mesh.onBeforeRender = (renderer, scene, camera) => {
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld)
     frustum.setFromProjectionMatrix(matrix)
-    let end = ranges.length
+    // Foliage keeps the main crowns first, with distant leaf cards in
+    // a suffix. Switch instance budgets without rebuilding the buffer.
+    const limit = tier?.value===0 ? coreCount : count
+    let end = limit===count ? ranges.length : Math.ceil(limit/stride)
     while (end && !frustum.intersectsBox(ranges[end - 1])) end--
-    mesh.count = Math.min(count, end * stride)
+    mesh.count = Math.min(limit, end * stride)
   }
 }

@@ -60,7 +60,7 @@ const browser = await chromium.launch({
 })
 const views = basement ? {
   bay:null, nose:[0,.95,0,-.39], side:[-1.94,-1.42,-1.57,-.3], liftgate:[0,-6.7,Math.PI,-.24],
-  lobby:[-2.65,2,Math.PI,-.12],
+  column:[2.45,.79,.61,-.17], lobby:[-2.65,2,Math.PI,-.12],
 } : portrait ? {
   face: [-.9,5.37,0,-.26],
   side: [-1.9,5.05,-1.14,-.39],

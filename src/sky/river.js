@@ -31,7 +31,11 @@ export function riverCapture(city, sky, river, mobile) {
     const shadow = renderer.shadowMap.needsUpdate
     renderer.getClearColor(clear)
     try {
-      sky.resolution.value.set(width, height)
+      // Keep the projection and texture identity. Only the cached
+      // reflection loses a mip level on low-memory devices.
+      const size = tier===0 ? 512 : width
+      target.setSize(size,Math.round(size/6))
+      sky.resolution.value.set(target.width,target.height)
       renderer.shadowMap.needsUpdate = false
       renderer.setClearColor(0, 0)
       renderer.setRenderTarget(target)
@@ -101,7 +105,7 @@ export function hudson(capture, sky, river) {
         // keeps choppy wave derivatives from blurring entire towers.
         float visible = edge * (1.-smoothstep(.88,1.,sampleUV.y)) * (1.-.9*fog);
         if (visible > 0.) {
-          vec4 city = textureLod(reflected, clamp(sampleUV,0.,1.), .52+rough+nearWater);
+          vec4 city = textureLod(reflected, clamp(sampleUV,0.,1.), max(0.,.52+rough+nearWater-(tier<.5?1.:0.)));
           water = mix(water,city.rgb,visible*city.a*(.21+.43*fresnel+.14*phase.z));
         }
         // The second tap stretches highlights only in the distance.

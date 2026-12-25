@@ -300,7 +300,17 @@ export function createEsplanade(sky, river, buildings, mobile = false) {
       const props = new THREE.InstancedMesh(geometry,geometry===leaf ? foliage : material,items.length)
       props.name = name + ' ' + label
       const m = new THREE.Matrix4(), scale = new THREE.Vector3()
-      if (geometry === leaf) orderStreets(items)
+      let coreCount
+      if (geometry === leaf) {
+        // Never remove the crown attached to a trunk. Only the smaller
+        // overlapping leaf cards are optional, particularly across the pier.
+        const core = items.filter(item=>!item[8])
+        const extra = items.filter(item=>item[8])
+        coreCount = core.length
+        orderStreets(core)
+        orderStreets(extra)
+        items.splice(0,items.length,...core,...extra)
+      }
       const eye = new THREE.Vector3(0,-group.position.y+1.5,0)
       const origin = new THREE.Vector3(), up = new THREE.Vector3(0,1,0)
       const turn = new THREE.Matrix4()
@@ -313,7 +323,7 @@ export function createEsplanade(sky, river, buildings, mobile = false) {
         props.setMatrixAt(i,m)
         props.setColorAt(i,new THREE.Color(color))
       })
-      if (geometry === leaf) trimTowers(props)
+      if (geometry === leaf) trimTowers(props,sky.tier,coreCount)
       section.add(props)
       items.length = 0
     }
@@ -386,7 +396,7 @@ export function createEsplanade(sky, river, buildings, mobile = false) {
       const size = r*(.51+.18*random())
       const y = h + (random()-.46)*r
       if (mobile && i===3) continue
-      trees.push([x+r*.64*Math.cos(a), d+r*.64*Math.sin(a), y,size,size,size,a,color])
+      trees.push([x+r*.64*Math.cos(a), d+r*.64*Math.sin(a), y,size,size,size,a,color,i>0 || d>=140])
     }
     falloff(x,d,r*1.5,r*1.5,.65)
     falloff(x+h*.63,d+h*.37,r*1.65,r*1.56,.62)

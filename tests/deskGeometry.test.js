@@ -124,3 +124,23 @@ test('the supply sits under the card, with the IEC lead plugged into its rear pa
   const cable = ray.intersectObject(scene.getObjectByName('Desk'),false)[0]
   assert.ok(cable && cable.distance < .04)
 })
+
+test('Safe Mode reduces only the fixed desktop maps and preserves shared shadow and interaction targets', () => {
+  const { scene, desk } = buildDesk()
+  const maps = [], shadows = new Set()
+  scene.traverse(({material,name}) => {
+    if (name==='Desk shadows') shadows.add(material)
+    for (const map of [material?.map,material?.alphaMap]) {
+      if (map?.image?.width===1600 || map?.image?.height===432) maps.push(map)
+    }
+  })
+  assert.equal(shadows.size,1)
+  const originals = maps.map(map => map.image)
+  const monitor = desk.screen.material.map
+  desk.update(.6,true)
+  assert.deepEqual(maps.map(map=>map.image.width).sort(),[512,800])
+  assert.equal(desk.screen.material.map,monitor)
+  desk.update(.7,false)
+  maps.forEach((map,i)=>assert.equal(map.image,originals[i]))
+  desk.releaseCanvases()
+})

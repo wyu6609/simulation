@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { read, KHR_SUPERCOMPRESSION_ZSTD } from 'three/addons/libs/ktx-parse.module.js'
 import { levels, crowdQuality, presets } from '../src/quality.js'
 import { createPromenadeCrowd } from '../src/sky/promenadeCrowd.js'
+import { markEmitter } from '../src/roomEffects.js'
 import { indexRigid } from '../src/garage/parkingDetail.js'
 
 test('tiers spend progressively more on shadows, crowds and full-screen passes', () => {
@@ -12,6 +13,18 @@ test('tiers spend progressively more on shadows, crowds and full-screen passes',
   assert.deepEqual(values.map(p=>p.shadow),[0,512,1024,2048])
   assert.ok(values.every((p,i)=>!i || p.crowd>values[i-1].crowd))
   assert.ok(!values[0].post && !presets.low.post && presets.medium.post && presets.high.ao && presets.high.smaa)
+})
+
+test('only the linear effects buffer receives the emitter alpha mask', () => {
+  const screen = new THREE.MeshBasicMaterial()
+  markEmitter(screen)
+  const fragmentShader = 'void main() { gl_FragColor = vec4(1.); }'
+  for (const outputColorSpace of [THREE.SRGBColorSpace, THREE.LinearSRGBColorSpace, THREE.SRGBColorSpace]) {
+    const shader = { outputColorSpace, fragmentShader }
+    screen.onBeforeCompile(shader)
+    if (outputColorSpace === THREE.LinearSRGBColorSpace) assert.match(shader.fragmentShader, /gl_FragColor\.a = 0\.;/)
+    else assert.equal(shader.fragmentShader, fragmentShader)
+  }
 })
 
 test('crowd presets retain complete families and restore every original instance', () => {

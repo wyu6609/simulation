@@ -1,5 +1,6 @@
 import { garageSight } from './visibility.js'
 import { disposeRooms } from '../disposeRooms.js'
+import { halfCanvas } from '../textureBudget.js'
 import { prepareTransforms } from '../sceneTransforms.js'
 import { parkedHybrid } from './startup.js'
 import { boundsOfRun, parkingDetail } from './parkingDetail.js'
@@ -186,6 +187,8 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
   scene.name = 'B1'
   scene.background = new THREE.Color(0x33383a)
   const room = buildGarage(scene)
+  const floorMap = halfCanvas(room.floor.material.map)
+  const signs = halfCanvas(scene.getObjectByName('B1 sign').material.map)
   const neighbors = buildNeighbors(scene)
   // Freeze the shell and neighboring cars in place before adding Pearl.
   scene.updateMatrixWorld(true)
@@ -238,6 +241,8 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
     mirrors.dispose()
     lighting.dispose()
     disposeRooms(...roots)
+    floorMap.dispose()
+    signs.dispose()
   }
   function arrive() {
     ignition.start()
@@ -249,6 +254,8 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
     const scale = tier===0 ? .125 : low ? .25 : 1
     if (scale!==mirrorScale) {
       mirrorScale = scale
+      floorMap(tier===0)
+      signs(tier===0)
       lighting.update(tier)
       for (const {target,width,height} of targets) target.setSize(width*scale,height*scale)
       mirrors.invalidate()
@@ -284,7 +291,7 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
       } finally {
         avatar.visible = visible
       }
-      sight.apply()
+      sight.apply(assembly.positions)
       renderer.render(scene,camera)
     } finally {
       sight.restore()

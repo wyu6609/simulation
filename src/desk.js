@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { finishCode, finishFurniture } from './furnitureMaterial.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { halfCanvas } from './textureBudget.js'
 import { texture } from './displays.js'
 import { hammocks, hammockPost } from './hammocks.js'
 import { addMacBook } from './macbook.js'
@@ -23,7 +24,7 @@ function curve(geometry, radius) {
   return geometry
 }
 
-function workbench(scene, area) {
+function workbench(scene, area, contactMaterial) {
   const batches = new Map()
   const lights = []
   const groups = []
@@ -97,16 +98,7 @@ function workbench(scene, area) {
     const mat = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false })
     return put(p, new THREE.PlaneGeometry(w, h), mat, x, y, z)
   }
-  const contact = texture(64, 64, (ctx) => {
-    const g = ctx.createRadialGradient(32, 32, 3, 32, 32, 32)
-    g.addColorStop(0, '#100921bc')
-    g.addColorStop(0.55, '#1a112c78')
-    g.addColorStop(1, '#19122500')
-    ctx.fillStyle = g
-    ctx.fillRect(0, 0, 64, 64)
-  })
   const shadows = []
-  const contactMaterial = new THREE.MeshBasicMaterial({ map: contact, transparent: true, depthWrite: false })
   const shadow = (p, x, y, z, w, d) => {
     const o = mesh(p, new THREE.PlaneGeometry(w, d), contactMaterial, x, y, z)
     o.rotation.x = -Math.PI / 2
@@ -463,8 +455,11 @@ function mechanicalKeyboard(b, p) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>',
       'diffuseColor.a *= texture2D(alphaMap, vAlphaMapUv).r;')
   }
-  return (time) => {
-    if (!reduceMotion) rgb.offset.x = (0.35 - time * 0.0625) % 1
+  return {
+    legendBudget: halfCanvas(mask),
+    updateKeys(time) {
+      if (!reduceMotion) rgb.offset.x = (0.35 - time * 0.0625) % 1
+    },
   }
 }
 
@@ -499,7 +494,7 @@ function peripherals(b, speakerPorts) {
     0.006, 0.0061, 0.796)
   cloth.rotation.x = -Math.PI / 2
   cloth.receiveShadow = true
-  const updateKeys = mechanicalKeyboard(b, p)
+  const keyboard = mechanicalKeyboard(b, p)
   const mouse = b.group(0.275, 0.007, 0.821, -0.145, p)
   b.shadow(mouse, 0, 0.0003, 0, 0.168, 0.2)
   b.put(
@@ -536,7 +531,7 @@ function peripherals(b, speakerPorts) {
   const left = speaker(b, p, -0.908, 0.346, 0.6)
   const right = speaker(b, p, 0.552, 0.426, -0.32)
   speakerWiring(b, left, right, speakerPorts)
-  return { accessories: p, updateKeys }
+  return { accessories: p, matBudget: halfCanvas(mat), ...keyboard }
 }
 
 function speaker(b, p, x, z, yaw) {
@@ -725,7 +720,16 @@ function chairSeat(b) {
 }
 
 export function createDesk(scene, maps) {
-  const b = workbench(scene, 'Window frame')
+  const contact = texture(64, 64, (ctx) => {
+    const g = ctx.createRadialGradient(32, 32, 3, 32, 32, 32)
+    g.addColorStop(0, '#100921bc')
+    g.addColorStop(0.55, '#1a112c78')
+    g.addColorStop(1, '#19122500')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, 64, 64)
+  })
+  const contactMaterial = new THREE.MeshBasicMaterial({ map: contact, transparent: true, depthWrite: false })
+  const b = workbench(scene, 'Window frame', contactMaterial)
   balcony(b)
   b.zone('Desk')
   b.box(scene, 0, 0.732, 0.6, 2.1, 0.056, 0.84, 0x252434, 0.008)
@@ -751,14 +755,15 @@ export function createDesk(scene, maps) {
   const { displayPorts, speakerPorts, powerPort, updateFans, glass } = addGamingPC(b)
   b.zone('Desk')
   const { screen, portrait } = monitors(b, maps, displayPorts, powerPort)
-  const { accessories, updateKeys } = peripherals(b, speakerPorts)
+  const { accessories, updateKeys, matBudget, legendBudget } = peripherals(b, speakerPorts)
+  let reduced = false
   b.zone('Desk hammocks')
   hammockMount(b)
   b.zone('MacBook')
   addMacBook(b)
   const solids = b.bake()
   const seat = new THREE.Group()
-  const seatBuilder = workbench(seat, 'Chair base')
+  const seatBuilder = workbench(seat, 'Chair base', contactMaterial)
   chairBase(seatBuilder)
   seatBuilder.zone('Desk chair')
   chairSeat(seatBuilder)
@@ -778,9 +783,18 @@ export function createDesk(scene, maps) {
     // The laptop and shared contact shadows extend into the kitchen.
     // Only these independent draws belong entirely to the window desk.
     details: [screen.parent, portrait.parent, glass.parent, seat, heightLabel, accessories],
-    update(time) {
-      updateFans(time)
-      updateKeys(time)
+    update(time, safe = false) {
+      if (safe !== reduced) {
+        reduced = safe
+        matBudget(safe)
+        legendBudget(safe)
+      }
+      if (glass.parent.visible) updateFans(time)
+      if (accessories.visible) updateKeys(time)
+    },
+    releaseCanvases() {
+      matBudget.dispose()
+      legendBudget.dispose()
     },
     obstacles: [{ x: 0, z: 0.6, w: 2.1, d: 0.84 }, hammockPost, deskChair],
   }

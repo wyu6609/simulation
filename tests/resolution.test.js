@@ -135,10 +135,11 @@ test('phone presets spend more pixels on detail while keeping HUD and camera asp
   for (const preset of ['low','medium','high']) {
     const [w,h] = bufferSize(390,844,3,true,1,preset)
     counts.push(w*h)
+    assert.ok(w<=Math.round(390*1.25) && h<=Math.round(844*1.25))
     assert.ok(Math.abs(w/h-390/844)<.001)
     assert.deepEqual(bufferSize(844,390,3,true,1,preset),[h,w])
   }
-  assert.ok(counts[0]<counts[1] && counts[1]<.72*counts[2])
+  assert.ok(counts[0]<counts[1] && counts[1]<.86*counts[2])
   assert.equal(counts[0],390*844)
 })
 

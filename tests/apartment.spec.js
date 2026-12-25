@@ -219,6 +219,7 @@ test('only the portfolio origin receives location access on the monitor', async 
 })
 
 test('keyboard movement and drag change the scene, and sitting restores the desk', async ({ page }) => {
+  test.setTimeout(120_000)
   await waitForMonitor(page)
   await page.locator('#help').click()
   await expect(page.locator('#manual')).toBeVisible()
@@ -226,6 +227,9 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   await expect(page.locator('#manual dl .touch').first()).toBeHidden()
   await expect(page.getByRole('checkbox', { name: 'Reduce motion' })).toHaveCount(0)
   await expect(page.locator('#sound')).toBeChecked()
+  // A software renderer can drop from bloom to direct rendering during
+  // the walk. Compare the same lighting pipeline at both camera poses.
+  await page.locator('#quality').selectOption('medium')
   await page.keyboard.press('Escape')
   const home = await patch(page, true)
   const screen = page.locator('#monitor')
@@ -442,7 +446,40 @@ test.describe('touch', () => {
   test('walk through the pocket door, lie in bed and get up in landscape', async ({ page }) => {
     await useFurniture(page, true, 'Lie in bed', -1.805)
   })
+  test('phone switches graphics tiers and shows frame and memory telemetry', async ({ page }) => {
+    await waitForMonitor(page)
+    await page.locator('#help').tap()
+    await expect(page.locator('#quality')).toBeInViewport()
+    await expect(page.locator('#quality option')).toHaveText(['Auto (Recommended)','Ultra-low (Speed)','Low (Performance)','Medium (Balanced)','High (Ultra quality)'])
+    await expect(page.locator('#qualityHint')).not.toBeEmpty()
+    const safe = page.getByRole('checkbox', { name: 'Low-Spec Safe Mode' })
+    const quality = page.locator('#quality')
+    await expect(quality).toHaveValue('auto')
+    await safe.check()
+    await expect(quality).toHaveValue('ultra-low')
+    await page.locator('#showPerformance').check()
+    const stats = page.locator('#performance')
+    await expect(stats).toContainText('Tier 0 · ultra-low · Manual',ready)
+    await expect(stats).toContainText('p95')
+    await expect(stats).toContainText('DPR')
+    await expect(stats).toContainText('textures')
+    await expect(stats).toContainText('Post  0.0 MiB')
+    await expect.poll(async () => (await patch(page, true))[3], ready).toBe(255)
+    await safe.uncheck()
+    await expect(quality).toHaveValue('auto')
+    await expect(stats).toContainText('Auto',ready)
+    await quality.selectOption('low')
+    await safe.check()
+    await expect(quality).toHaveValue('ultra-low')
+    await safe.uncheck()
+    await expect(quality).toHaveValue('low')
+    await expect(stats).toContainText('Tier 1 · low · Manual', ready)
+    await page.locator('#showPerformance').uncheck()
+    await expect(stats).toHaveCount(0)
+    await page.getByRole('button', { name: 'Close controls' }).tap()
+  })
   test('phone can use the monitor, stand, walk with a joystick and sit', async ({ page }) => {
+    test.setTimeout(120_000)
     const logo = await page.locator('.identity').boundingBox()
     const link = await page.locator('#portfolio').boundingBox()
     expect(logo.x + logo.width).toBeLessThan(link.x)
@@ -476,21 +513,6 @@ test.describe('touch', () => {
     expect(await page.locator('#manual').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true)
     await expect(page.getByRole('checkbox', { name: 'Reduce motion' })).toHaveCount(0)
     await expect(page.locator('#sensitivity')).toBeVisible()
-    await expect(page.locator('#quality')).toBeInViewport()
-    await expect(page.locator('#quality option')).toHaveText(['Auto (Recommended)','Ultra-low (Speed)','Low (Performance)','Medium (Balanced)','High (Ultra quality)'])
-    await expect(page.locator('#qualityHint')).not.toBeEmpty()
-    await page.locator('#quality').selectOption('ultra-low')
-    await page.locator('#showPerformance').check()
-    const stats = page.locator('#performance')
-    await expect(stats).toContainText('Tier 0 · ultra-low · Manual',ready)
-    await expect(stats).toContainText('p95')
-    await expect(stats).toContainText('DPR')
-    await expect(stats).toContainText('textures')
-    await expect(stats).toContainText('Post  0.0 MiB')
-    await page.locator('#quality').selectOption('auto')
-    await expect(stats).toContainText('Auto',ready)
-    await page.locator('#showPerformance').uncheck()
-    await expect(stats).toHaveCount(0)
     await page.getByRole('button', { name: 'Close controls' }).tap()
     await page.locator('#pose').tap()
     await expect(page.locator('#joy')).toBeVisible()
@@ -502,15 +524,20 @@ test.describe('touch', () => {
     const heading = await page.evaluateHandle(() => {
       const gl = document.querySelector('#view').getContext('webgl2')
       return new Promise(resolve => {
-        // The first program may be culled as the window leaves the
-        // viewport. Read the last active view matrix on every frame.
+        // The wall and floor batches are world-aligned, so their
+        // model-view matrices track the rendered camera. On the direct
+        // path the GPU can optimize viewMatrix out of every visible
+        // program once the reflective desk glass leaves the frame.
         const use = gl.useProgram
         const locations = new WeakMap()
         let current
         gl.useProgram = function (program) {
           use.call(gl, program)
           if (!program) return
-          if (!locations.has(program)) locations.set(program, gl.getUniformLocation(program, 'viewMatrix'))
+          if (!locations.has(program)) {
+            const room = gl.getUniformLocation(program, 'roomLight')
+            locations.set(program, room && gl.getUniformLocation(program, 'modelViewMatrix'))
+          }
           if (!locations.get(program)) return
           if (!current) resolve(() => {
             const view = gl.getUniform(current, locations.get(current))

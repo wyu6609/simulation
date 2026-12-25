@@ -1,3 +1,4 @@
+import { behindColumn, pearlOcclusion } from './occlusion.js'
 import { Box3, Frustum, Matrix4, Vector3 } from 'three'
 
 // These are *world* bounds for the fixed stalls. Keep room for a fully
@@ -8,21 +9,28 @@ export function garageSight(vehicle, parked) {
   const outline = new Box3(new Vector3(-2.35,-.05,z-3.7), new Vector3(2.35,2.6,z+2.53))
   const plume = new Box3(new Vector3(-1.6,-.4,z-4.35),new Vector3(1.6,1.65,z-1.65))
   const bounds = parked.map(car=>new Box3().setFromObject(car))
+  const detail = pearlOcclusion(vehicle)
+  const eye = new Vector3()
   let visible = true
   function update(camera) {
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
-    visible = frustum.intersectsBox(outline)
+    eye.copy(camera.position)
+    visible = frustum.intersectsBox(outline) && !behindColumn(eye,outline)
   }
-  function apply() {
+  function apply(panels) {
     vehicle.visible = visible
-    for (let i=0;i<parked.length;i++) parked[i].visible = frustum.intersectsBox(bounds[i])
+    if (visible) detail.apply(eye,panels)
+    for (let i=0;i<parked.length;i++) {
+      parked[i].visible = frustum.intersectsBox(bounds[i]) && !behindColumn(eye,bounds[i])
+    }
   }
   // Also used by mirror passes and the door picker. Never let the previous
   // player's eye cull something from another camera's view.
   function restore() {
+    detail.restore()
     vehicle.visible = true
     for (let i=0;i<parked.length;i++) parked[i].visible = true
   }
-  return {update,apply,restore,get car(){return visible},get exhaust(){return frustum.intersectsBox(plume)}}
+  return {update,apply,restore,get car(){return visible},get exhaust(){return frustum.intersectsBox(plume) && !behindColumn(eye,plume)}}
 }

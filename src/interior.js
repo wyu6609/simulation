@@ -20,6 +20,7 @@ import { islandSeat } from './island.js'
 // Only the beveled boxes share normals across faces. Keep the ordinary box's
 // hard edges and the icosahedron's flat faces intact.
 const cube = new THREE.BoxGeometry()
+const underside = new THREE.PlaneGeometry().rotateX(Math.PI / 2)
 const poly = new THREE.IcosahedronGeometry(1, 0)
 const sphere = mergeVertices(new THREE.SphereGeometry(1, 10, 6).deleteAttribute('uv'))
 const rounded = mergeVertices(new THREE.BoxGeometry(1, 1, 1, 3, 3, 3)
@@ -109,7 +110,7 @@ function graniteMaterial(geometry) {
 // Keep static solids in spatial batches so out-of-view rooms can be culled.
 // The clocks still index one shared light mesh. Transparent quads retain
 // their original order and never get sorted separately by room.
-function builder(scene, fixtures) {
+function builder(scene, solid, { fixtures, decals = false } = {}) {
   const batches = new Map()
   let area = 'Apartment'
   function zone(name) {
@@ -124,13 +125,14 @@ function builder(scene, fixtures) {
   const quat = new THREE.Quaternion()
   const up = new THREE.Vector3(0, 1, 0)
   const delta = new THREE.Vector3()
-  const solid = new THREE.MeshLambertMaterial({ vertexColors: true })
   const glow = new THREE.MeshBasicMaterial({ vertexColors: true })
   const shade = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
+    // Flat contact and spill patches have mixed winding but no glass volume.
+    forceSinglePass: decals,
   })
   function batch(material) {
     const name = material === solid ? area : material === glow ? 'Light fixtures' : 'Contact shadows'
@@ -358,21 +360,20 @@ function connectClocks(clock, segments, colors) {
   })
 }
 
-// Give moving parts their own transform while keeping the same materials
-// and compact geometry as their static surroundings.
-function movable(scene, name, draw) {
-  const group = new THREE.Group()
-  group.name = name
-  const part = builder(group)
-  draw(part)
-  part.finish()
-  for (const mesh of group.children) mesh.name = name + (mesh.material.transparent ? ' glass' : ' frame')
-  scene.add(group)
-  return group
-}
-
 export function createInterior(scene, clock = createClock(), pocket = createPocket(), fixtures, bedroomPocket = createBedroomPocket()) {
-  const draw = builder(scene, fixtures)
+  // Scope the shared finish to this apartment and its independent transforms.
+  const solid = new THREE.MeshLambertMaterial({ vertexColors: true })
+  const draw = builder(scene, solid, { fixtures, decals: true })
+  function movable(parent, name, build) {
+    const group = new THREE.Group()
+    group.name = name
+    const part = builder(group, solid)
+    build(part)
+    part.finish()
+    for (const mesh of group.children) mesh.name = name + (mesh.material.transparent ? ' glass' : ' frame')
+    parent.add(group)
+    return group
+  }
   const { add, box, ball, cyl, rod, quad, shadow, led, zone, finish } = draw
   const obstacles = []
   const block = (x, z, w, d) => obstacles.push({ x, z, w, d })
@@ -523,18 +524,21 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
     }
   }
   createFloor(scene, random)
-  box(ceiling, 1.775, 2.91, 3.8, 10.35, 0.12, 7.6)
-  box(ceiling, (6.95 + bedroom.right) / 2, 2.91, bedroom.back / 2, bedroom.right - 6.95, 0.12, bedroom.back)
+  // Only the bottom face is visible beneath the slab. Keep its original
+  // winding, height and footprint across all five adjoining sections.
+  const lid = (x, z, w, d) => add(underside, ceiling, x, 2.85, z, w, 1, d)
+  lid(1.775, 3.8, 10.35, 7.6)
+  lid((6.95 + bedroom.right) / 2, bedroom.back / 2, bedroom.right - 6.95, bedroom.back)
   wall(-3.46, 3.8, 0.12, 7.6)
   // Keep the kitchen footprint. The corridor widens into a separate foyer
   // with space for the shoe closet beyond the end of the counter.
   const { landingLeft, landingRight, kitchenBack, bathBack, exitWall, exitX, closetZ } = layout
   const depth = exitWall - kitchenBack
   const extension = bathBack - kitchenBack
-  box(ceiling, 7.15, 2.91, 5.915, 0.4, 0.12, 3.37)
-  box(ceiling, exitX, 2.91, kitchenBack + depth / 2, landingRight - landingLeft, 0.12, depth)
+  lid(7.15, 5.915, 0.4, 3.37)
+  lid(exitX, kitchenBack + depth / 2, landingRight - landingLeft, depth)
   box(dark, 6.185, -0.04, kitchenBack + extension / 2, 2.33, 0.072, extension)
-  box(ceiling, 6.185, 2.91, kitchenBack + extension / 2, 2.33, 0.12, extension)
+  lid(6.185, kitchenBack + extension / 2, 2.33, extension)
   wall(0.05, 7.66, 6.9, 0.12)
   wall(6.245, bathBack + 0.06, 2.45, 0.12)
   wall(exitX, exitWall + 0.06, landingRight - landingLeft, 0.12)

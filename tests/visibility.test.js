@@ -440,3 +440,33 @@ test('rain and snow only render in views that include the windows', () => {
   look(6.2, 2, 0)
   assert.ok(shown('Window weather'))
 })
+
+test('unchanged eyes reuse only static shore tests and recheck projection changes', () => {
+  const scene = new T.Scene(), structure = new T.Group(), exterior = new T.Group()
+  structure.name = 'Apartment'
+  scene.add(structure)
+  const box = bounds(-8, -120, -200, 8, -113, -185)
+  let reads = 0
+  const block = { get boundingBox() { reads++; return box } }
+  exterior.userData.buildings = [block]
+  const { apply } = createVisibility(scene, { solids: [] }, exterior)
+  const camera = new T.PerspectiveCamera(45, 390 / 844, .018, 48)
+  camera.position.set(1.85, 1.62, .5)
+  camera.rotation.x = -.7
+  apply(camera)
+  assert.ok(block.visible)
+  for (let i=0; i<60; i++) apply(camera)
+  assert.equal(reads, 1)
+  camera.position.x += .01
+  apply(camera)
+  assert.equal(reads, 2)
+  camera.rotation.x = 0
+  apply(camera)
+  assert.ok(!block.visible)
+  assert.equal(reads, 3)
+  camera.fov = 96
+  camera.updateProjectionMatrix()
+  apply(camera)
+  assert.ok(block.visible)
+  assert.equal(reads, 4)
+})

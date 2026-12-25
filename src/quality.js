@@ -49,6 +49,7 @@ export function qualityMenu(renderer,scene,touch,configure,exterior) {
   const crowd = crowdQuality(exterior)
   const select = document.querySelector('#quality')
   const hint = document.querySelector('#qualityHint')
+  const safe = document.querySelector('#safeMode')
   const hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')
   const gl = renderer.getContext()
   const detected = initialTier({
@@ -59,8 +60,12 @@ export function qualityMenu(renderer,scene,touch,configure,exterior) {
   const maximum = hdr ? 3 : 1
   const ceiling = Math.min(maximum,detected+1)
   for (const option of select.options) option.disabled = levels.indexOf(option.value)>maximum
-  let saved
-  try { saved = localStorage.getItem('simulation:graphics') } catch {}
+  let saved, previous
+  try {
+    saved = localStorage.getItem('simulation:graphics')
+    previous = localStorage.getItem('simulation:beforeSafe')
+  } catch {}
+  if (!levels.includes(previous) || previous==='ultra-low' || levels.indexOf(previous)>maximum) previous = 'auto'
   const setting = new URLSearchParams(location.search).get('quality') || saved
   select.value = levels.includes(setting) ? levels[Math.min(maximum,levels.indexOf(setting))] : 'auto'
   const sun = scene.children.find(o => o.isDirectionalLight && o.castShadow)
@@ -74,7 +79,12 @@ export function qualityMenu(renderer,scene,touch,configure,exterior) {
     exterior.userData.lowPower = scene.userData.lowPower = tier <= 1
     renderer.shadowMap.type = tier <= 1 ? BasicShadowMap : PCFSoftShadowMap
     const chosen = select.querySelector('[value="'+levels[tier]+'"]')
-    hint.textContent = select.value==='auto' ? 'Auto · '+chosen.textContent : chosen.dataset.hint
+    // The switch pins the lowest tier. Auto can temporarily use the
+    // same budget without overwriting the visitor's saved preference.
+    safe.checked = select.value==='ultra-low'
+    hint.textContent = select.value==='auto'
+      ? tier===0 ? 'Auto · Safe Mode active until performance recovers.' : 'Auto · '+chosen.textContent
+      : chosen.dataset.hint
     // Static walls only change when furniture moves. Tier 0 keeps baked
     // room light and contact masks without allocating a sun depth texture.
     const size = touch ? Math.min(preset.shadow,1024) : preset.shadow
@@ -89,12 +99,20 @@ export function qualityMenu(renderer,scene,touch,configure,exterior) {
     configure(preset)
   }
   function choose() {
+    if (select.value!=='ultra-low') previous = select.value
     apply(select.value === 'auto' ? Math.min(maximum,detected) : levels.indexOf(select.value))
   }
   choose()
   select.addEventListener('change',()=>{
     choose()
-    try { localStorage.setItem('simulation:graphics',select.value) } catch {}
+    try {
+      localStorage.setItem('simulation:graphics',select.value)
+      localStorage.setItem('simulation:beforeSafe',previous)
+    } catch {}
+  })
+  safe.addEventListener('change',()=>{
+    select.value = safe.checked ? 'ultra-low' : previous
+    select.dispatchEvent(new Event('change',{bubbles:true}))
   })
   return {
     select, ceiling,

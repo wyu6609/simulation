@@ -309,11 +309,11 @@ async function start() {
       return
     }
     time += dt
-    desk.update(time)
     updateNetwork(time)
     player(camera, game.state, time, dt, scene, camera.position.x < 3 && !mirrorInSight(camera.position,pocket))
     pets.update(time, dt, camera.position, low)
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
+    desk.update(time, quality.tier===0)
     stationFlow(time, camera.position)
     textures.update(time)
     // The island is also visible through the bathroom doorway in the mirror.
@@ -350,6 +350,7 @@ async function start() {
     const visitingPlayer = garage.scene?.getObjectByName('Player')
     garage.dispose()
     disposeRooms(scene, outdoorScene, visitingPlayer)
+    desk.releaseCanvases()
     renderer.dispose()
   })
   view.addEventListener('webglcontextlost', () => {

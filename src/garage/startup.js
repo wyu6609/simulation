@@ -11,6 +11,9 @@ export function parkedHybrid(scene,body,dashboard,floor,sound,reduced,random=Mat
   const vapor = createVapor(scene,body)
   let phase = parkedPhases.off, elapsed = 0, duration = 0, awake = 0, stopping = false
 
+  let lampAngle, lampHeight, lampAwake
+  let dashMode, dashMinute, dashAwake
+
   function change(next) {
     stopping = phase.mode==='gas'
     phase = parkedPhases[next]
@@ -54,9 +57,24 @@ export function parkedHybrid(scene,body,dashboard,floor,sound,reduced,random=Mat
     // Powered, low beams, Park, no brake/turn or reverse signal. The
     // original daytime guides sweep first, then the projectors come on.
     // Keep the floor beam and audio synchronized while looking away.
-    if (visible || awake < 1.9 || spill.x < 1) lamps(true,false,angle,height,'exterior',awake/1.9)
-    spill.set(projector.uniforms.beam.value,1)
-    if (visible) dashboard(phase.mode,awake,false,null)
+    if (lampAwake !== awake || (visible && (lampAngle !== angle || lampHeight !== height))) {
+      lamps(true,false,angle,height,'exterior',awake/1.9)
+      spill.set(projector.uniforms.beam.value,1)
+      lampAngle = angle
+      lampHeight = height
+      lampAwake = awake
+    }
+    // In Park the gauges change only on startup, hybrid mode changes
+    // and the wall-clock minute used by Pearl's instrument cluster.
+    if (visible) {
+      const minute = Math.floor(Date.now()/60000)
+      if (dashMode !== phase.mode || dashMinute !== minute || dashAwake !== awake) {
+        dashboard(phase.mode,awake,false,null)
+        dashMode = phase.mode
+        dashMinute = minute
+        dashAwake = awake
+      }
+    } else dashMode = undefined
     if (exhaust && !reduced.matches) vapor.update(dt,load)
     else vapor.clear()
   }
@@ -64,6 +82,7 @@ export function parkedHybrid(scene,body,dashboard,floor,sound,reduced,random=Mat
   function stop() {
     phase = parkedPhases.off
     elapsed = awake = 0
+    dashMode = lampAwake = undefined
     idle(0)
     audio.stop()
     vapor.clear()
