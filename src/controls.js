@@ -132,6 +132,11 @@ export function setupControls({
   }
   window.addEventListener('blur', clear)
   document.addEventListener('visibilitychange', clear)
+  // A look gesture and F (or a tap) can arrive between two draws. Recheck
+  // the aim at activation so a stale prompt can't navigate away.
+  doorExit.addEventListener('click', event => {
+    if (doorExit.hidden || manual.open || !walking || resting || !atFrontDoor(player)) event.preventDefault()
+  })
   function changeRest() {
     if (manual.open || (!resting && (!prompt || restButton.hidden))) return
     clear()

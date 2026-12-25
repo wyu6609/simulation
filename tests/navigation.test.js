@@ -204,7 +204,7 @@ test('the vanity meets the plumbing return and leaves the tub and glass complete
 })
 
 test('1.4 m hallway has room to approach both sides of the larger front door', () => {
-  const player = { x: 4.2, z: 7.1 }
+  const player = { x: 4.2, z: 7.1, yaw: Math.PI, pitch: -0.13 }
   walk(player, -2, 0, 30)
   const left = player.x - radius
   assert.ok(atFrontDoor(player))
@@ -224,16 +224,35 @@ test('the refrigerator is accessible all the way to the left wall', () => {
 })
 
 test('the exit is confined to the front-door area and clears on departure', () => {
-  const player = { x: 4, z: 5.47 }
+  const player = { x: 4, z: 5.47, yaw: Math.PI, pitch: -0.13 }
   assert.equal(atFrontDoor(player), false)
   walk(player, 0, 0.85, 25)
+  assert.equal(atFrontDoor(player), false) // still beside the bathroom doorway
+  walk(player, 0, 0.45, 12)
   assert.equal(atFrontDoor(player), true)
   walk(player, 0, 2, 50)
   assert.equal(atFrontDoor(player), true)
   walk(player, 0, -1.93, 50)
   assert.equal(atFrontDoor(player), false)
-  assert.equal(atFrontDoor({ x: 4.95, z: 6.85 }), false) // bathroom wall
-  assert.equal(atFrontDoor({ x: 3.1, z: 6.75 }), false) // kitchen
+  assert.equal(atFrontDoor({ ...player, x: 4.95, z: 6.85 }), false) // bathroom wall
+  assert.equal(atFrontDoor({ ...player, x: 3.1, z: 6.75 }), false) // kitchen
+})
+
+test('looking at the bathroom, the floor, or off the exit panel never offers Projects', () => {
+  const eye = { x: 4.2, z: 6.65, yaw: Math.PI, pitch: -0.25 }
+  for (const yaw of [Math.PI, -Math.PI, 3 * Math.PI, Math.PI - 0.26]) {
+    assert.ok(atFrontDoor({ ...eye, yaw }))
+  }
+  for (const yaw of [0, -Math.PI / 2, Math.PI / 2, Math.PI * 0.75]) {
+    assert.ok(!atFrontDoor({ ...eye, yaw }))
+  }
+  assert.ok(!atFrontDoor({ ...eye, pitch: -1.18 }))
+  assert.ok(!atFrontDoor({ ...eye, pitch: 0.73 }))
+  assert.ok(!atFrontDoor({ ...eye, x: 4.67, yaw: Math.PI + 0.35 }))
+  for (let z = 5.45; z <= 6.54; z += 0.02) {
+    assert.ok(!atFrontDoor({ ...eye, z }))
+    assert.ok(!atFrontDoor({ ...eye, z, yaw: -Math.PI / 2 }))
+  }
 })
 
 // Hit each face head-on. A one-frame displacement exceeds the full apartment

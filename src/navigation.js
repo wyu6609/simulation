@@ -70,9 +70,16 @@ export function atCouch({ x, z, yaw }) {
   return x >= -2.25 && x < -1.05 && z > 1.32 && z < 3.31 && Math.sin(yaw) > 0.64
 }
 
-// Only offer the exit directly in front of the apartment door.
-export function atFrontDoor({ x, z }) {
-  return Math.abs(x - 4.2) <= 0.67 && Math.abs(z - 6.808) <= 0.665
+// Stay past the bathroom trim and require the center of the view to hit
+// the oak panel. The angle limit also excludes sideways glances up close.
+export function atFrontDoor({ x, y = 1.62, z, yaw, pitch }) {
+  if (z < 6.56 || z >= 7.51 || Math.abs(x - 4.2) > 0.56) return false
+  const forward = -Math.cos(yaw)
+  if (forward < 0.82 || Math.abs(pitch) > 0.85) return false
+  const distance = (7.51 - z) / forward
+  const hitX = x - distance * Math.sin(yaw)
+  const hitY = y + distance * Math.tan(pitch)
+  return Math.abs(hitX - 4.2) <= 0.56 && hitY > 0 && hitY < 2.22
 }
 
 // Limit step length to avoid tunnelling through thin walls. Resolve axes
