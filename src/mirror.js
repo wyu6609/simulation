@@ -1,6 +1,7 @@
 import * as THREE from 'three'
+import { bathroomDoorX } from './pocket.js'
 
-const x = 6.846, y = 1.635, z = 5.87, halfWidth = 0.605, halfHeight = 0.55
+const x = 7.246, y = 1.635, z = 5.87, halfWidth = 0.605, halfHeight = 0.55
 const bounds = new THREE.Box3(
   new THREE.Vector3(x, y - halfHeight, z - halfWidth),
   new THREE.Vector3(x, y + halfHeight, z + halfWidth),
@@ -16,7 +17,9 @@ export function mirrorInSight(eye) {
     const center = eye.z + (z - eye.z) * fraction
     return center + halfWidth * fraction > from && center - halfWidth * fraction < to
   }
-  return through(4.56, 5.46, 6.4075) && through(3.45, 4.62, 6.38)
+  // A shallow approach must clear both faces of the hallway partition.
+  return through(bathroomDoorX - 0.06, 5.46, 6.52) &&
+    through(bathroomDoorX, 5.46, 6.4075) && through(3.45, 4.62, 6.38)
 }
 
 // Reflect the eye across the glass. An off-center frustum through the four

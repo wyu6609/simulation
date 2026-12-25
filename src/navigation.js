@@ -35,7 +35,7 @@ export const restSpots = {
   },
   toilet: {
     id: 'toilet', label: 'Sit on toilet', facing: Math.PI / 2, height: 0.61,
-    view: { x: 6.26, z: 7.46, y: 1.287, yaw: 0.24, pitch: -0.19 },
+    view: { x: 6.66, z: 7.46, y: 1.287, yaw: 0.24, pitch: -0.19 },
   },
   bed: {
     id: 'bed', label: 'Lie in bed', facing: Math.PI / 2,
@@ -54,7 +54,7 @@ export function nearbyRest(player) {
   if (atCouch(player)) return restSpots.couch
   if (x > 0 && x < 2.2 && z > 3.2 && z < 4.78 && facingTarget(player, 0.806, 4.579))
     return restSpots.stool
-  if (x > 4.9 && x < 6.2 && z > 6.4 && z < 7.96 && facingTarget(player, 6.454, 7.46))
+  if (x > 5.3 && x < 6.6 && z > 6.4 && z < 7.96 && facingTarget(player, 6.854, 7.46))
     return restSpots.toilet
   // Approach either side or the foot, but never trigger through the partition.
   if (x > 3.7 && z < 4.04) {
@@ -72,7 +72,7 @@ export function atCouch({ x, z, yaw }) {
 
 // Only offer the exit directly in front of the apartment door.
 export function atFrontDoor({ x, z }) {
-  return Math.abs(x - 4) <= 0.493 && Math.abs(z - 6.808) <= 0.665
+  return Math.abs(x - 4.2) <= 0.67 && Math.abs(z - 6.808) <= 0.665
 }
 
 // Limit step length to avoid tunnelling through thin walls. Resolve axes

@@ -38,7 +38,7 @@ test('each light controls its own shade, halo and reflected spill and restores t
 
 test('switches agree on tap and aim, and cannot be used through a wall', () => {
   const lights = createFixtures()
-  const player = { x: 5.33, y: 1.62, z: 5.59, yaw: 1.19, pitch: -0.55 }
+  const player = { x: 5.73, y: 1.62, z: 5.59, yaw: 1.19, pitch: -0.55 }
   const ray = new Ray(new Vector3(player.x, player.y, player.z), new Vector3(-0.676, -0.445, -0.271).normalize())
   const action = lights.nearby(player)
   assert.equal(action.label, 'Turn off bathroom lights')
@@ -46,5 +46,12 @@ test('switches agree on tap and aim, and cannot be used through a wall', () => {
   lights.toggle(action.name)
   assert.equal(lights.nearby(player).label, 'Turn on bathroom lights')
   assert.equal(lights.nearby({ ...player, yaw: -1.57 }), null)
-  assert.equal(lights.nearby({ ...player, x: 4.15, z: 5.3 }, ray), null)
+  assert.equal(lights.nearby({ ...player, x: 4.55, z: 5.3 }, ray), null)
+})
+
+test('the kitchen rocker is reachable beside the plant only on the kitchen side', () => {
+  const lights = createFixtures()
+  const player = { x: 2.66, y: 1.62, z: 6.45, yaw: -1.83, pitch: -0.5 }
+  assert.equal(lights.nearby(player).name, 'kitchen')
+  assert.equal(lights.nearby({ ...player, x: 3.89, yaw: 1.92 }), null)
 })

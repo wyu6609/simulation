@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { createInterior } from '../src/interior.js'
+import { tubTravel } from '../src/tub.js'
 import { advanceGait, atCouch, atFrontDoor, movePlayer, nearbyRest, restSpots, steer, stepLength, walkSpeed } from '../src/navigation.js'
 import { hammockPost } from '../src/hammocks.js'
 
@@ -95,8 +96,8 @@ test('rest prompts follow the furniture in front of the player, including both s
   for (const [spot, x, z, yaw] of [
     [restSpots.couch, -1.8, 2.3, Math.PI / 2],
     [restSpots.stool, 0.81, 3.82, Math.PI],
-    [restSpots.toilet, 5.54, 6.55, -Math.PI / 2], // approach from the vanity
-    [restSpots.toilet, 5.52, 7.46, -Math.PI / 2],
+    [restSpots.toilet, 5.94, 6.55, -Math.PI / 2], // approach from the vanity
+    [restSpots.toilet, 5.92, 7.46, -Math.PI / 2],
     [restSpots.bed, 4.12, 2.9, -Math.PI / 2],
     [restSpots.bed, 5.45, 1.12, Math.PI],
     [restSpots.bed, 5.45, 3.75, 0],
@@ -137,10 +138,10 @@ test('walk through the foyer to the bath and back to the chair', () => {
     [4, 5.47],
     [4, 7.18], // apartment entrance
     [4, 5.99],
-    [5.52, 5.99], // enter through the pocket door
-    [5.52, 7.46], // approach the toilet
-    [5.52, 7.88], // pass both trays
-    [5.52, 5.99],
+    [5.92, 5.99], // enter through the pocket door
+    [5.92, 7.46], // approach the toilet
+    [5.92, 7.88], // pass both trays
+    [5.92, 5.99],
     [1.88, 5.99],
     [1.88, 2.02],
     [0.76, 2.02],
@@ -159,7 +160,7 @@ test('the bath entrance is clear in both directions along either jamb', () => {
 
 test('the paired trays leave 96 cm across the narrowest part of the toilet aisle', () => {
   // Measure between the actual collision faces where both fixtures overlap.
-  const player = { x: 5.7, z: restSpots.toilet.view.z }
+  const player = { x: 6.05, z: restSpots.toilet.view.z }
   walk(player, -1, 0, 20)
   const trayEdge = player.x - radius
   walk(player, 1, 0, 20)
@@ -176,8 +177,40 @@ test('the vanity is accessible from the tub to the toilet', () => {
     [5.85, 5.17 + radius], // walk up to the glass slider
     [5.85, 6.505], // pass the full width of the vanity
     [5.85, 5.87],
-    [6.33 - radius, 5.87], // stand at the basin
+    [6.73 - radius, 5.87], // stand at the basin
   ])
+})
+
+test('the vanity meets the plumbing return and leaves the tub and glass completely clear', () => {
+  const scene = new THREE.Scene()
+  const room = createInterior(scene)
+  const tub = room.find(o => o.z === 4.76 && o.d === 0.82)
+  const vanity = room.find(o => o.z === 5.835 && o.d === 1.33)
+  const end = tub.x + tub.w / 2
+  assert.ok(Math.abs((tub.z + tub.d / 2) - (vanity.z - vanity.d / 2)) < 1e-6)
+  assert.ok(vanity.x - vanity.w / 2 > end)
+  const panel = scene.getObjectByName('Tub slider')
+  for (const position of [0, panel.position.x, tubTravel]) {
+    panel.position.x = position
+    const span = new THREE.Box3().setFromObject(panel)
+    assert.ok(span.min.x >= tub.x - tub.w / 2 && span.max.x < end)
+  }
+  const ray = new THREE.Raycaster(new THREE.Vector3(0, 0.28, 6), new THREE.Vector3(0, 0, -1))
+  for (let x = tub.x - tub.w / 2 + 0.04; x < end - 0.03; x += 0.04) {
+    ray.ray.origin.x = x
+    const hit = ray.intersectObject(scene.getObjectByName('Bathroom'))[0]
+    assert.ok(Math.abs(hit.point.z - 5.17) < 0.01, 'unobstructed tub apron')
+  }
+})
+
+test('1.4 m hallway has room to approach both sides of the larger front door', () => {
+  const player = { x: 4.2, z: 7.1 }
+  walk(player, -2, 0, 30)
+  const left = player.x - radius
+  assert.ok(atFrontDoor(player))
+  walk(player, 2, 0, 30)
+  assert.ok(atFrontDoor(player))
+  assert.ok(Math.abs(player.x + radius - left - 1.4) < 1e-6)
 })
 
 test('the refrigerator is accessible all the way to the left wall', () => {
@@ -199,7 +232,7 @@ test('the exit is confined to the front-door area and clears on departure', () =
   assert.equal(atFrontDoor(player), true)
   walk(player, 0, -1.93, 50)
   assert.equal(atFrontDoor(player), false)
-  assert.equal(atFrontDoor({ x: 4.95, z: 6.85 }), false) // bathroom
+  assert.equal(atFrontDoor({ x: 4.95, z: 6.85 }), false) // bathroom wall
   assert.equal(atFrontDoor({ x: 3.1, z: 6.75 }), false) // kitchen
 })
 
@@ -224,14 +257,14 @@ const hits = [
   ['occupied stool', -0.806, 2.9, 0, 10, -0.806, 4.102 - radius],
   ['counter', 0, 6.28, 0, 10, 0, 6.934 - radius],
   ['foyer entrance wall', 4, 5.47, 0, 10, 4, 7.6 - radius],
-  ['bathroom partition', 4, 6.87, 10, 0, 4.5 - radius, 6.87],
-  ['pocket door edge', 4.56, 5.99, 0, 10, 4.56, 6.4075 - radius],
-  ['near litter tray', 5.7, 7.25, -10, 0, 5.22 + radius, 7.25],
-  ['corner litter tray', 5.7, 7.82, -10, 0, 5.22 + radius, 7.82],
-  ['trays from doorway', 4.92, 5.99, 0, 10, 4.92, 6.98 - radius],
+  ['bathroom partition', 4, 6.87, 10, 0, 4.9 - radius, 6.87],
+  ['pocket door edge', 4.96, 5.99, 0, 10, 4.96, 6.4075 - radius],
+  ['near litter tray', 6.1, 7.25, -10, 0, 5.62 + radius, 7.25],
+  ['corner litter tray', 6.1, 7.82, -10, 0, 5.62 + radius, 7.82],
+  ['trays from doorway', 5.32, 5.99, 0, 10, 5.32, 6.98 - radius],
   ['foyer to bedroom', 4, 5.47, 0, -10, 4, 4.35 + radius],
-  ['vanity', 4, 5.99, 10, 0, 6.33 - radius, 5.99],
-  ['toilet', 5.52, 7.46, 10, 0, 6.18 - radius, 7.46],
+  ['vanity', 4, 5.99, 10, 0, 6.73 - radius, 5.99],
+  ['toilet', 5.92, 7.46, 10, 0, 6.58 - radius, 7.46],
   ['bathtub', 5.52, 5.99, 0, -10, 5.52, 5.17 + radius],
 ]
 for (const [name, steps] of [

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { advanceGait, atFrontDoor, movePlayer, nearbyRest, restSpots, steer, walkSpeed } from './navigation.js'
+import { tubTravel } from './tub.js'
 import { setupFullscreen } from './fullscreen.js'
 import { advanceRest, startRest } from './player/rest.js'
 
@@ -263,7 +264,7 @@ export function setupControls({
     let obj = found.object
     while (obj.parent && !hitTargets.includes(obj)) obj = obj.parent
     if (obj === panel) return walking && !resting && found.distance < 1.46 && pocket.canToggle(player, bean) ? panel : null
-    if (obj === tub) return walking && !resting && player.x > 4.63 && player.z > 5.17 && found.distance < 2.3 ? tub : null
+    if (obj === tub) return walking && !resting && player.x > 5.02 && player.z > 5.17 && found.distance < 2.3 ? tub : null
     return pets.cats.find((cat) => cat.root === obj)
   }
   view.addEventListener('pointerleave', () => {
@@ -301,7 +302,7 @@ export function setupControls({
     if (target?.pet) target.pet()
     else if (target?.id === 'lamp') fixtures.toggle(target.name)
     else if (target === panel) pocket.toggle(player, bean)
-    else if (target === tub) tubTarget = tubTarget < 0.5 ? 0.98 : 0
+    else if (target === tub) tubTarget = tubTarget < tubTravel / 2 ? tubTravel : 0
     else if (target === desk.screen) {
       sound.click()
       if (walking) changePose()

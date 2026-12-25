@@ -1,6 +1,7 @@
 // The bathroom panel retracts into the +Z wall. Its leading edge is the
 // reference for both the moving mesh and movePlayer's collision rectangle.
-const x = 4.56, parked = 6.4075, jamb = 5.47
+export const bathroomDoorX = 4.96
+const x = bathroomDoorX, parked = 6.4075, jamb = 5.47
 const width = 0.12, length = 1.05
 
 export function drawPocket({ box }) {

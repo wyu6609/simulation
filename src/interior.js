@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { createBathroom } from './bathroom.js'
 import { slidingPane } from './tub.js'
-import { createPocket, drawPocket } from './pocket.js'
+import { bathroomDoorX, createPocket, drawPocket } from './pocket.js'
 import { createCatPole } from './catPole.js'
 import { createFloor } from './floor.js'
 import { createClock } from './clock.js'
@@ -117,10 +117,10 @@ function builder(scene, fixtures) {
           // The light strip under the cabinets washes down the tile.
           spill = 0.23 * Math.max(0, 1 - Math.abs(py - 1.5))
           if (pz > 7.1 && py < 1.63) spill += 0.72 * Math.max(0, py - 0.86)
-        } else if (px > 4.7 && pz > 4.36) {
+        } else if (px > 5.01 && pz > 4.36) {
           circuit = 'bath'
           const dz = Math.abs(pz - 5.87) - 0.56
-          spill = 0.12 + 0.63 * Math.max(0, 1 - (6.92 - px) ** 2 - dz * dz - (py - 1.65) ** 2)
+          spill = 0.12 + 0.63 * Math.max(0, 1 - (7.32 - px) ** 2 - dz * dz - (py - 1.65) ** 2)
         } else if (px < -2 && pz > 3.1) {
           circuit = 'reading'
           spill = 0.6 * Math.max(0, 1 - 0.55 * ((px + 3.11) ** 2 + (pz - 4.91) ** 2 + (py - 1.55) ** 2))
@@ -415,25 +415,26 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   createFloor(scene, random)
   box(0xf6e5d2, 1.775, 2.91, 3.8, 10.35, 0.12, 7.6)
   wall(-3.46, 3.8, 0.12, 7.6)
-  // Extend just the bathroom to the rear, leaving the foyer door in place.
-  box(dark, 5.785, -0.04, 7.86, 2.33, 0.072, 0.52)
-  box(0xf6e5d2, 5.785, 2.91, 7.86, 2.33, 0.12, 0.52)
-  wall(0.55, 7.66, 7.9, 0.12)
-  wall(5.785, 8.18, 2.57, 0.12)
+  // The bath steps out beyond the bedroom, leaving a 1.4 m entry hall.
+  box(0xf6e5d2, 7.15, 2.91, 5.915, 0.4, 0.12, 3.37)
+  box(dark, 6.185, -0.04, 7.86, 2.33, 0.072, 0.52)
+  box(0xf6e5d2, 6.185, 2.91, 7.86, 2.33, 0.12, 0.52)
+  wall(0.75, 7.66, 8.3, 0.12)
+  wall(6.185, 8.18, 2.57, 0.12)
   wall(3.45, 1.125, 0.1, 2.25, 0xf6ddbd, 2.26, true)
   wall(3.45, 4.085, 0.1, 1.07, 0xf6ddbd, 2.26)
   wall(3.45, 6.99, 0.1, 1.22, 0xf6ddbd, 2.26)
   wall(7.01, 2.115, 0.12, 4.23, 0xa0ac94)
-  wall(7.01, 6.175, 0.12, 3.89, 0xf6f5ee)
-  wall(5.225, 4.29, 3.45, 0.12)
+  wall(7.41, 6.175, 0.12, 3.89, 0xf6f5ee)
+  wall(5.425, 4.29, 3.85, 0.12)
   // The foyer connects the kitchen aisle to the bath behind the bedroom.
   // Leave a 1.06 m entry clear between the two returns of the bathroom wall.
-  wall(4.56, 4.905, 0.12, 1.11, 0xf6f5ee)
-  wall(4.56, 7.32, 0.12, 1.6, 0xf6f5ee)
-  box(0xf6f5ee, 4.56, 2.555, 5.99, 0.12, 0.59, 1.06)
-  for (const z of [5.45, 6.53]) box(white, 4.56, 1.14, z, 0.18, 2.28, 0.08, 0.008)
-  box(white, 4.56, 2.255, 5.99, 0.18, 0.09, 1.16, 0.008)
-  box(stone, 4.56, 0.009, 5.99, 0.155, 0.018, 1.06)
+  wall(bathroomDoorX, 4.905, 0.12, 1.11, 0xf6f5ee)
+  wall(bathroomDoorX, 7.32, 0.12, 1.6, 0xf6f5ee)
+  box(0xf6f5ee, bathroomDoorX, 2.555, 5.99, 0.12, 0.59, 1.06)
+  for (const z of [5.45, 6.53]) box(white, bathroomDoorX, 1.14, z, 0.18, 2.28, 0.08, 0.008)
+  box(white, bathroomDoorX, 2.255, 5.99, 0.18, 0.09, 1.16, 0.008)
+  box(stone, bathroomDoorX, 0.009, 5.99, 0.155, 0.018, 1.06)
   movable(scene, 'Bathroom door', drawPocket)
   obstacles.push(pocket.obstacle)
   block(1.775, -0.05, 10.35, 0.1)
@@ -550,16 +551,18 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   createCatPole({ box, cyl, rod, ball, shadow, block })
   // Entry off the kitchen, with a fluted oak door and recessed light.
   zone('Apartment')
-  box(dark, 4, 1.104, 7.571, 0.985, 2.207, 0.07)
-  box(teak, 4, 1.069, 7.528, 0.907, 2.138, 0.034)
-  for (let j = 0; j < 6; j++) box(walnut, 4, 0.29 + j * 0.312, 7.509, 0.907, 0.015, 0.01)
-  cyl(brass, 3.661, 1.023, 7.482, 0.06, 0.049, 1, [pi / 2, 0, 0])
-  cyl(ink, 4, 1.547, 7.496, 0.017, 0.04, 1, [pi / 2, 0, 0])
-  box(brass, 3.71, 1.023, 7.444, 0.16, 0.028, 0.064, 0.01)
-  cyl(brass, 4, 2.831, 5.72, 0.137, 0.038)
-  cyl(0xffedc5, 4, 2.805, 5.72, 0.113, 0.016, 1, null, true)
-  box(stone, 4.479, 1.212, 6.698, 0.036, 0.133, 0.082)
-  box(white, 4.455, 1.212, 6.698, 0.015, 0.075, 0.043)
+  const entry = 4.2
+  box(dark, entry, 1.148, 7.571, 1.268, 2.296, 0.07)
+  box(teak, entry, 1.112, 7.528, 1.15, 2.224, 0.034)
+  for (let j = 0; j < 6; j++) box(walnut, entry, 0.317 + j * 0.318, 7.509, 1.15, 0.015, 0.01)
+  cyl(brass, entry - 0.47, 1.023, 7.482, 0.06, 0.049, 1, [pi / 2, 0, 0])
+  cyl(ink, entry, 1.547, 7.496, 0.017, 0.04, 1, [pi / 2, 0, 0])
+  box(brass, entry - 0.414, 1.023, 7.444, 0.174, 0.028, 0.064, 0.01)
+  cyl(brass, entry, 2.831, 5.72, 0.137, 0.038)
+  cyl(0xffedc5, entry, 2.805, 5.72, 0.113, 0.016, 1, null, true)
+  // Kitchen-side rocker, clear of the countertop and the foyer.
+  box(white, 3.39, 1.212, 6.639, 0.021, 0.151, 0.099, 0.005)
+  box(stone, 3.373, 1.212, 6.639, 0.018, 0.086, 0.047, 0.003, [0, 0, 0.11])
   // Reading light
   zone('Lounge')
   block(-3.111, 4.91, 0.398, 0.413)
@@ -877,7 +880,7 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
     wallGlow(6.947, 0.943, nightstand, 0.462, 0.592, 0xffb12f, 0.53, lamp)
   }
   print(6.914, 1.826, 2.394, 1.122, 0.904, -1, 2)
-  for (const z of [5.47, 5.87, 6.27]) wallGlow(6.919, 2.26, z, 0.413, 0.456, 0xffdd96, 0.46, 'bath')
+  for (const z of [5.47, 5.87, 6.27]) wallGlow(7.319, 2.26, z, 0.413, 0.456, 0xffdd96, 0.46, 'bath')
   // Recessed wardrobe with louvered panels.
   box(walnut, 5.224, 1.153, 4.191, 2.461, 2.306, 0.074)
   block(5.224, 4.16, 2.461, 0.14)

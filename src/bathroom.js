@@ -12,30 +12,30 @@ function sink(add, box, cyl, stone, chrome) {
   const hole = new Path()
   hole.absellipse(0, 0, 0.185, 0.27, 0, Math.PI * 2, true)
   surface.holes.push(hole)
-  add(new ShapeGeometry(surface, 16).rotateX(-Math.PI / 2), stone, 6.587, 0.899, 5.87, 1, 1, 1)
-  box(stone, 6.344, 0.875, 5.835, 0.028, 0.048, 1.33)
-  for (const z of [5.184, 6.486]) box(stone, 6.654, 0.875, z, 0.592, 0.048, 0.028)
+  add(new ShapeGeometry(surface, 16).rotateX(-Math.PI / 2), stone, 6.987, 0.899, 5.87, 1, 1, 1)
+  box(stone, 6.744, 0.875, 5.835, 0.028, 0.048, 1.33)
+  for (const z of [5.184, 6.486]) box(stone, 7.054, 0.875, z, 0.592, 0.048, 0.028)
   const bowl = new LatheGeometry([
     new Vector2(1, 0), new Vector2(0.99, -0.03), new Vector2(0.92, -0.067),
     new Vector2(0.78, -0.089), new Vector2(0.4, -0.102), new Vector2(0, -0.104),
   ], 32)
-  add(bowl, 0xfdfdfa, 6.587, 0.899, 5.87, 0.185, 1, 0.27)
-  cyl(chrome, 6.603, 0.798, 5.87, 0.029, 0.005)
+  add(bowl, 0xfdfdfa, 6.987, 0.899, 5.87, 0.185, 1, 0.27)
+  cyl(chrome, 7.003, 0.798, 5.87, 0.029, 0.005)
 }
 
-// The entry looks along +X. The bath is on the left and the vanity starts
-// at its apron. The two trays share the wall opposite the toilet.
+// The entry looks along +X. The bath is on the left, with a recessed vanity
+// alongside its plumbing wall. The two trays share the wall opposite the toilet.
 export function createBathroom({ add, box, ball, cyl, rod, shadow, quad, block, zone }) {
   const porcelain = 0xfffdf7, rim = 0xe7e6e2, stone = 0xb3b2af
   const chrome = 0xa9b2b8, steel = 0x58616c, highlight = 0xe7edf1
   const alongX = [0, 0, Math.PI / 2]
   const floor = 0.014
   const tileDepth = 3.77 / 7
-  box(0xa79f96, 5.785, 0.004, 6.235, 2.33, 0.008, 3.77)
+  box(0xa79f96, 6.185, 0.004, 6.235, 2.33, 0.008, 3.77)
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < 7; j++) {
       const color = [0xe3ded6, 0xe7e2da, 0xe0ddd7][(i * 7 + j * 5 + i * j) % 3]
-      box(color, 4.62 + (i + 0.5) * 0.5825, 0.011, 4.35 + (j + 0.5) * tileDepth, 0.578, 0.006, tileDepth - 0.005)
+      box(color, 5.02 + (i + 0.5) * 0.5825, 0.011, 4.35 + (j + 0.5) * tileDepth, 0.578, 0.006, tileDepth - 0.005)
     }
   // Wrap the stone and staggered mosaic around all three shower walls.
   const mosaic = [0x454b53, 0xd7d1c8, 0xf8f7ef, 0x888984, 0x333840, 0xada698, 0xf4f2ed]
@@ -60,88 +60,92 @@ export function createBathroom({ add, box, ball, cyl, rod, shadow, quad, block, 
       }
     }
   }
-  tileWall(4.63, 4.36, 2.3, false)
-  for (const x of [4.63, 6.925]) tileWall(x, 4.36, 0.81, true)
-  box(porcelain, 6.929, 1.426, 5.17, 0.056, 2.848, 0.045)
-  cyl(chrome, 5.57, 2.832, 6.235, 0.16, 0.031)
-  cyl(0xfff9e9, 5.57, 2.811, 6.235, 0.142, 0.02, 1, null, true, 24)
+  tileWall(5.03, 4.36, 1.67, false)
+  // The return is the plumbing wall at the end of the tub. The quartz
+  // starts 3 cm behind its face and butts against its side at z=5.17.
+  box(0xf6f5ee, 7.025, 1.425, 4.76, 0.65, 2.85, 0.82)
+  for (const x of [5.03, 6.70]) tileWall(x, 4.36, 0.81, true)
+  box(porcelain, 6.707, 1.425, 5.166, 0.031, 2.85, 0.018)
+  box(stone, 7.041, 0.928, 5.183, 0.62, 0.074, 0.026)
+  cyl(chrome, 5.97, 2.832, 6.235, 0.16, 0.031)
+  cyl(0xfff9e9, 5.97, 2.811, 6.235, 0.142, 0.02, 1, null, 'bath', 24)
   createTub({ box, cyl, rod, quad, block, shadow })
 
   // White inset doors, drawer stack, satin nickel pulls and a quartz top.
-  block(6.64, 5.835, 0.62, 1.33)
-  shadow(6.62, 5.835, 0.45, 1.26, 0.016, 0.51, 0.12)
-  box(0x908b86, 6.687, 0.082, 5.835, 0.49, 0.135, 1.28)
-  box(0xb4b0ac, 6.66, 0.45, 5.835, 0.566, 0.654, 1.31)
-  for (const z of [5.19, 6.48]) box(porcelain, 6.66, 0.817, z, 0.566, 0.082, 0.018)
+  block(7.04, 5.835, 0.62, 1.33)
+  shadow(7.02, 5.835, 0.45, 1.26, 0.016, 0.51, 0.12)
+  box(0x908b86, 7.087, 0.082, 5.835, 0.49, 0.135, 1.28)
+  box(0xb4b0ac, 7.06, 0.45, 5.835, 0.566, 0.654, 1.31)
+  for (const z of [5.19, 6.48]) box(porcelain, 7.06, 0.817, z, 0.566, 0.082, 0.018)
   for (const z of [5.686, 6.037]) {
-    box(porcelain, 6.365, 0.49, z, 0.031, 0.716, 0.344, 0.005)
+    box(porcelain, 6.765, 0.49, z, 0.031, 0.716, 0.344, 0.005)
     const pullZ = z < 5.87 ? z + 0.126 : z - 0.126
-    for (const y of [0.61, 0.757]) rod(chrome, [6.35, y, pullZ], [6.319, y, pullZ], 0.007)
-    cyl(chrome, 6.319, 0.686, pullZ, 0.008, 0.18)
+    for (const y of [0.61, 0.757]) rod(chrome, [6.75, y, pullZ], [6.719, y, pullZ], 0.007)
+    cyl(chrome, 6.719, 0.686, pullZ, 0.008, 0.18)
   }
   for (const [z, depth] of [[5.345, 0.323], [6.353, 0.27]]) {
     for (const y of [0.247, 0.49, 0.733]) {
-      box(porcelain, 6.365, y, z, 0.031, 0.235, depth, 0.004)
-      for (const dz of [-0.067, 0.067]) rod(steel, [6.35, y, z + dz], [6.317, y, z + dz], 0.006)
-      rod(chrome, [6.317, y, z - 0.085], [6.317, y, z + 0.085], 0.009)
+      box(porcelain, 6.765, y, z, 0.031, 0.235, depth, 0.004)
+      for (const dz of [-0.067, 0.067]) rod(steel, [6.75, y, z + dz], [6.717, y, z + dz], 0.006)
+      rod(chrome, [6.717, y, z - 0.085], [6.717, y, z + 0.085], 0.009)
     }
   }
-  box(0xe0dcd7, 6.301, 0.526, 5.802, 0.023, 0.4, 0.184, 0.009)
-  for (const z of [5.755, 5.84]) box(0xbdb4ad, 6.288, 0.52, z, 0.004, 0.39, 0.01)
-  for (const y of [0.36, 0.387]) box(0xbdb4ad, 6.287, y, 5.802, 0.005, 0.01, 0.18)
+  box(0xe0dcd7, 6.701, 0.526, 5.802, 0.023, 0.4, 0.184, 0.009)
+  for (const z of [5.755, 5.84]) box(0xbdb4ad, 6.688, 0.52, z, 0.004, 0.39, 0.01)
+  for (const y of [0.36, 0.387]) box(0xbdb4ad, 6.687, y, 5.802, 0.005, 0.01, 0.18)
   sink(add, box, cyl, stone, chrome)
-  box(stone, 6.926, 0.929, 5.846, 0.032, 0.075, 1.302)
-  cyl(chrome, 6.818, 0.994, 5.87, 0.024, 0.201)
-  box(chrome, 6.739, 1.087, 5.87, 0.198, 0.032, 0.052, 0.006)
-  cyl(steel, 6.663, 1.065, 5.87, 0.018, 0.016)
-  box(highlight, 6.786, 1.129, 5.87, 0.102, 0.014, 0.034, 0, [0, 0, -0.19])
+  box(stone, 7.326, 0.929, 5.846, 0.032, 0.075, 1.302)
+  cyl(chrome, 7.218, 0.994, 5.87, 0.024, 0.201)
+  box(chrome, 7.139, 1.087, 5.87, 0.198, 0.032, 0.052, 0.006)
+  cyl(steel, 7.063, 1.065, 5.87, 0.018, 0.016)
+  box(highlight, 7.186, 1.129, 5.87, 0.102, 0.014, 0.034, 0, [0, 0, -0.19])
   for (const [z, color, h] of [[5.32, 0xbdd2ce, 0.176], [5.42, 0xf3c3b3, 0.12], [6.281, 0xe0ac7e, 0.15]]) {
-    cyl(color, 6.722, 0.899 + h / 2, z, 0.04, h)
-    cyl(porcelain, 6.722, 0.899 + h * 0.53, z, 0.041, h * 0.35)
-    cyl(steel, 6.722, 0.91 + h, z, 0.021, 0.024)
+    cyl(color, 7.122, 0.899 + h / 2, z, 0.04, h)
+    cyl(porcelain, 7.122, 0.899 + h * 0.53, z, 0.041, h * 0.35)
+    cyl(steel, 7.122, 0.91 + h, z, 0.021, 0.024)
   }
-  cyl(chrome, 6.722, 1.09, 6.281, 0.008, 0.039)
-  box(chrome, 6.69, 1.109, 6.281, 0.078, 0.011, 0.018)
-  cyl(0x9dacae, 6.704, 0.96, 6.396, 0.041, 0.135, 1.1)
+  cyl(chrome, 7.122, 1.09, 6.281, 0.008, 0.039)
+  box(chrome, 7.09, 1.109, 6.281, 0.078, 0.011, 0.018)
+  cyl(0x9dacae, 7.104, 0.96, 6.396, 0.041, 0.135, 1.1)
   for (const side of [-1, 1]) {
-    rod(side < 0 ? 0xe88e8e : 0x317678, [6.704, 0.983, 6.396], [6.704, 1.128, 6.396 + side * 0.051], 0.007)
-    box(porcelain, 6.699, 1.121, 6.396 + side * 0.049, 0.021, 0.036, 0.011, 0, [side * 0.34, 0, 0])
+    rod(side < 0 ? 0xe88e8e : 0x317678, [7.104, 0.983, 6.396], [7.104, 1.128, 6.396 + side * 0.051], 0.007)
+    box(porcelain, 7.099, 1.121, 6.396 + side * 0.049, 0.021, 0.036, 0.011, 0, [side * 0.34, 0, 0])
   }
 
-  box(chrome, 6.879, 1.635, 5.87, 0.06, 1.126, 1.24)
-  box(0xa5b9c6, 6.848, 1.635, 5.87, 0.002, 1.10, 1.21)
-  box(steel, 6.915, 2.331, 5.87, 0.061, 0.069, 1.035)
+  box(chrome, 7.279, 1.635, 5.87, 0.06, 1.126, 1.24)
+  box(0xa5b9c6, 7.248, 1.635, 5.87, 0.002, 1.10, 1.21)
+  box(steel, 7.315, 2.331, 5.87, 0.061, 0.069, 1.035)
   for (const z of [5.47, 5.87, 6.27]) {
-    rod(chrome, [6.9, 2.334, z], [6.765, 2.334, z], 0.016)
-    cyl(steel, 6.765, 2.299, z, 0.036, 0.075)
-    cyl(0xfff6de, 6.765, 2.218, z, 0.086, 0.118, 0.53, null, 'bath', 12, true)
-    cyl(0xfffbec, 6.765, 2.162, z, 0.078, 0.01, 1, null, 'bath')
+    rod(chrome, [7.3, 2.334, z], [7.165, 2.334, z], 0.016)
+    cyl(steel, 7.165, 2.299, z, 0.036, 0.075)
+    cyl(0xfff6de, 7.165, 2.218, z, 0.086, 0.118, 0.53, null, 'bath', 12, true)
+    cyl(0xfffbec, 7.165, 2.162, z, 0.078, 0.01, 1, null, 'bath')
   }
 
   // Soft-close toilet and paper holder alongside the cabinet.
-  block(6.565, 7.46, 0.77, 0.48)
-  shadow(6.628, 7.46, 0.382, 0.272, 0.016, 0.54, 0.127)
-  box(rim, 6.641, 0.171, 7.46, 0.43, 0.318, 0.276, 0.064)
-  ball(porcelain, 6.503, 0.315, 7.46, 0.29, 0.159, 0.195)
-  box(porcelain, 6.814, 0.572, 7.46, 0.181, 0.484, 0.415, 0.029)
-  box(rim, 6.814, 0.819, 7.46, 0.197, 0.041, 0.431, 0.012)
-  cyl(chrome, 6.803, 0.844, 7.46, 0.031, 0.013)
-  ball(stone, 6.459, 0.43, 7.46, 0.263, 0.047, 0.202)
-  ball(porcelain, 6.454, 0.461, 7.46, 0.266, 0.044, 0.206)
+  block(6.965, 7.46, 0.77, 0.48)
+  shadow(7.028, 7.46, 0.382, 0.272, 0.016, 0.54, 0.127)
+  box(rim, 7.041, 0.171, 7.46, 0.43, 0.318, 0.276, 0.064)
+  ball(porcelain, 6.903, 0.315, 7.46, 0.29, 0.159, 0.195)
+  box(porcelain, 7.214, 0.572, 7.46, 0.181, 0.484, 0.415, 0.029)
+  box(rim, 7.214, 0.819, 7.46, 0.197, 0.041, 0.431, 0.012)
+  cyl(chrome, 7.203, 0.844, 7.46, 0.031, 0.013)
+  ball(stone, 6.859, 0.43, 7.46, 0.263, 0.047, 0.202)
+  ball(porcelain, 6.854, 0.461, 7.46, 0.266, 0.044, 0.206)
 
   // A chrome paper holder and a towel rail beside the entry.
-  for (const z of [6.86, 7.04]) rod(chrome, [6.95, 0.704, z], [6.811, 0.704, z], 0.01)
-  rod(steel, [6.811, 0.704, 6.84], [6.811, 0.704, 7.06], 0.014)
-  cyl(porcelain, 6.811, 0.704, 6.95, 0.065, 0.128, 1, [Math.PI / 2, 0, 0])
-  for (const z of [6.606, 7.38]) rod(chrome, [4.62, 1.94, z], [4.713, 1.94, z], 0.015)
-  rod(chrome, [4.713, 1.94, 6.606], [4.713, 1.94, 7.38], 0.012)
+  for (const z of [6.86, 7.04]) rod(chrome, [7.35, 0.704, z], [7.211, 0.704, z], 0.01)
+  rod(steel, [7.211, 0.704, 6.84], [7.211, 0.704, 7.06], 0.014)
+  cyl(porcelain, 7.211, 0.704, 6.95, 0.065, 0.128, 1, [Math.PI / 2, 0, 0])
+  for (const z of [6.606, 7.38]) rod(chrome, [5.02, 1.94, z], [5.113, 1.94, z], 0.015)
+  rod(chrome, [5.113, 1.94, 6.606], [5.113, 1.94, 7.38], 0.012)
   for (const [z, color, h] of [[6.736, 0x375680, 0.8], [6.97, 0x818263, 0.93], [7.224, 0x93a3b2, 1.02]]) {
-    box(color, 4.723, 1.956 - h / 2, z, 0.058, h, 0.214, 0.021)
-    box(color, 4.749, 1.949 - h * 0.426, z - 0.021, 0.032, h * 0.86, 0.094, 0.014, [0.028, 0, 0])
-    for (const y of [2.011 - h, 2.029 - h]) box(rim, 4.753, y, z, 0.004, 0.009, 0.21)
+    box(color, 5.123, 1.956 - h / 2, z, 0.058, h, 0.214, 0.021)
+    box(color, 5.149, 1.949 - h * 0.426, z - 0.021, 0.032, h * 0.86, 0.094, 0.014, [0.028, 0, 0])
+    for (const y of [2.011 - h, 2.029 - h]) box(rim, 5.153, y, z, 0.004, 0.009, 0.21)
   }
-  box(porcelain, 4.635, 1.174, 5.319, 0.025, 0.134, 0.122)
-  for (const z of [5.29, 5.347]) box(stone, 4.654, 1.175, z, 0.016, 0.072, 0.028)
+  box(porcelain, 5.035, 1.174, 5.319, 0.025, 0.134, 0.122)
+  for (const z of [5.29, 5.347]) box(stone, 5.054, 1.175, z, 0.016, 0.072, 0.028)
 
   // The warm sand rims meet at z=7.55, with both low entries facing the toilet.
   zone('Litter trays')
@@ -150,7 +154,7 @@ export function createBathroom({ add, box, ball, cyl, rod, shadow, quad, block, 
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const sand = 0xd5b690, trim = 0xe9cfaa
   for (const z of [7.265, 7.835]) {
-    const x = 4.92
+    const x = 5.32
     block(x, z, 0.6, 0.57)
     shadow(x, z, 0.55, 0.518, floor + 0.001, 0.5, 0.06)
     box(0x423b38, x, 0.057, z, 0.559, 0.086, 0.518, 0.03)

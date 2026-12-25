@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { poleLanding, windowHammock } from './catPole.js'
+import { bathroomDoorX } from './pocket.js'
 
 const { PI, sin, cos, atan2, sqrt } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
@@ -34,10 +35,10 @@ const join = (a, b) => [...a, ...b.slice(1)]
 function* routes(random, pocket) {
   const fridge = [-2.06, 6.12]
   const bath = [
-    [3.87, 5.94],
-    [4.84, 5.96],
-    [5.42, 6.17],
-    [5.54, 6.77],
+    [bathroomDoorX - 0.69, 5.94],
+    [bathroomDoorX + 0.28, 5.96],
+    [bathroomDoorX + 0.86, 6.17],
+    [bathroomDoorX + 0.98, 6.77],
   ]
   const left = [lounge, [-1.79, 3.51], [-1.98, 4.91], fridge]
   while (true) {
@@ -76,8 +77,8 @@ function ground(x, z) {
     smoothstep(Math.min(w / 2 - Math.abs(x - cx), d / 2 - Math.abs(z - cz)), -0.06, 0.06)
   return Math.max(
     0.0165 * patch(3.45, 2.9, 0.15, 1.3),
-    0.018 * patch(4.56, 5.99, 0.155, 1.06),
-    0.014 * patch(5.785, 6.235, 2.33, 3.77),
+    0.018 * patch(bathroomDoorX, 5.99, 0.155, 1.06),
+    0.014 * patch(bathroomDoorX + 1.225, 6.235, 2.33, 3.77),
   )
 }
 
@@ -213,7 +214,7 @@ export function createRoamer(shadow, random = Math.random, pocket) {
     // the correct side, with room for the muzzle, then sit until reopened.
     const { x, z } = pose.position
     const blocked = pocket && (!pocket.open || pocket.offset !== 0) && z > 5.43 && z < 6.46
-    const limit = blocked ? smoothstep(Math.abs(x - 4.56), 0.41, 0.68) : 1
+    const limit = blocked ? smoothstep(Math.abs(x - bathroomDoorX), 0.41, 0.68) : 1
     waiting = lerp(waiting, limit < 0.08 ? 1 : 0, 1 - Math.exp(-dt * 8))
     elapsed += dt * (step.airborne ? 1 : (1 - pet) * limit * (1 - waiting))
     while (elapsed >= step.duration) {

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createPocket } from '../src/pocket.js'
+import { bathroomDoorX, createPocket } from '../src/pocket.js'
 import { movePlayer, walkSpeed } from '../src/navigation.js'
 
-const foyer = { x: 4, z: 5.95 }
-const bath = { x: 5.1, z: 5.95 }
-const threshold = { x: 4.56, z: 5.95 }
+const foyer = { x: 4.4, z: 5.95 }
+const bath = { x: 5.5, z: 5.95 }
+const threshold = { x: bathroomDoorX, z: 5.95 }
 
 test('bathroom panel stays parked until commanded and blocks from either side when closed', () => {
   for (const side of [foyer, bath]) {
@@ -25,13 +25,13 @@ test('bathroom panel stays parked until commanded and blocks from either side wh
     }
     assert.equal(door.offset, -0.9375)
     movePlayer(player, 1.1 * sign, 0, obstacles)
-    assert.ok(Math.abs(player.x - (4.56 - 0.26 * sign)) < 1e-8)
+    assert.ok(Math.abs(player.x - (bathroomDoorX - 0.26 * sign)) < 1e-8)
     door.update(20, player, threshold)
     assert.equal(door.open, false)
     assert.ok(door.toggle(player, threshold))
     door.update(0, player, threshold, true)
     movePlayer(player, sign * 0.52, 0, obstacles)
-    assert.ok(Math.abs(player.x - (4.56 + 0.26 * sign)) < 1e-8)
+    assert.ok(Math.abs(player.x - (bathroomDoorX + 0.26 * sign)) < 1e-8)
   }
 })
 
@@ -39,10 +39,10 @@ test('a person in the threshold or a cat approaching either side prevents a clos
   const door = createPocket()
   assert.equal(door.canToggle(threshold), false)
   assert.equal(door.toggle(threshold), false)
-  for (const x of [4.12, 5]) assert.equal(door.toggle(foyer, { x, z: 5.96 }), false)
+  for (const x of [4.52, 5.4]) assert.equal(door.toggle(foyer, { x, z: 5.96 }), false)
   assert.equal(door.open, true)
   assert.ok(door.toggle(foyer, bath))
-  door.update(0, foyer, { x: 4.12, z: 5.96 }, true)
+  door.update(0, foyer, { x: 4.52, z: 5.96 }, true)
   assert.equal(door.offset, -0.9375)
 })
 
@@ -89,10 +89,10 @@ test('approaching after the panel blocks the path requires a manual reopen', () 
     door.update(1 / 60, player)
   }
   assert.equal(door.open, false)
-  assert.ok(Math.abs(player.x - 4.3) < 1e-8)
+  assert.ok(Math.abs(player.x - 4.7) < 1e-8)
   assert.equal(player.z, foyer.z)
   assert.ok(door.toggle(player))
   door.update(1, player)
   movePlayer(player, 1, 0, [door.obstacle])
-  assert.ok(player.x > 5)
+  assert.ok(player.x > bath.x)
 })

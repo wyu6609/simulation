@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { islandSeat } from './island.js'
+import { bathroomDoorX } from './pocket.js'
 
 // Use openings slightly wider than the trim. A camera in the threshold
 // must see both sides, including at the near plane and on wider phones.
@@ -8,7 +9,7 @@ function opening(x, start, end) {
 }
 const bedroomDoor = opening(3.45, 2.2, 3.6)
 const foyer = opening(3.45, 4.56, 6.44)
-const bathroomDoor = opening(4.56, 5.4, 6.56)
+const bathroomDoor = opening(bathroomDoorX, 5.4, 6.56)
 const glass = new THREE.Box3(new THREE.Vector3(-3.48, -0.03, -0.08), new THREE.Vector3(7, 2.9, 0.08))
 // Bound the seated rig including the typing hands, head turn and loose hair.
 const seat = new THREE.Box3(new THREE.Vector3(-0.36, -0.64, -0.29), new THREE.Vector3(0.36, 0.84, 0.76))
@@ -34,14 +35,14 @@ export function createVisibility(scene, desk, exterior) {
     // The reflected eye is behind the glass. Its virtual coordinates may
     // fall behind a bedroom wall even though the glass is in the bathroom.
     const inBedroom = !reflected && x > 3.55 && z < 4.29
-    const inBathroom = reflected || (x > 4.66 && z > 4.29)
+    const inBathroom = reflected || (x > bathroomDoorX + 0.1 && z > 4.29)
     const throughBedroom = frustum.intersectsBox(bedroomDoor)
     const throughBath = frustum.intersectsBox(bathroomDoor)
     const throughFoyer = frustum.intersectsBox(foyer)
     const lounge = (!inBedroom || throughBedroom) && (!inBathroom || throughBath) &&
       (x < 3.55 || inBedroom || throughFoyer)
     const seeBed = !inBathroom && (x >= 3.35 || throughBedroom)
-    const seeBath = !inBedroom && (x >= 4.46 || throughBath) && (x >= 3.35 || throughFoyer)
+    const seeBath = !inBedroom && (x >= bathroomDoorX - 0.1 || throughBath) && (x >= 3.35 || throughFoyer)
     for (const mesh of groups) {
       const visible = mesh === bedroom ? seeBed : mesh === bathroom || mesh === trays ? seeBath : lounge
       mesh.visible = baking || (visible && frustum.intersectsBox(mesh.geometry.boundingBox))

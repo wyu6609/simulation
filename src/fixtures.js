@@ -6,13 +6,13 @@ const lights = [
   ['bedLeft', 6.599, 0.983, 1.131, 0.212, 'lamp'],
   ['bedRight', 6.599, 0.983, 3.669, 0.212, 'lamp'],
   ['reading', -3.111, 1.552, 4.91, 0.259, 'lamp'],
-  ['kitchen', 4.455, 1.212, 6.698, 0.106, 'kitchen lights'],
-  ['bath', 4.654, 1.175, 5.319, 0.106, 'bathroom lights'],
+  ['kitchen', 3.373, 1.212, 6.639, 0.106, 'kitchen lights'],
+  ['bath', 5.054, 1.175, 5.319, 0.106, 'bathroom lights'],
 ]
 
 function reachable(name, x, z) {
-  if (name === 'kitchen') return x > 3.5 && x < 4.5 && z > 5.5
-  if (name === 'bath') return x > 4.62 && z > 5.17
+  if (name === 'kitchen') return x > 1.9 && x < 3.4 && z > 5.24 && z < 6.94
+  if (name === 'bath') return x > 5.02 && z > 5.17
   if (name === 'reading') return x < -1.65 && z > 3.56
   return x > 5.1 && z < 4.23 && (name === 'bedLeft' ? z < 1.49 : z > 3.31)
 }

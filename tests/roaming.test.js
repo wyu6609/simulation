@@ -5,7 +5,7 @@ import { createInterior } from '../src/interior.js'
 import { poleLanding, windowHammock } from '../src/catPole.js'
 import { hammockPost } from '../src/hammocks.js'
 import { createRoamer } from '../src/roaming.js'
-import { createPocket } from '../src/pocket.js'
+import { bathroomDoorX, createPocket } from '../src/pocket.js'
 
 function roamer(random, pocket) {
   const root = new THREE.Group()
@@ -28,8 +28,8 @@ test('a shut bathroom door diverts Bean through the foyer without interrupting h
       tick(1 / 20)
       const { x, z } = root.position
       if (z > 5.4) {
-        assert.ok(x < 4.15)
-        if (x > 3.7) passed = true
+        assert.ok(x < bathroomDoorX - 0.41)
+        if (x > 4.1) passed = true
       }
       if (passed && z < 3.6 && x < 0) returned = true
     }
@@ -45,20 +45,20 @@ test('closing mid-route leaves Bean clear of the panel in both directions', () =
       let entered = false, paused = 0, crossed = false
       for (let frame = 0; frame < 110 / dt; frame++) {
         const { x, z } = root.position
-        if (side === 1 && z > 6.6 && x > 5.3) entered = true
-        if (!paused && z > 5.5 && z < 6.4 && (side < 0 ? x > 3.57 : entered && x < 5.37))
+        if (side === 1 && z > 6.6 && x > 5.7) entered = true
+        if (!paused && z > 5.5 && z < 6.4 && (side < 0 ? x > 3.97 : entered && x < 5.77))
           if (door.toggle(undefined, root.position)) paused = 1
         door.update(dt, undefined, root.position)
         const pose = tick(dt)
         if (!paused) continue
         if (!door.open) {
           paused += dt
-          assert.ok((root.position.x - 4.56) * side > 0.35)
+          assert.ok((root.position.x - bathroomDoorX) * side > 0.35)
           if (paused > 6) {
             assert.ok(pose.sit > 0.99)
             door.toggle()
           }
-        } else if ((root.position.x - 4.56) * side < -0.4) {
+        } else if ((root.position.x - bathroomDoorX) * side < -0.4) {
           crossed = true
           break
         }
@@ -107,8 +107,11 @@ test('Bean clears the furniture, visits each room and lands on all three trees a
           }
           if (x > 4 && z < 2.2) visits.add('bedroom')
           if (x < -1.7 && z > 6) visits.add('kitchen')
-          if (x > 3.7 && x < 4.3 && z > 5) visits.add('foyer')
-          if (x > 5 && z > 6) visits.add('bath')
+          if (x > 3.7 && x < 4.7 && z > 5) visits.add('foyer')
+          if (x > 5.4 && z > 6) {
+            assert.equal(y, 0.014, 'paws rest on the bathroom tile')
+            visits.add('bath')
+          }
         }
         if (x < -2.55) {
           const tree = z < 1 ? 'window' : 'kitchen side'
