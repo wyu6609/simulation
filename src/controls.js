@@ -84,7 +84,7 @@ export function setupControls({
     close: { id: 'door', pocket, label: 'Close ' + label },
   }))
   const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root), tub, ...doors.map(door => door.panel)]
-  let tubTarget = tub.position.x
+  let tubOpen = false, tubProgress = 0
   const touch = window.matchMedia('(pointer: coarse)')
   function resize(aspect) {
     if (stick.id !== null) stopStick()
@@ -352,7 +352,7 @@ export function setupControls({
     else if (target?.id === 'cabinet') cabinet.toggle()
     else if (target?.id === 'lamp') fixtures.toggle(target.name)
     else if (target?.pocket) target.pocket.toggle(player, catPositions)
-    else if (target === tub) tubTarget = tubTarget < tubTravel / 2 ? tubTravel : 0
+    else if (target === tub) tubOpen = !tubOpen
     else if (target === desk.screen) {
       sound.click()
       if (walking) changePose()
@@ -389,9 +389,10 @@ export function setupControls({
   const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
   function update(dt) {
     cabinet.update(dt, reduced.matches)
-    if (tub.position.x !== tubTarget) {
-      const dx = tubTarget - tub.position.x
-      tub.position.x += reduceMotion ? dx : clamp(dx, -dt * 1.55, dt * 1.55)
+    // Reverse from the current position if the glass is tapped mid-slide.
+    if (tubProgress !== Number(tubOpen)) {
+      tubProgress = reduced.matches ? Number(tubOpen) : clamp(tubProgress + (tubOpen ? dt : -dt) / 0.56, 0, 1)
+      tub.position.x = tubTravel * smoothstep(tubProgress, 0, 1)
     }
     // High polling-rate mice can deliver several events per frame. Test
     // only the most recent hover and always resolve taps at release.
@@ -417,7 +418,7 @@ export function setupControls({
     const busy = !walking || !!transition || !!restMotion || manual.open || !!resting || !!carry.cat || pose.disabled
     let door = null
     for (const { pocket, panel, open, close } of doors) {
-      pocket.update(dt, player, catPositions, reduceMotion)
+      pocket.update(dt, player, catPositions, reduced.matches)
       panel.position.z = pocket.offset
       if (!busy && pocket.nearby(player, catPositions)) door = pocket.open ? close : open
     }

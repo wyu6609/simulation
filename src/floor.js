@@ -21,7 +21,7 @@ function walnut() {
         const line = Math.floor(2 * grain) & 63
         const edge = x === 0 || x === 31 || y < 2 || y >= height - 2
         const shade = 216 + 30 * fibers[line] + 10 * Math.sin(grain * 0.62)
-          + 9 * noise() - 42 * Math.max(0, 1 - ring / 15) - (edge ? 40 : 0)
+          + 9 * noise() - 42 * Math.max(0, 1 - ring / 15) - (edge ? 30 : 0)
         const i = (width * y + strip * 32 + x) * 4
         texels[i] = texels[i + 1] = texels[i + 2] = shade
         texels[i + 3] = 255
@@ -39,7 +39,8 @@ function walnut() {
 
 export function createFloor(scene, random) {
   const positions = [], colors = [], uv = [], indices = []
-  const palette = [0x975b41, 0x995940, 0xa76446, 0xa56849, 0xb2734b, 0x9d6040, 0xa76545].map(c => new THREE.Color(c))
+  // Honey oak with closely matched boards, leaving the grain visible at low light.
+  const palette = [0xa97e59, 0xae825d, 0xb78c64, 0xb48c68, 0xbd916a, 0xad825a, 0xb38962].map(c => new THREE.Color(c))
   function boards(x0, x1, end) {
     const count = Math.round((x1 - x0) / 0.158)
     const width = (x1 - x0) / count

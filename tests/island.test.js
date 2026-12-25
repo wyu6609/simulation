@@ -3,7 +3,64 @@ import test from 'node:test'
 import * as THREE from 'three'
 import { createCats } from '../src/cats.js'
 import { createCompanion } from '../src/companion.js'
+import { createInterior } from '../src/interior.js'
 import { islandSeat, laptop } from '../src/island.js'
+
+test('the island has an open basin, recessed strainer and separate mixer levers', () => {
+  const scene = new THREE.Scene()
+  createInterior(scene)
+  scene.updateMatrixWorld()
+  const island = [scene.getObjectByName('Island'), scene.getObjectByName('Granite counters')]
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0))
+  function height(x, z, from = 1.6) {
+    ray.ray.origin.set(x, from, z)
+    return ray.intersectObjects(island, false)[0].point.y
+  }
+  const counter = height(0.66, 5.33)
+  assert.ok(Math.abs(counter - laptop.y) < 0.001)
+  const lip = height(-0.084, 5.33)
+  assert.ok(lip > counter && lip < counter + 0.01)
+  for (const x of [0, 0.18, 0.36, 0.5]) {
+    for (const z of [5.18, 5.33, 5.48]) {
+      const depth = counter - height(x, z)
+      assert.ok(depth > 0.19 && depth < 0.22, `basin depth at ${x}, ${z}`)
+    }
+  }
+  // Probe below the spout. The strainer stands just proud of its dark recess.
+  assert.ok(height(0.248, 5.3325, 1) > height(0.273, 5.343, 1))
+  for (const side of [-1, 1]) {
+    assert.ok(height(0.248 + side * 0.21, 5.029) > counter + 0.08)
+    assert.ok(Math.abs(height(0.248 + side * 0.07, 5.029) - counter) < 0.0001)
+  }
+  assert.ok(height(0.248, 5.16) > counter + 0.4)
+})
+
+test('a single granite batch wraps the island cutout continuously and leaves the range clear', () => {
+  const scene = new THREE.Scene()
+  createInterior(scene)
+  scene.updateMatrixWorld()
+  const countertops = scene.getObjectByName('Granite counters')
+  const { map } = countertops.material
+  assert.equal(map.wrapS, THREE.RepeatWrapping)
+  assert.equal(map.wrapT, THREE.RepeatWrapping)
+  assert.ok(map.generateMipmaps)
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0))
+  function sample(x, z) {
+    ray.ray.origin.set(x, 1.5, z)
+    return ray.intersectObject(countertops, false)[0]
+  }
+  for (const x of [-0.084, 0.58]) {
+    for (const z of [4.95, 5.66]) {
+      const a = sample(x - 0.001, z), b = sample(x + 0.001, z)
+      assert.ok(Math.abs(a.point.y - laptop.y) < 0.001)
+      assert.ok(Math.abs(a.point.y - b.point.y) < 0.0001)
+      assert.ok(a.uv.distanceTo(b.uv) < 0.003, 'no seam in the stone grain')
+    }
+  }
+  assert.ok(sample(-1, 7.3) && sample(2, 7.3))
+  assert.equal(sample(0.559, 7.3), undefined)
+  assert.equal(sample(0.248, 5.33), undefined)
+})
 
 test('Snowball stays seated facing the typist and follows her hands', () => {
   const { cats } = createCats(new THREE.Scene())

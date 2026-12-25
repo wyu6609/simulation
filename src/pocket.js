@@ -5,35 +5,30 @@ export const bedroomDoorX = 3.45
 const bathroom = { x: bathroomDoorX, parked: 6.4075, jamb: 5.47, width: 0.12, length: 1.05 }
 const bedroom = { x: bedroomDoorX, parked: 2.382, jamb: 3.55, width: 0.1, length: 1.32 }
 
-export function drawPocket({ box }) {
-  const { x, parked, length } = bathroom
-  const center = parked + length / 2
-  box(0xf5f0e6, x, 1.115, center, 0.052, 2.19, length)
+// Both faces of the painted panels and inset pulls fit inside the wall pocket.
+function drawPanel(box, { x, parked, length, jamb }, y, height, thickness) {
+  const direction = Math.sign(parked - jamb)
+  const center = parked + direction * length / 2
+  const pull = parked + direction * 0.059
+  const paint = 0xf8f7f1
+  box(paint, x, y, center, thickness, height, length)
   for (const side of [-1, 1]) {
-    const face = x + side * 0.028
-    for (const [y, h] of [[0.53, 0.76], [1.55, 1.06]]) {
-      box(0xd6cfc4, face, y, center, 0.006, h, 0.798)
-      box(0xf5f0e6, face + side * 0.004, y + 0.004, center, 0.006, h - 0.031, 0.767)
+    const face = x + side * (thickness / 2 + 0.002)
+    for (const [mid, h] of [[0.53, 0.76], [1.55, 1.06]]) {
+      box(0xc9c6bd, face, mid, center, 0.006, h, length - 0.252)
+      box(paint, face + side * 0.004, mid + 0.004, center, 0.006, h - 0.031, length - 0.283)
     }
-    box(0x757880, face, 1.015, parked + 0.049, 0.01, 0.153, 0.042)
-    box(0x343237, face + side * 0.006, 1.015, parked + 0.049, 0.004, 0.126, 0.026)
+    box(0xa2a5a9, face, 1.015, pull, 0.01, 0.163, 0.048, 0.003)
+    box(0x48474b, face + side * 0.006, 1.015, pull, 0.004, 0.132, 0.03)
   }
 }
 
+export function drawPocket({ box }) {
+  drawPanel(box, bathroom, 1.115, 2.19, 0.052)
+}
+
 export function drawBedroomPocket({ box }) {
-  const { x, parked, length } = bedroom
-  box(0xa76540, x, 1.107, parked - length / 2, 0.043, 2.17, length, 0.004)
-  box(0x75422e, x, 1.107, parked - 0.009, 0.046, 2.17, 0.018, 0.002)
-  // Matching teak veneers and recessed pulls fit between the two wall faces.
-  const plank = (length - 0.018) / 7
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 7; i++) {
-      const z = parked - 0.018 - plank * (i + 0.5)
-      box([0xae704b, 0xb0744d, 0xaa6743][i % 3], x + side * 0.022, 1.107, z, 0.002, 2.162, plank - 0.002)
-    }
-    box(0xd5a364, x + side * 0.025, 1.015, parked - 0.064, 0.006, 0.171, 0.049, 0.003)
-    box(0x593730, x + side * 0.028, 1.015, parked - 0.064, 0.002, 0.139, 0.03)
-  }
+  drawPanel(box, bedroom, 1.107, 2.17, 0.043)
 }
 
 export function createPocket() {

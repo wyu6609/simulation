@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bufferSize, createFrameClock, createResolution } from '../src/resolution.js'
 
-test('only the enlarged page slows the background to about 15 frames a second', () => {
+test('the enlarged desktop page slows the visible background to about 15 frames a second', () => {
   for (const hz of [30, 60, 90, 120, 144]) {
     const clock = createFrameClock()
     for (const [start, reading] of [[0, false], [1000, true], [2000, false]]) {
@@ -17,6 +17,23 @@ test('only the enlarged page slows the background to about 15 frames a second', 
       assert.equal(count, reading ? 15 : hz)
       assert.ok(seconds > 0.9 && seconds < 1, 'skipped frames still advance the scene clock')
     }
+  }
+})
+
+test('the opaque reader ticks clocks once per second and resumes rendering without catch-up', () => {
+  for (const hz of [30, 60, 90, 120, 144]) {
+    const clock = createFrameClock()
+    assert.equal(clock.step(0, false), 0)
+    const ticks = []
+    for (let i = 0; i < 3 * hz; i++) {
+      const elapsed = clock.step(100 + (1000 * i) / hz, true, true)
+      if (elapsed !== null) ticks.push(elapsed)
+    }
+    assert.deepEqual(ticks, [0, 1, 1])
+    assert.equal(clock.step(3100, true, false), 0, 'rotated to a visible desktop margin')
+    assert.equal(clock.step(3116, true, true), 0)
+    assert.equal(clock.step(4050, false), 0, 'closed the reader')
+    assert.equal(clock.step(4066, false), 0.016)
   }
 })
 

@@ -1,12 +1,18 @@
 import * as THREE from 'three'
 import { cityShader, skyMaterial, cityMaterial } from './atmosphere.js'
+import cloudsUrl from './sky/clouds.png'
+import distantUrl from './sky/distant.png'
+import manhattanUrl from './sky/manhattan.png'
+import waterfrontUrl from './sky/waterfront.png'
 
 // Heights relative to the living-room floor. Cylinders give the distant islands
 // a continuous silhouette, even when looking along the glass from the bedroom.
-const RIVER = -21
+// Keep the player and apartment in local metres. The waterfront starts
+// two metres above the river, with 37 residential levels below this one.
+const RIVER = -(2 + 37 * 3.2)
 const SUN = 0.308
 const TAU = 2 * Math.PI
-const ISLAND = 820
+const ISLAND = 1230
 
 function bitmap(width, height) {
   const canvas = document.createElement('canvas')
@@ -15,8 +21,9 @@ function bitmap(width, height) {
   return canvas.getContext('2d')
 }
 
-function pixels(ctx) {
-  const texture = new THREE.CanvasTexture(ctx.canvas)
+function pixels(source) {
+  const texture = new THREE.Texture(source.canvas ?? source)
+  texture.needsUpdate = true
   texture.colorSpace = THREE.SRGBColorSpace
   texture.magFilter = THREE.NearestFilter
   texture.minFilter = THREE.LinearMipmapLinearFilter
@@ -28,184 +35,30 @@ function rectangle(ctx, color, x, y, w, h) {
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h))
 }
 
-function cloudBanks(random) {
-  const width = 3072,
-    horizon = 768,
-    unit = width / TAU
-  const ctx = bitmap(width, horizon + 32)
-  const rect = (...args) => rectangle(ctx, ...args)
-  const sx = width / 2 + Math.round(SUN * unit)
-  // Build each bank of clouds from overlapping pixel ellipses. Layering the
-  // same lobes at successively higher offsets leaves stepped, sunlit edges.
-  function cloud(x, elevation, w, h, colors) {
-    const y = horizon - elevation
-    const lobes = [
-      [0, 0, 0.49, 0.08],
-      [-0.09, -0.13, 0.3, 0.24],
-    ]
-    for (let i = 0; i < 34; i++) {
-      const p = random() - 0.5
-      const r = (0.15 + random() * 0.5) * Math.max(0.08, 1 - 4 * p * p)
-      lobes.push([p, -r * 0.62, 0.024 + 0.17 * r, r * 0.72])
-    }
-    colors.forEach((color, layer) => {
-      for (const [dx, dy, rx, ry] of lobes) {
-        const hh = ry * h * (1 - 0.082 * layer)
-        const cy = y + dy * h - layer * (1 + h * 0.045)
-        const cx = x + dx * w + Math.sign(x - sx) * layer * rx * w * 0.058
-        for (let j = Math.ceil(-hh); j <= hh; j++) {
-          const radius = rx * w * Math.sqrt(1 - (j / hh) ** 2)
-          rect(color, cx - radius, cy + j, radius * 2, 1)
-        }
-      }
-    })
-    if (h > 21) {
-      for (const [dx, dy, rx, ry] of lobes.slice(3, 15)) {
-        const cx = x + dx * w,
-          cy = y + (dy - ry * 0.2) * h
-        rect('#ff9b9566', cx - rx * w, cy, 1.8 * rx * w, 1)
-        rect('#ffb58866', cx, cy + 1, rx * w * 0.55, 1)
-      }
-    }
-    for (let i = 0; i < 18; i++) {
-      rect(
-        colors[i % 2],
-        x + (random() - 0.64) * w,
-        y + random() * 0.38 * h,
-        (random() * 0.19 + 0.015) * w,
-        1 + random(),
-      )
-    }
+// Fetch in parallel with the two monitor displays. The rarely needed
+// procedural fallback keeps a missing image from disabling the apartment.
+export async function loadSkyline() {
+  const urls = [cloudsUrl, distantUrl, manhattanUrl, waterfrontUrl]
+  try {
+    return await Promise.all(urls.map(async url => {
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      return image
+    }))
+  } catch {
+    const { paintSkyline } = await import('./sky/paint.js')
+    return paintSkyline()
   }
-  const gold = ['#ffdf89', '#ffb47a', '#ff927f']
-  const pink = ['#ffd68e', '#ffa182', '#ec758b', '#c26490']
-  const mauve = ['#ffb18c', '#fa878e', '#be6396', '#8a5a9b']
-  for (let i = 0; i < 64; i++) {
-    const x = random() * width
-    if (Math.abs(x - width / 2) < 540) continue
-    const h = random() * 260
-    cloud(x, 35 + h, 80 + random() * 260, 12 + 0.21 * h, h > 135 ? mauve : pink)
-  }
-  const bank = (dx, ...args) => cloud(width / 2 + dx, ...args)
-  bank(-425, 53, 284, 23, gold)
-  bank(-323, 115, 253, 52, pink)
-  bank(-69, 61, 232, 17, gold)
-  bank(90, 79, 136, 7, gold)
-  bank(242, 60, 220, 22, gold)
-  bank(335, 127, 261, 47, pink)
-  bank(-45, 126, 101, 10, pink)
-  bank(-96, 179, 302, 37, mauve)
-  bank(-360, 194, 290, 75, mauve)
-  bank(210, 218, 249, 44, mauve)
-  bank(453, 183, 299, 61, mauve)
-  bank(95, 319, 483, 40, mauve)
-  const map = pixels(ctx)
-  map.wrapS = THREE.RepeatWrapping
-  return map
-}
-
-function island(random, layer) {
-  const width = 4096,
-    height = 256,
-    base = height - 5
-  const ctx = bitmap(width, height)
-  const rect = (...args) => rectangle(ctx, ...args)
-  const cx = width / 2
-  const sx = cx + Math.round((SUN * width) / TAU)
-  const shades = [
-    ['#b77391', '#e49895', '#cf8497', '#f59e88'],
-    ['#675681', '#a06486', '#7c5c89', '#c4778e'],
-    ['#414572', '#535488', '#524777', '#976088'],
-  ][layer]
-  const side = ['#fdaf8e', '#e28d87', '#ad7388'][layer]
-  const glint = ['#ffbd8b', '#ffb084', '#ffd095'][layer]
-  function tower(x, w, h, tier) {
-    const y = base - h,
-      lit = Math.floor(w * (0.18 + random() * 0.31))
-    const left = x > sx,
-      face = left ? x + lit : x
-    const color = shades[Math.floor(random() * 4)]
-    const pitch = random() < 0.6 ? 3 : 4
-    const light = left ? x : x + w - lit
-    if (tier) {
-      rect(color, x + 3, y - 5, w - 6, 7)
-      rect(color, x + 6, y - 8, w - 12, 7)
-    }
-    if (random() < 0.6) rect(color, x + w * 0.35, y - (tier ? 8 : 0) - random() * 12, 1, 14)
-    rect(color, x, y, w, h)
-    rect(side, light, y, lit, h)
-    rect(glint, light + (left ? 0 : lit - 1), y + 1, 1, h - 2)
-    rect(glint, x, y, w, 1)
-    if (layer === 0) return
-    if (random() < 0.3) {
-      for (let i = 1; i < w - lit; i += 3) rect('#d990b23d', face + i, y + 1, 1, h)
-    }
-    for (let j = y + 2; j < base - 2; j += pitch) {
-      rect('#24194a47', face, j, w - lit, 1)
-      rect('#91487473', light, j, lit, 1)
-      for (let i = 1; i < w - 1; i += 3) {
-        const n = random()
-        if (n < 0.32) rect(n < 0.14 ? '#ffe798' : '#ffac76', x + i, j, pitch - 2, 1)
-      }
-    }
-  }
-  for (let x = -10; x < width; ) {
-    const w = Math.floor(11 + random() * (layer === 0 ? 27 : 18))
-    const h = [28, 35, 13][layer] + Math.floor(random() ** 1.7 * [46, 57, 31][layer])
-    tower(x, w, h, w > 16 && random() < 0.35)
-    x += w + Math.floor(random() * 8) - 4
-  }
-  rect(shades[0], 0, base - 13, width, 18)
-  if (layer === 1) {
-    // One World Trade Center: changing triangular facets, roof parapet, spire.
-    const x = cx - 160,
-      y = base - 151
-    for (let i = 0; i <= 151; i++) {
-      const r = Math.round(12 + i * 0.07)
-      const mid = Math.round(-11 + i * 0.2)
-      rect('#60568a', x - r, y + i, 2 * r, 1)
-      rect(i % 3 ? '#916e9c' : '#ae789a', x - r, y + i, r + mid, 1)
-      rect(i % 3 ? '#f0988d' : '#ffbf84', x - mid + 7, y + i, Math.max(0, r + mid - 7), 1)
-      rect('#ffc282', x + r, y + i, 1, 1)
-      if (i % 2 === 0) rect('#ffd392', x - r + random() * r, y + i, 2, 1)
-    }
-    rect('#685078', x - 8, y - 3, 17, 3)
-    rect('#785379', x - 1, y - 30, 3, 28)
-    rect('#5b4c83', x, y - 40, 1, 40)
-    rect('#ffebaf', x + 1, y - 27, 1, 22)
-    rect('#ffede9', x - 1, y - 40, 3, 2)
-    tower(cx - 254, 25, 101, true)
-    tower(cx - 205, 22, 79, false)
-    tower(cx - 118, 32, 93, true)
-    tower(cx - 67, 21, 118, false)
-    tower(cx + 37, 30, 98, false)
-    tower(cx + 317, 25, 115, true)
-  }
-  if (layer === 2) {
-    for (let i = 0; i < 6; i++) {
-      const x = cx - 222 + 34 * i
-      const h = [59, 74, 85, 65, 53, 47][i]
-      tower(x, 31, h, true)
-      if (i === 2 || i === 3) {
-        for (let j = 0; j < 12; j++) {
-          const r = i === 2 ? Math.sqrt(144 - j * j) : 12 - j
-          rect('#554775', x + 15 - r, base - h - 5 - j, r * 2, 1)
-          rect('#de9595', x + 14 + r, base - h - 5 - j, 2, 1)
-        }
-      }
-    }
-    rect('#343461', 0, base - 4, width, 9)
-    for (let i = 0; i < width; i += 4) rect('#ffc37a', i, base, random() * 3, 1)
-  }
-  return pixels(ctx)
 }
 
 function hudson(reflection, sky) {
   const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(2600, 2600),
+    new THREE.PlaneGeometry(3600, 3600),
     new THREE.ShaderMaterial({
       uniforms: {
         city: { value: reflection },
+        crop: { value: 256 / reflection.image.height },
         ...sky,
         radius: { value: ISLAND },
       },
@@ -220,6 +73,7 @@ function hudson(reflection, sky) {
         varying vec3 point;
         uniform sampler2D city;
         uniform float radius;
+        uniform float crop;
         ${cityShader}
         float hash(vec2 p) {
           vec3 p3 = fract(p.xyx * .1031);
@@ -245,7 +99,7 @@ function hudson(reflection, sky) {
           vec3 water = mix(farWater, nearWater, light);
           vec2 uv = vec2(.5 + angle/6.2831853 + (wave-.5)*.004,
             (slope + ray.y/radius) * 2.54648 + (wave-.5)*.064);
-          vec4 building = texture2D(city, clamp(uv, 0., 1.));
+          vec4 building = texture2D(city, clamp(uv * vec2(1., crop), 0., 1.));
           vec3 reflected = facade(building.rgb, angle, .5);
           water = mix(water, reflected, (.59 - phase.z*.04) * building.a);
           // Break the reflected apartment lights into short, warm streaks.
@@ -306,16 +160,49 @@ function highRise(random, x, depth, stories) {
   // BoxGeometry starts with the two side faces, four vertices each.
   for (let i = 0; i < 8; i++) sunlit.toArray(colors, i * 3)
   walls.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-  const trim = new THREE.MeshBasicMaterial({ color: warm ? '#d68c82' : '#795f7e' })
   const tower = new THREE.Mesh(walls, new THREE.MeshBasicMaterial({ map, vertexColors: true }))
   tower.position.y = h / 2
   group.add(tower)
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(26, 1, 25), trim)
-  cap.position.y = h
-  group.add(cap)
-  const top = new THREE.Mesh(new THREE.BoxGeometry(15, 4, 12), new THREE.MeshBasicMaterial({ color: '#564468' }))
-  top.position.y = h + 2
-  group.add(top)
+  // Both roofs stay within the old penthouse height. All the details on
+  // each deck share a single draw, including the perimeter and pool glints.
+  const parts = []
+  function roof(color, x, z, w, d, height, bottom = 0.5) {
+    parts.push([color, x, h + bottom + height / 2, z, w, height, d])
+  }
+  roof(warm ? '#8d6879' : '#ad7d7a', 0, 0, 26, 25, 1, -0.5)
+  for (const side of [-1, 1]) {
+    roof('#d9a783', 12.7 * side, 0, 0.6, 25, 0.7)
+    roof('#e3b594', 0, 12.2 * side, 24.8, 0.6, 0.7)
+  }
+  if (warm) {
+    // Service penthouse, ducts and a row of louvered cooling units.
+    roof('#564468', 0, 0, 15, 12, 2.5)
+    roof('#b1888b', 0, 0, 15.6, 12.6, 0.4, 3)
+    roof('#c99e94', -7, 7.5, 6, 1.1, 0.9)
+    roof('#c99e94', -9.5, 1.5, 1, 11, 0.9)
+    for (const x of [-4.8, 0, 4.8]) {
+      roof('#625775', x, 0, 3.8, 7.4, 0.42, 3.4)
+      for (const z of [-2.6, 0, 2.6]) roof('#382f52', x, z, 2.9, 1.7, 0.18, 3.82)
+    }
+  } else {
+    roof('#554564', 6, -6, 8, 6, 3.1)
+    roof('#cb9993', 6, -6, 8.4, 6.4, 0.4, 3.6)
+    roof('#e5b997', -4.5, 0, 10, 19, 0.36)
+    roof('#297a9c', -4.5, 0, 8.6, 17.6, 0.14, 0.86)
+    roof('#43c6cb', -4.7, 0.4, 8.2, 16.8, 0.14, 1)
+    for (let i = 0; i < 4; i++) {
+      roof('#98e4db', -6.4 + (i * 7 % 5), 7.2 - i * 4, 2.4, 0.3, 0.14, 1.14)
+      roof('#ffe1b5', 4, i * 2.7, 2.8, 1.3, 0.44)
+      roof('#c17b77', 5, i * 2.7, 0.9, 1.3, 0.45, 0.94)
+    }
+    roof('#456461', 9.5, 4, 2.1, 12, 1.15)
+  }
+  const deck = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), parts.length)
+  parts.forEach(([color, x, y, z, w, height, d], i) => {
+    deck.setMatrixAt(i, new THREE.Matrix4().makeScale(w, height, d).setPosition(x, y, z))
+    deck.setColorAt(i, new THREE.Color(color))
+  })
+  group.add(deck)
   group.position.set(x, RIVER, -depth)
   group.rotation.y = warm ? 0.19 : -0.22
   return group
@@ -350,9 +237,10 @@ function shore(random, buildings) {
     leaves = [],
     sides = []
   const block = (color, x, z, w, d, h = 0, y = RIVER) => blocks.push([color, x, y + h / 2, z, w, h, d])
-  const grass = '#515269',
-    paving = '#a1717e',
-    granite = '#464064'
+  const grass = '#435d63',
+    paving = '#ad8380',
+    granite = '#45415d'
+  const ground = RIVER + 2
   block(grass, 0, 0, 560, 58, 2)
   block(paving, 0, -26, 560, 6, 0.1, RIVER + 2)
   block(granite, 0, -18, 560, 7, 2.1)
@@ -363,6 +251,13 @@ function shore(random, buildings) {
     block(granite, sign * 62, -68, 6, 78, 2.1)
     block('#eaac86', sign * 50.2, -70, 0.6, 82, 0.35, RIVER + 2.1)
     block(paving, sign * 168, -109, 224, 4, 0.1, RIVER + 2)
+    // Pool of light under each promenade lamp and a pale curb beside the road.
+    block('#dcab8c', sign * 55.6, -70, 0.6, 82, 0.25, ground)
+    block('#8a7881', sign * 65.4, -68, 0.8, 78, 0.23, ground)
+    for (let i = 0; i < 10; i++) {
+      block('#cd987e', sign * 54.1, -31 - 8 * i, 2.4, 2.6, 0.25, ground)
+      block('#ffce8d', sign * 51, -31 - 8 * i, 0.55, 0.55, 1.12, ground)
+    }
     for (let i = 0; i < 20; i++) {
       block('#da9278', sign * 62, -29 - 4 * i, 0.15, 1.2, 2.2)
       block('#da9278', sign * (2 + 4 * i), -18, 1.2, 0.15, 2.2)
@@ -385,11 +280,52 @@ function shore(random, buildings) {
     }
     sides.push(blocks.splice(start))
     start = blocks.length
+    // Garden walks between the promenade and the two different tower footprints.
+    // They share the pier's culling bounds. No extra seeding of the tree layout.
+    const walk = '#bb9987'
+    block(walk, sign * 82, -35, 32, 3, 0.22, ground)
+    block(walk, sign * 96, -72, 3, 71, 0.22, ground)
+    block(walk, sign * 80, -56, 29, 2.6, 0.22, ground)
+    block(walk, sign * 72, -45.6, 2, 18.2, 0.22, ground)
+    block(walk, sign * 89, -45.6, 2, 18.2, 0.22, ground)
+    block('#5c866f', sign * 81, -45.6, 14, 16, 0.21, ground)
+    for (const x of [69, 92]) {
+      block('#344661', sign * x, -45.6, 3.2, 16, 0.18, ground)
+      for (const z of [-40, -45.5, -51]) {
+        leaves.push(['#35555b', sign * x, ground + 1.7, z, 2.25, 1.9, 2.5])
+        leaves.push(['#81a06c', sign * x - 0.5, ground + 2.8, z, 1.9, 1.4, 2.25])
+      }
+    }
+    for (const z of [-39, -52]) {
+      block('#e5af88', sign * 75, z, 1, 2.7, 0.78, ground)
+      block('#e5af88', sign * 86, z, 1, 2.7, 0.78, ground)
+    }
+    if (sign > 0) {
+      block(walk, 69, -82, 3, 49, 0.22, ground)
+      block(walk, 82.5, -71, 24, 2.5, 0.22, ground)
+      block('#609177', 82, -63.5, 20, 10, 0.19, ground)
+      block('#334c56', 82, -68, 17, 1, 0.94, ground)
+    } else {
+      block(walk, -80, -93, 29, 2.6, 0.22, ground)
+      block('#609177', -80, -100.5, 23, 10, 0.19, ground)
+    }
     for (let i = 0; i < 8; i++) {
       const x = sign * (109 + i * 22),
         h = 20 + random() * 36
       block('#59496b', x, -56, 18, 32, h)
       block('#825b7d', x, -56, 20, 33, 1, RIVER + h)
+      if (i < 4) {
+        // A service core, duct run and paired condenser banks on the nearer roofs.
+        const roof = RIVER + h + 1, direction = i % 2 ? -1 : 1
+        block('#ad7d86', x, -56, 18.5, 31.5, 0.23, roof)
+        block('#554968', x + sign * 3, -56 + direction * 7, 7, 9, 2.6, roof)
+        block('#c29a92', x + sign * 3, -56 + direction * 7, 7.5, 9.5, 0.35, roof + 2.6)
+        block('#e2b098', x - sign * 3, -56, 1.3, 18, 0.78, roof)
+        for (const dx of [0.8, 5]) {
+          block('#5e5772', x + sign * dx, -56 - direction * 8, 3.4, 6.4, 1.24, roof)
+          block('#393856', x + sign * dx, -56 - direction * 8, 2.3, 4.8, 0.19, roof + 1.24)
+        }
+      }
       for (let y = 4; y < h - 2; y += 3) {
         block('#423a65', x, -56, 18.3, 32.3, 1.8, RIVER + y)
       }
@@ -433,13 +369,20 @@ function shore(random, buildings) {
     return mesh
   }
   const cube = new THREE.BoxGeometry()
+  // The camera is always above these blocks, including in both mirrors.
+  // Excluding the downward face saves two triangles on every instance.
+  const underside = cube.groups.find(group => group.materialIndex === 3)
+  const indices = Array.from(cube.index.array)
+  indices.splice(underside.start, underside.count)
+  cube.clearGroups()
+  cube.setIndex(indices)
   batch(cube, blocks)
   for (const side of sides) {
     const towers = batch(cube, side)
     towers.computeBoundingBox()
     buildings.push(towers)
   }
-  // A single box across the waterfront kept all 424 leaf clusters in
+  // A single box across the waterfront kept all leaf clusters in
   // every portrait view. Keep the two sides separate from the river walk.
   const canopy = new THREE.IcosahedronGeometry()
   for (const side of [-1, 0, 1]) {
@@ -455,7 +398,7 @@ function shore(random, buildings) {
   return group
 }
 
-export function createSkyline(scene) {
+export function createSkyline(scene, [cloudsImage, ...islands]) {
   const sky = {
     phase: { value: new THREE.Vector3() },
     time: { value: 0 },
@@ -466,20 +409,23 @@ export function createSkyline(scene) {
     gloom: { value: 0 },
     mist: { value: new THREE.Vector3() },
   }
-  let seed = 143
+  // Preserve the waterfront sequence after baking the first four layers.
+  let seed = 292305094
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
+  const cloudsMap = pixels(cloudsImage)
+  cloudsMap.wrapS = THREE.RepeatWrapping
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(1800, 96, 36, Math.PI / 2, TAU, 0, (TAU * 800) / 3072),
-    skyMaterial(cloudBanks(random), sky),
+    new THREE.SphereGeometry(2200, 96, 38, Math.PI / 2, TAU, 0, (TAU * 848) / 3072),
+    skyMaterial(cloudsMap, sky),
   )
   dome.scale.x = -1
   // Populate depth with the room first. Expensive sky and water fragments
   // can then be rejected behind the monitor, furniture and window frames.
   dome.renderOrder = 5
   scene.add(dome)
-  const layers = [1150, ISLAND, 655].map((radius, layer) => {
+  const layers = [1725, ISLAND, 980].map((radius, layer) => {
     const height = (TAU * radius) / 16
-    const map = island(random, layer)
+    const map = pixels(islands[layer])
     // Preserve single-pixel windows instead of blending them into the facade.
     map.minFilter = THREE.NearestFilter
     map.generateMipmaps = false

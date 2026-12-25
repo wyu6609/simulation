@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { createSkyline } from './skyline.js'
+import { createSkyline, loadSkyline } from './skyline.js'
 import { createWeather } from './weather.js'
 import { createClock } from './clock.js'
 import { createPrecipitation } from './precipitation.js'
@@ -46,9 +46,9 @@ function lightApartment(scene, renderer, compact, fixtures) {
   scene.add(bounce)
   const monitor = new THREE.PointLight(0x9eb5ff, 0.18, 1.5, 1.8)
   monitor.position.set(0, 1.13, 0.82)
-  const pendants = new THREE.PointLight(0xffd798, 0, 3.5, 1.65)
-  pendants.position.set(-0.14, 2.23, 5.17)
-  scene.add(monitor, pendants)
+  const kitchen = new THREE.PointLight(0xfff8ee, 0, 4.1, 1.65)
+  kitchen.position.set(0, 2.6, 5.8)
+  scene.add(monitor, kitchen)
   const daylight = new THREE.Color(0xfff4dd)
   const sunset = new THREE.Color(0xffce90)
   const moonlight = new THREE.Color(0x80aaff)
@@ -64,12 +64,12 @@ function lightApartment(scene, renderer, compact, fixtures) {
     ambient.intensity = 1.92 - 0.73 * night - 0.12 * overcast
     bounce.intensity = 0.79 + 0.23 * night
     monitor.intensity = 0.2 + 0.39 * night
-    pendants.intensity = fixtures.isOn('kitchen') ? 0.57 + 1.95 * night + 0.54 * overcast : 0
+    kitchen.intensity = fixtures.isOn('kitchen') ? 1.12 + 2.1 * night + 0.65 * overcast : 0
   }
 }
 
-function createEnvironment(scene, touch, clock) {
-  const sky = createSkyline(scene)
+function createEnvironment(scene, touch, clock, layers) {
+  const sky = createSkyline(scene, layers)
   const precipitate = createPrecipitation(scene, touch)
   const getWeather = createWeather()
   clock.onMinute((time) => {
@@ -78,7 +78,7 @@ function createEnvironment(scene, touch, clock) {
   const outside = { ...getWeather() }
   const factors = ['day', 'dusk', 'night', 'clouds', 'wind', 'windSpeed', 'fog', 'rain', 'snow']
   let last
-  return function update(time, dt) {
+  return function update(time, dt, covered = false) {
     const target = getWeather()
     if (last !== target) {
       last = target
@@ -91,6 +91,7 @@ function createEnvironment(scene, touch, clock) {
     }
     const blend = 1 - Math.exp(-dt * 1.65)
     for (const key of factors) outside[key] += (target[key] - outside[key]) * blend
+    if (covered) return outside
     sky(time, dt, outside)
     precipitate(time, outside)
     return outside
@@ -111,11 +112,11 @@ async function start() {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0xf7a68c)
   const clock = createClock()
-  const textures = await displays(clock)
+  const [textures, layers] = await Promise.all([displays(clock), loadSkyline()])
   const exterior = new THREE.Group()
   exterior.name = 'Hudson'
   scene.add(exterior)
-  const environment = createEnvironment(exterior, touch, clock)
+  const environment = createEnvironment(exterior, touch, clock, layers)
   const pocket = createPocket()
   const bedroomPocket = createBedroomPocket()
   const fixtures = createFixtures()
@@ -143,9 +144,13 @@ async function start() {
   })
   const resolution = createResolution(touch)
   const frames = createFrameClock()
+  // Match the opaque #game.reading backdrop in style.css, including landscape.
+  const compactReader = window.matchMedia('(max-width: 1024px), (max-height: 570px)')
+  let bufferPending = false
   let width = 0, height = 0, density = 0
   let time = 0
   function sizeBuffer() {
+    bufferPending = false
     const [w, h] = bufferSize(width, height, density, touch, resolution.quality)
     if (view.width !== w || view.height !== h) renderer.setSize(w, h, false)
   }
@@ -158,7 +163,9 @@ async function start() {
     mirror.invalidate()
     resolution.reset()
     frames.reset()
-    sizeBuffer()
+    // A toolbar resize or rotation in the reader needs no new GL buffer
+    // until the first frame that exposes the apartment again.
+    bufferPending = true
     game.resize(w / h)
   }
   // Browser toolbars and fullscreen can trigger both events for one change.
@@ -173,18 +180,25 @@ async function start() {
   resize()
   function draw(now) {
     if (document.hidden) return
-    const elapsed = frames.step(now, computer.zoomed)
+    const covered = computer.zoomed && compactReader.matches
+    const elapsed = frames.step(now, computer.zoomed, covered)
     if (elapsed === null) return
+    if (covered) {
+      // Freeze scene time and physics. Use wall time for the audio mixer so
+      // it can follow weather changes while the visitor reads.
+      sound.update(game.state, environment(time, elapsed, true), now * 0.001)
+      return
+    }
     const dt = Math.min(0.085, elapsed)
     // Intentionally skipped frames say nothing about GPU load.
-    if (!computer.zoomed && resolution.sample(elapsed)) sizeBuffer()
+    if (bufferPending || (!computer.zoomed && resolution.sample(elapsed))) sizeBuffer()
     time += dt
     game.update(dt)
     desk.update(time)
     player(camera, game.state, time, dt)
     const outside = environment(time, dt)
     light(outside)
-    sound.update(game.state, outside, time)
+    sound.update(game.state, outside, now * 0.001)
     pets.update(time, dt, camera.position)
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
     textures.update(time)

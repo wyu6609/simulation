@@ -89,27 +89,34 @@ async function projectsPoint(page, mobile = false) {
 
 // Read just the center patch at the next draw. A changing camera should replace
 // the pixels there, independent of the title, HUD, blinking cats and water.
-async function patch(page) {
+async function patch(page, average = false) {
   return page.evaluate(
-    () =>
+    (average) =>
       new Promise((resolve) =>
         requestAnimationFrame(() => {
           const canvas = document.querySelector('#view')
           const gl = canvas.getContext('webgl2')
-          const w = 16,
-            pixels = new Uint8Array(w * w * 4)
+          const w = average ? Math.round(16 * canvas.width / innerWidth) || 1 : 3,
+            h = average ? w : 1,
+            pixels = new Uint8Array(w * h * 4)
           gl.readPixels(
             Math.floor(canvas.width / 2),
             Math.floor(canvas.height / 2),
             w,
-            w,
+            h,
             gl.RGBA,
             gl.UNSIGNED_BYTE,
             pixels,
           )
-          resolve([...pixels.slice(0, 12)])
+          if (!average) return resolve([...pixels])
+          // Compare the same CSS area at every adaptive buffer size. Three
+          // neighboring texels can straddle a grid line at a lower resolution.
+          const rgba = [0, 0, 0, 0]
+          for (let i = 0; i < pixels.length; i++) rgba[i % 4] += pixels[i]
+          resolve(rgba.map(sum => sum / (w * h)))
         }),
       ),
+    average,
   )
 }
 
@@ -215,7 +222,7 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   await expect(page.getByRole('checkbox', { name: 'Reduce motion' })).toHaveCount(0)
   await expect(page.locator('#sound')).toBeChecked()
   await page.keyboard.press('Escape')
-  const home = await patch(page)
+  const home = await patch(page, true)
   const screen = page.locator('#monitor')
   const framing = await screen.evaluate((node) => node.style.transform)
   expect(framing).toBeTruthy()
@@ -229,8 +236,8 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   await expect(page.locator('#move')).toBeVisible()
   await expect(pose).toHaveAttribute('aria-keyshortcuts', 'E')
   await expect(pose.locator('kbd')).toHaveText('E')
+  expect(await patch(page, true)).not.toEqual(home)
   const stand = await patch(page)
-  expect(stand).not.toEqual(home)
   await page.keyboard.down('w')
   try {
     await expect.poll(() => patch(page), { timeout: 8000 }).not.toEqual(stand)
@@ -250,7 +257,7 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   // The physical camera projection and the interactive panel must match exactly.
   await expect(screen).toBeVisible(ready)
   await expect.poll(() => screen.evaluate((node) => node.style.transform)).toBe(framing)
-  const restored = await patch(page)
+  const restored = await patch(page, true)
   expect(Math.max(...restored.map((value, i) => Math.abs(value - home[i])))).toBeLessThanOrEqual(2)
 })
 
@@ -349,6 +356,43 @@ test.describe('touch', () => {
   test('the first tap inside the live monitor starts the apartment audio', async ({ page }) => {
     const { width, height } = page.viewportSize()
     await firstInputAtDesk(page, () => page.touchscreen.tap(width / 2, height / 2))
+  })
+  test('the phone reader suspends WebGL in both orientations and resumes at the desk', async ({ page }) => {
+    await waitForMonitor(page)
+    const reader = page.locator('#zoom')
+    const view = page.locator('#view')
+    // Three clears its target on every render, including offscreen reflections.
+    const passes = await view.evaluateHandle(canvas => {
+      let count = 0
+      const gl = canvas.getContext('webgl2')
+      const clear = gl.clear
+      gl.clear = function (mask) {
+        count++
+        return clear.call(this, mask)
+      }
+      return () => count
+    })
+    const count = () => passes.evaluate(read => read())
+    await expect.poll(count).toBeGreaterThan(0)
+    await reader.tap()
+    await expect(reader).toHaveAttribute('aria-pressed', 'true')
+    const paused = await count()
+    for (const [width, height] of [[390, 844], [844, 390]]) {
+      await page.setViewportSize({ width, height })
+      // Wait for a weather tick rather than relying on a fixed sleep.
+      const before = await page.locator('#localTime').evaluate(node => {
+        const now = Date.now
+        Date.now = () => now() + 120_000
+        return node.textContent
+      })
+      await expect(page.locator('#localTime')).not.toHaveText(before)
+      expect(await count()).toBe(paused)
+    }
+    await reader.tap()
+    await expect.poll(count).toBeGreaterThan(paused)
+    await expect.poll(() => view.evaluate(canvas => canvas.width / canvas.height)).toBeCloseTo(844 / 390, 2)
+    await waitForMonitor(page)
+    await passes.dispose()
   })
   test('read projects at phone width and resume a search after rotating and returning', async ({ page }) => {
     const reader = page.locator('#zoom')

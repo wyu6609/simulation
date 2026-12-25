@@ -45,15 +45,15 @@ const vertexShader = `
 export function cityMaterial(map, sky, layer) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
-    uniforms: { ...sky, city: { value: map }, layer: { value: layer / 2 } },
+    uniforms: { ...sky, city: { value: map }, crop: { value: 256 / map.image.height }, layer: { value: layer / 2 } },
     vertexShader,
     fragmentShader: `
       uniform sampler2D city;
-      uniform float layer;
+      uniform float layer, crop;
       varying vec2 coord;
       ${cityShader}
       void main() {
-        vec4 pixel = texture2D(city, coord);
+        vec4 pixel = texture2D(city, vec2(coord.x, coord.y * crop));
         if (pixel.a < .4) discard;
         vec3 color = facade(pixel.rgb, (coord.x-.5)*6.2831853, layer);
         gl_FragColor = sRGBTransferEOTF(vec4(color,1.));
@@ -66,12 +66,12 @@ export function cityMaterial(map, sky, layer) {
 export function skyMaterial(map, sky) {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
-    uniforms: { ...sky, banks: { value: map } },
+    uniforms: { ...sky, banks: { value: map }, crop: { value: 800 / map.image.height } },
     vertexShader,
     fragmentShader: `
       varying vec2 coord;
       uniform sampler2D banks;
-      uniform float drift, clouds;
+      uniform float drift, clouds, crop;
       ${light}
       float hashStar(vec2 p) {
         vec3 q = fract(p.xyx * .1031);
@@ -89,7 +89,8 @@ export function skyMaterial(map, sky) {
         return mix(behind,vapor,pixel.a*opacity);
       }
       void main() {
-        vec2 p = floor((coord - vec2(.5,.04))*vec2(3072.,800.));
+        // Extend the haze below eye level to meet the lower river horizon.
+        vec2 p = floor((coord - vec2(.5,0.))*vec2(3072.,848.) - vec2(0.,80.));
         float h = clamp(p.y / 420.,0.,1.);
         vec3 day = mix(vec3(1.,.93,.81),vec3(.39,.77,.98),smoothstep(-.02,.38,h));
         day = mix(day,vec3(.075,.29,.68),smoothstep(.15,1.,h));
@@ -112,9 +113,10 @@ export function skyMaterial(map, sky) {
         vec3 disc = mix(vec3(1.,.99,.84),vec3(.95,.99,1.),phase.z);
         if (d < radius) sky = disc;
         sky = mix(sky,mist*(1.05-.43*h),gloom*.94);
-        sky = bank(sky, coord - vec2(drift,0.), .07+.93*smoothstep(.0,.35,clouds));
+        float cloudY = (coord.y*848.-48.)/800.*crop;
+        sky = bank(sky, vec2(coord.x-drift,cloudY), .07+.93*smoothstep(.0,.35,clouds));
         if (clouds > .48)
-          sky = bank(sky, vec2(coord.x*.74+.21-drift*.6,coord.y*.57), smoothstep(.48,.94,clouds)*.86);
+          sky = bank(sky, vec2(coord.x*.74+.21-drift*.6,cloudY*.57), smoothstep(.48,.94,clouds)*.86);
         sky = mix(sky,mist,.86*fog);
         gl_FragColor = sRGBTransferEOTF(vec4(sky,1.));
         #include <colorspace_fragment>
