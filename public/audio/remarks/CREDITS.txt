@@ -17,6 +17,8 @@ lemon.mp3: morning-list.mp3, cues 1..2
 tab.mp3: witness.mp3, cues 0..1
 midnight.mp3: morning-keys.mp3, cues 7..9
 sleep.mp3: witness.mp3, cues 5..6
-secret.mp3: morning-exit.mp3, cues 8..9
-calm.mp3: one-seat.mp3, cues 0..1
-miracle.mp3: morning-detour.mp3, cues 6..7
+
+New bathroom dialogue (descartes, plunger, identity, paradox, enlightenment,
+destiny) synthesized offline with the Pearl Garage driver voices using
+Kokoro-82M v1.0, 60% bm_lewis and 40% bm_george.
+https://huggingface.co/hexgrad/Kokoro-82M
