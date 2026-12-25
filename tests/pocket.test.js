@@ -1,11 +1,69 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bathroomDoorX, createPocket } from '../src/pocket.js'
+import { Box3, Scene } from 'three'
+import { createInterior } from '../src/interior.js'
+import { bathroomDoorX, bedroomDoorX, createBedroomPocket, createPocket } from '../src/pocket.js'
 import { movePlayer, walkSpeed } from '../src/navigation.js'
 
 const foyer = { x: 4.4, z: 5.95 }
 const bath = { x: 5.5, z: 5.95 }
 const threshold = { x: bathroomDoorX, z: 5.95 }
+
+test('the bedroom door retracts behind the cat pole and blocks both directions only on command', () => {
+  const scene = new Scene()
+  const bathDoor = createPocket()
+  const door = createBedroomPocket()
+  const walls = createInterior(scene, undefined, bathDoor, undefined, door)
+  const panel = scene.getObjectByName('Bedroom door')
+  assert.ok(walls.includes(door.obstacle) && walls.includes(bathDoor.obstacle))
+  assert.ok(door.open && door.offset === 0)
+  for (const side of [-1, 1]) {
+    const player = { x: bedroomDoorX + side * 0.55, z: 2.96, yaw: side * Math.PI / 2, pitch: 0 }
+    assert.ok(door.nearby(player))
+    assert.ok(!door.nearby({ ...player, yaw: -player.yaw }))
+    assert.ok(door.toggle(player))
+    for (let i = 0; i < 45; i++) {
+      door.update(1 / 60, player)
+      panel.position.z = door.offset
+      const bounds = new Box3().setFromObject(panel)
+      assert.ok(Math.abs(bounds.max.z - door.edge) < 1e-6)
+      assert.ok(Math.abs(bounds.min.z - (door.obstacle.z - door.obstacle.d / 2)) < 1e-6)
+      assert.ok(Math.abs(bounds.max.z - (door.obstacle.z + door.obstacle.d / 2)) < 1e-6)
+      assert.ok(bounds.min.x > bedroomDoorX - 0.034 && bounds.max.x < bedroomDoorX + 0.034)
+    }
+    assert.ok(door.closed && door.edge === 3.55)
+    movePlayer(player, -side, 0, walls)
+    assert.ok(Math.abs(player.x - (bedroomDoorX + side * 0.25)) < 1e-8)
+    door.update(60, player)
+    assert.ok(door.closed && door.nearby(player))
+    assert.ok(door.toggle(player))
+    door.update(0, player, undefined, true)
+    assert.ok(door.open && door.edge === 2.382)
+    movePlayer(player, -side * 0.6, 0, walls)
+    assert.ok(Math.abs(player.x - (bedroomDoorX - side * 0.35)) < 1e-8)
+    assert.ok(bathDoor.open && bathDoor.offset === 0)
+  }
+})
+
+test('crossing the bedroom threshold cancels a close without starting a new cycle', () => {
+  const crossing = { x: bedroomDoorX, z: 3.05 }
+  for (const [player, cat] of [[crossing, null], [null, crossing]]) {
+    const door = createBedroomPocket()
+    assert.ok(!door.toggle(player, cat))
+    assert.ok(door.toggle())
+    door.update(0.2)
+    assert.ok(door.offset > 0)
+    door.update(0.05, player, cat)
+    assert.ok(door.open)
+    door.update(1)
+    for (let i = 0; i < 10; i++) {
+      door.update(2, crossing)
+      door.update(2, undefined, crossing)
+      door.update(2)
+      assert.equal(door.offset, 0)
+    }
+  }
+})
 
 test('bathroom panel stays parked until commanded and blocks from either side when closed', () => {
   for (const side of [foyer, bath]) {

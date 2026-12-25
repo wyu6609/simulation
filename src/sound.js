@@ -16,6 +16,7 @@ export function outdoorLevels({ windSpeed, rain, snow, fog, night }, z) {
 function webAudio(context) {
   const buffers = {}
   const layers = {}
+  let levels
   function play(name, gain, loop = false) {
     if (!buffers[name]) return
     const voice = context.createBufferSource()
@@ -32,7 +33,10 @@ function webAudio(context) {
       const response = await fetch(url(name), { signal })
       if (!response.ok) return
       buffers[name] = await context.decodeAudioData(await response.arrayBuffer())
-      if (ambience.includes(name)) layers[name] = play(name, 0, true).gain
+      if (ambience.includes(name)) {
+        const gain = layers[name] = play(name, 0, true).gain
+        if (levels) gain.setTargetAtTime(levels[name], context.currentTime, 0.12)
+      }
     } catch {
       // Keep the other sounds available if a file is offline or unsupported.
     }
@@ -59,7 +63,8 @@ function webAudio(context) {
     step: (name) => {
       if (context.state === 'running') play(name, 0.15)
     },
-    mix(levels) {
+    mix(next) {
+      levels = next
       for (const name in layers) layers[name].setTargetAtTime(levels[name], context.currentTime, 0.4)
     },
     resume() {
@@ -157,12 +162,24 @@ export function createSound() {
     start()
     mixer?.click()
   }
-  // Browsers require a gesture before the apartment can make sound.
-  for (const event of ['pointerdown', 'pointerup', 'keydown']) {
+  // Try movement once. Some browsers keep the context suspended until a
+  // click or the end of a touch gesture. Retry inside those events directly.
+  const once = { capture: true, passive: true, once: true }
+  document.addEventListener('pointermove', start, once)
+  document.addEventListener('wheel', start, once)
+  // Input inside the cross-origin monitor doesn't bubble. A mouse entering
+  // it reaches the frame element, and a click or tap moves focus into it.
+  const frame = document.getElementById('desktopSite')
+  frame.addEventListener('pointerover', start, once)
+  window.addEventListener('blur', () => {
+    if (document.activeElement === frame && document.hasFocus()) start()
+  })
+  for (const event of ['pointerdown', 'pointerup', 'touchend', 'keydown']) {
     document.addEventListener(event, start, true)
   }
   document.addEventListener('click', (event) => {
     if (event.target !== toggle && event.target.closest('button:enabled, a[href], input[type=checkbox]')) click()
+    else if (event.target !== toggle) start()
   }, true)
   toggle.addEventListener('change', () => {
     sync()

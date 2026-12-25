@@ -104,6 +104,22 @@ async function patch(page) {
   )
 }
 
+async function firstInputAtDesk(page, input) {
+  await waitForMonitor(page)
+  // Don't use page.evaluate before the gesture. It may give the page
+  // user activation, masking a missing input listener.
+  const [city] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/audio/city.mp3'), ready),
+    input(),
+  ])
+  expect(city.ok()).toBe(true)
+  await expect(page.locator('#pose')).toContainText('Stand up')
+}
+
+test('mouse movement prepares the apartment audio before standing up', async ({ page }) => {
+  await firstInputAtDesk(page, () => page.mouse.move(225, 170))
+})
+
 test('the monitor browses projects and keeps its page through zoom and walking', async ({ page }) => {
   await expect(page.locator('#pose')).toContainText('Stand up')
   await waitForMonitor(page)
@@ -248,8 +264,8 @@ async function useFurniture(page, mobile, action, yaw) {
   await page.mouse.up()
   await page.keyboard.down('w')
   try {
-    await expect(sit).toBeVisible(ready)
-    await expect(sit).toContainText(action)
+    // The door prompt can appear on the way to the bed.
+    await expect(sit.filter({ hasText: action })).toBeVisible(ready)
   } finally {
     await page.keyboard.up('w')
   }
@@ -272,6 +288,10 @@ test('sit on the couch with F and stand back up with E', async ({ page }) => {
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  test('the first tap inside the live monitor starts the apartment audio', async ({ page }) => {
+    const { width, height } = page.viewportSize()
+    await firstInputAtDesk(page, () => page.touchscreen.tap(width / 2, height / 2))
+  })
   test('read projects at phone width and resume a search after rotating and returning', async ({ page }) => {
     const reader = page.locator('#zoom')
     const frame = page.locator('#desktopSite')

@@ -5,13 +5,13 @@ import { createInterior } from '../src/interior.js'
 import { createVisibility } from '../src/visibility.js'
 import { alignReflection, mirrorInSight } from '../src/mirror.js'
 import { restSpots } from '../src/navigation.js'
-import { createPocket } from '../src/pocket.js'
+import { createBedroomPocket, createPocket } from '../src/pocket.js'
 
-function room(pocket, cats) {
+function room(pocket, cats, bedroomPocket) {
   const scene = new T.Scene()
-  createInterior(scene)
+  createInterior(scene, undefined, pocket, undefined, bedroomPocket)
   const exterior = new T.Group()
-  const { apply } = createVisibility(scene, { solids: [] }, exterior, pocket, cats)
+  const { apply } = createVisibility(scene, { solids: [] }, exterior, pocket, cats, bedroomPocket)
   const camera = new T.PerspectiveCamera(64, 390 / 844, 0.018, 3000)
   const shown = (name) => scene.getObjectByName(name).visible
   function look(x, z, yaw, baking = false) {
@@ -41,6 +41,28 @@ test('only a fully closed bathroom door hides the fixtures from the hall', () =>
   pocket.update(0.1, eye)
   look(eye.x, eye.z, -Math.PI / 2)
   assert.ok(shown('Bathroom'))
+})
+
+test('both rooms stay visible until the bedroom panel closes completely', () => {
+  const door = createBedroomPocket()
+  const { look, shown } = room(undefined, [], door)
+  const visitor = { x: 2.7, z: 2.96 }
+  function checkView(visible) {
+    look(visitor.x, visitor.z, -Math.PI / 2)
+    assert.equal(shown('Bedroom'), visible)
+    look(4.15, visitor.z, Math.PI / 2)
+    assert.equal(shown('Lounge'), visible)
+    assert.ok(shown('Bedroom door'))
+  }
+  checkView(true)
+  door.toggle(visitor)
+  door.update(0.24, visitor)
+  checkView(true)
+  door.update(0.6, visitor)
+  checkView(false)
+  door.toggle(visitor)
+  door.update(0.01, visitor)
+  checkView(true)
 })
 
 test('hammock cats outside the portrait view return on turn or reaction', () => {

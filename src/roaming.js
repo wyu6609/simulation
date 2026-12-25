@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { poleLanding, windowHammock } from './catPole.js'
-import { bathroomDoorX } from './pocket.js'
+import { bathroomDoorX, bedroomDoorX } from './pocket.js'
 
 const { PI, sin, cos, atan2, sqrt } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
@@ -32,7 +32,7 @@ const join = (a, b) => [...a, ...b.slice(1)]
 
 // Vary the tree order and the direction around the island. The waypoints
 // guide the splines through the open bedroom, foyer and bathroom doors.
-function* routes(random, pocket) {
+function* routes(random, pocket, bedroomPocket) {
   const fridge = [-2.06, 6.12]
   const bath = [
     [bathroomDoorX - 0.69, 5.94],
@@ -44,9 +44,12 @@ function* routes(random, pocket) {
   while (true) {
     const [first, second] = random() < 0.5 ? trees : reverse(trees)
     const bedside = [4.17, 1.48 + random() * 0.53]
-    const bed = [lounge, [1.15, 2.51], [2.52, 2.87], [3.55, 2.9], [4.1, 2.64], bedside]
     yield { points: first.approach, tree: first }
     yield { points: join(reverse(first.approach), pole.approach), tree: pole }
+    // Decide after the last perch. If shut, turn back in the lounge and
+    // keep the same stop for the return even if the door opens meanwhile.
+    const bed = [lounge, [1.15, 2.51], [2.52, 2.87]]
+    if (!bedroomPocket || bedroomPocket.open) bed.push([3.55, 2.9], [4.1, 2.64], bedside)
     yield { points: [pole.approach.at(-1), [2.02, 2.36], ...bed.slice(2)] }
     yield { points: join(reverse(bed), second.approach), tree: second }
 
@@ -76,7 +79,7 @@ function ground(x, z) {
   const patch = (cx, cz, w, d) =>
     smoothstep(Math.min(w / 2 - Math.abs(x - cx), d / 2 - Math.abs(z - cz)), -0.06, 0.06)
   return Math.max(
-    0.0165 * patch(3.45, 2.9, 0.15, 1.3),
+    0.0165 * patch(bedroomDoorX, 2.9, 0.15, 1.3),
     0.018 * patch(bathroomDoorX, 5.99, 0.155, 1.06),
     0.014 * patch(bathroomDoorX + 1.225, 6.235, 2.33, 3.77),
   )
@@ -85,7 +88,7 @@ function ground(x, z) {
 const heading = ({ x, z }) => atan2(x, z)
 const shortestTurn = (from, to) => atan2(sin(to - from), cos(to - from))
 
-function* animate(pose, random, pocket) {
+function* animate(pose, random, pocket, bedroomPocket) {
   const { position } = pose
   const tangent = new THREE.Vector3()
   let landing = 0
@@ -153,7 +156,7 @@ function* animate(pose, random, pocket) {
     yield jump(tree.top, base)
   }
 
-  for (const { points, tree } of routes(random, pocket)) {
+  for (const { points, tree } of routes(random, pocket, bedroomPocket)) {
     const curve = new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)))
     const distance = curve.getLength(),
       speed = 0.69 + random() * 0.15
@@ -200,9 +203,9 @@ function* animate(pose, random, pocket) {
   }
 }
 
-export function createRoamer(shadow, random = Math.random, pocket) {
+export function createRoamer(shadow, random = Math.random, pocket, bedroomPocket) {
   const pose = { position: new THREE.Vector3(), walk: 1, sit: 0, phase: 0, pitch: 0, leap: 0, scurry: 0, bend: 0, stretch: 0 }
-  const steps = animate(pose, random, pocket)
+  const steps = animate(pose, random, pocket, bedroomPocket)
   let step = steps.next().value,
     elapsed = 0,
     sinceFlight = Infinity,
@@ -213,8 +216,10 @@ export function createRoamer(shadow, random = Math.random, pocket) {
     // The door may have been shut after this path was chosen. Brake on
     // the correct side, with room for the muzzle, then sit until reopened.
     const { x, z } = pose.position
-    const blocked = pocket && (!pocket.open || pocket.offset !== 0) && z > 5.43 && z < 6.46
-    const limit = blocked ? smoothstep(Math.abs(x - bathroomDoorX), 0.41, 0.68) : 1
+    const door = z > 2.25 && z < 3.55 ? bedroomPocket : z > 5.43 && z < 6.46 ? pocket : null
+    // Never brake for a panel sliding shut behind her after a crossing.
+    const blocked = door && (!door.open || door.offset !== 0) && (x - door.obstacle.x) * sin(pose.yaw) < 0
+    const limit = blocked ? smoothstep(Math.abs(x - door.obstacle.x), 0.41, 0.68) : 1
     waiting = lerp(waiting, limit < 0.08 ? 1 : 0, 1 - Math.exp(-dt * 8))
     elapsed += dt * (step.airborne ? 1 : (1 - pet) * limit * (1 - waiting))
     while (elapsed >= step.duration) {

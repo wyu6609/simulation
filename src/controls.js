@@ -19,7 +19,7 @@ const restIcons = {
 }
 
 export function setupControls({
-  view, camera, desk, pets, computer, sound, obstacles, blockers, tub, pocket, panel, fixtures,
+  view, camera, desk, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures,
 }) {
   const controls = byId('controls'),
     pose = byId('pose'),
@@ -67,10 +67,13 @@ export function setupControls({
   reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
-  const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root), tub, panel]
+  const doors = panels.map(({ pocket, panel, label }) => ({
+    pocket, panel,
+    open: { id: 'door', pocket, label: 'Open ' + label },
+    close: { id: 'door', pocket, label: 'Close ' + label },
+  }))
+  const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root), tub, ...doors.map(door => door.panel)]
   const bean = pets.cats.find((cat) => cat.name === 'Bean').root.position
-  const openDoor = { id: 'door', label: 'Open bathroom door' }
-  const closeDoor = { id: 'door', label: 'Close bathroom door' }
   let tubTarget = tub.position.x
   const touch = window.matchMedia('(pointer: coarse)')
   function resize(aspect) {
@@ -158,6 +161,7 @@ export function setupControls({
       if (fixtures.nearby(player) === prompt) fixtures.toggle(prompt.name)
       view.focus({ preventScroll: true })
     } else if (prompt?.id === 'door') {
+      const { pocket } = prompt
       if (pocket.nearby(player, bean)) pocket.toggle(player, bean)
       view.focus({ preventScroll: true })
     } else changeRest()
@@ -269,7 +273,8 @@ export function setupControls({
     if (found.object === desk.screen) return resting ? null : desk.screen
     let obj = found.object
     while (obj.parent && !hitTargets.includes(obj)) obj = obj.parent
-    if (obj === panel) return walking && !resting && found.distance < 1.46 && pocket.canToggle(player, bean) ? panel : null
+    const door = doors.find(({ panel }) => obj === panel)
+    if (door) return walking && !resting && found.distance < 1.46 && door.pocket.canToggle(player, bean) ? door : null
     if (obj === tub) return walking && !resting && player.x > 5.02 && player.z > 5.17 && found.distance < 2.3 ? tub : null
     return pets.cats.find((cat) => cat.root === obj)
   }
@@ -307,7 +312,7 @@ export function setupControls({
     drag = null
     if (target?.pet) target.pet()
     else if (target?.id === 'lamp') fixtures.toggle(target.name)
-    else if (target === panel) pocket.toggle(player, bean)
+    else if (target?.pocket) target.pocket.toggle(player, bean)
     else if (target === tub) tubTarget = tubTarget < tubTravel / 2 ? tubTravel : 0
     else if (target === desk.screen) {
       sound.click()
@@ -369,10 +374,13 @@ export function setupControls({
         advanceGait(gait, walked, dt)
       }
     }
-    pocket.update(dt, player, bean, reduced.checked)
-    panel.position.z = pocket.offset
     const busy = !walking || !!transition || !!restMotion || manual.open || !!resting
-    const door = !busy && pocket.nearby(player, bean) ? (pocket.open ? closeDoor : openDoor) : null
+    let door = null
+    for (const { pocket, panel, open, close } of doors) {
+      pocket.update(dt, player, bean, reduced.checked)
+      panel.position.z = pocket.offset
+      if (!busy && pocket.nearby(player, bean)) door = pocket.open ? close : open
+    }
     const lamp = busy ? null : fixtures.nearby(player)
     const hideExit = busy || !!door || !!lamp || !atFrontDoor(player)
     const target = busy || !hideExit ? null : lamp ?? door ?? nearbyRest(player)

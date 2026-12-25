@@ -13,7 +13,7 @@ import { setupControls } from './controls.js'
 import { createPlayerBody } from './player/body.js'
 import { createSound } from './sound.js'
 import { createMirror } from './mirror.js'
-import { createPocket } from './pocket.js'
+import { createBedroomPocket, createPocket } from './pocket.js'
 import { createFixtures } from './fixtures.js'
 import { bufferSize, createFrameClock, createResolution } from './resolution.js'
 import { createVisibility } from './visibility.js'
@@ -97,6 +97,8 @@ function createEnvironment(scene, touch, clock) {
 }
 
 async function start() {
+  // Capture the first gesture even while the display textures are loading.
+  const sound = createSound()
   const touch = window.matchMedia('(any-pointer: coarse)').matches
   const renderer = new THREE.WebGLRenderer({
     canvas: view,
@@ -114,22 +116,26 @@ async function start() {
   scene.add(exterior)
   const environment = createEnvironment(exterior, touch, clock)
   const pocket = createPocket()
+  const bedroomPocket = createBedroomPocket()
   const fixtures = createFixtures()
-  const obstacles = createInterior(scene, clock, pocket, fixtures)
+  const obstacles = createInterior(scene, clock, pocket, fixtures, bedroomPocket)
   const mirror = createMirror(scene, touch, pocket, fixtures)
   const desk = createDesk(scene, textures)
-  const pets = createCats(scene, Math.random, pocket)
+  const pets = createCats(scene, Math.random, pocket, bedroomPocket)
   const companion = createCompanion(scene)
-  const visibility = createVisibility(scene, desk, exterior, pocket, pets.cats)
+  const visibility = createVisibility(scene, desk, exterior, pocket, pets.cats, bedroomPocket)
   const typist = scene.getObjectByName('Companion')
   const player = createPlayerBody(scene)
   const light = lightApartment(scene, renderer, touch, fixtures)
-  const sound = createSound()
   const computer = createComputer(desk.screen, camera, view, sound)
   const game = setupControls({
     view, camera, desk, pets, computer, sound, blockers: visibility.blockers,
     tub: scene.getObjectByName('Tub slider'),
-    pocket, fixtures, panel: scene.getObjectByName('Bathroom door'),
+    fixtures,
+    doors: [
+      { pocket, panel: scene.getObjectByName('Bathroom door'), label: 'bathroom door' },
+      { pocket: bedroomPocket, panel: scene.getObjectByName('Bedroom door'), label: 'bedroom door' },
+    ],
     obstacles: [...obstacles, ...desk.obstacles],
   })
   const resolution = createResolution(touch)

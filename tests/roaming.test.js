@@ -5,17 +5,68 @@ import { createInterior } from '../src/interior.js'
 import { poleLanding, windowHammock } from '../src/catPole.js'
 import { hammockPost } from '../src/hammocks.js'
 import { createRoamer } from '../src/roaming.js'
-import { bathroomDoorX, createPocket } from '../src/pocket.js'
+import { bathroomDoorX, bedroomDoorX, createBedroomPocket, createPocket } from '../src/pocket.js'
 
-function roamer(random, pocket) {
+function roamer(random, pocket, bedroomPocket) {
   const root = new THREE.Group()
   const shadow = new THREE.Mesh()
   root.scale.setScalar(0.942)
   root.add(shadow)
-  const move = createRoamer(shadow, random, pocket)
+  const move = createRoamer(shadow, random, pocket, bedroomPocket)
   move(root, 0)
   return { root, shadow, tick: (dt, pet) => move(root, dt, pet) }
 }
+
+test('a closed bedroom keeps Bean in the lounge without blocking visits to the kitchen and bath', () => {
+  for (const seed of [0.25, 0.8]) {
+    const bedroom = createBedroomPocket()
+    bedroom.toggle()
+    bedroom.update(1)
+    const { root, tick } = roamer(() => seed, createPocket(), bedroom)
+    const visits = new Set()
+    for (let frame = 0; frame < 120 * 20; frame++) {
+      tick(1 / 20)
+      const { x, z } = root.position
+      if (z < 4.29) assert.ok(x < bedroomDoorX - 0.41)
+      if (z > 6 && x < -1.7) visits.add('kitchen')
+      if (z > 6 && x > 5.4) visits.add('bath')
+      if (visits.size >= 2 && z < 3.6 && x < 0) visits.add('lounge')
+    }
+    assert.deepEqual(visits, new Set(['kitchen', 'bath', 'lounge']))
+    assert.ok(bedroom.closed)
+  }
+})
+
+test('Bean waits on either side of a bedroom door closed mid-route until a manual reopen', () => {
+  for (const side of [-1, 1]) {
+    for (const dt of [0.085, 1 / 60]) {
+      const door = createBedroomPocket()
+      const { root, tick } = roamer(() => 0.25, createPocket(), door)
+      let entered = false, waited = 0, crossed = false
+      for (let frame = 0; frame < 65 / dt; frame++) {
+        const { x, z } = root.position
+        if (x > 4 && z < 2.2) entered = true
+        const approaching = side < 0 ? x > 2.54 : entered && x < 4.13
+        if (!waited && approaching && z > 2.45 && z < 3.2) assert.ok(door.toggle(null, root.position))
+        door.update(dt, null, root.position)
+        const pose = tick(dt)
+        const clearance = (root.position.x - bedroomDoorX) * side
+        if (!door.open) {
+          waited += dt
+          assert.ok(clearance > 0.35)
+          if (waited > 6) {
+            assert.ok(pose.sit > 0.99 && door.closed)
+            door.toggle()
+          }
+        } else if (waited && clearance < -0.4) {
+          crossed = true
+          break
+        }
+      }
+      assert.ok(crossed)
+    }
+  }
+})
 
 test('a shut bathroom door diverts Bean through the foyer without interrupting her rounds', () => {
   for (const seed of [0.25, 0.8]) {

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { createBathroom } from './bathroom.js'
 import { slidingPane } from './tub.js'
-import { bathroomDoorX, createPocket, drawPocket } from './pocket.js'
+import { bathroomDoorX, createBedroomPocket, createPocket, drawBedroomPocket, drawPocket } from './pocket.js'
 import { createCatPole } from './catPole.js'
 import { createFloor } from './floor.js'
 import { createClock } from './clock.js'
@@ -273,7 +273,7 @@ function movable(scene, name, draw) {
   return group
 }
 
-export function createInterior(scene, clock = createClock(), pocket = createPocket(), fixtures) {
+export function createInterior(scene, clock = createClock(), pocket = createPocket(), fixtures, bedroomPocket = createBedroomPocket()) {
   const { add, box, ball, cyl, rod, quad, shadow, led, zone, finish } = builder(scene, fixtures)
   const obstacles = []
   const block = (x, z, w, d) => obstacles.push({ x, z, w, d })
@@ -456,14 +456,8 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   box(teak, 3.45, 2.25, 2.9, 0.15, 0.086, 1.42, 0.009)
   box(dark, 3.45, 2.202, 2.9, 0.053, 0.012, 1.26)
   box(honey, 3.45, 0.009, 2.9, 0.15, 0.015, 1.3)
-  // Keep the bedroom panel parked in its pocket. Only the pull and
-  // leading edge are exposed, leaving a permanent opening for the cat.
-  box(teak, 3.45, 1.107, 2.316, 0.043, 2.17, 0.132, 0.004)
-  block(3.45, 2.316, 0.06, 0.132)
-  for (const side of [-1, 1]) {
-    box(honey, 3.45 + side * 0.023, 1.015, 2.318, 0.006, 0.171, 0.049, 0.003)
-    box(dark, 3.45 + side * 0.027, 1.015, 2.318, 0.003, 0.139, 0.03)
-  }
+  movable(scene, 'Bedroom door', drawBedroomPocket)
+  obstacles.push(bedroomPocket.obstacle)
   zone('Bedroom')
   for (const x of [3.54, 5.21, 6.91]) box(ink, x, 1.425, 0.037, 0.074, 2.85, 0.075)
   for (const y of [0.175, 2.76]) box(ink, 5.22, y, 0.043, 3.46, y < 1 ? 0.35 : 0.18, 0.09)
