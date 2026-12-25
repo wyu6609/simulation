@@ -5,20 +5,13 @@ Short excerpts edited from public/audio and timed with src/drive/lines.js.
 Original voice rendered using Kokoro-82M (bm_lewis and bm_george).
 The simulation streams these mono clips on demand.
 
-loading.mp3: loading-screen.mp3, cues 0..0
-multiplayer.mp3: morning-simulation.mp3, cues 8 onward
-future.mp3: morning-fog.mp3, cues 4..5
 minute.mp3: last-song.mp3, cues 8..8
 score.mp3: morning-joy.mp3, cues 10 onward
 adult.mp3: morning-ticket.mp3, cues 7..8
-cereal.mp3: morning-address.mp3, cues 9 onward
-dream.mp3: plans.mp3, cues 9 onward
-lemon.mp3: morning-list.mp3, cues 1..2
 tab.mp3: witness.mp3, cues 0..1
 midnight.mp3: morning-keys.mp3, cues 7..9
 sleep.mp3: witness.mp3, cues 5..6
 
-New bathroom dialogue (descartes, plunger, identity, paradox, enlightenment,
-destiny) synthesized offline with the Pearl Garage driver voices using
-Kokoro-82M v1.0, 60% bm_lewis and 40% bm_george.
+New desk, kitchen and bathroom dialogue was synthesized offline using the
+Pearl Garage driver voices in Kokoro-82M v1.0 (60% bm_lewis, 40% bm_george).
 https://huggingface.co/hexgrad/Kokoro-82M
