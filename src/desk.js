@@ -614,7 +614,7 @@ export function createDesk(scene, maps) {
   })
   b.label(scene, 0.702, 0.696, 1.025, 0.169, 0.026, ctrl)
   b.zone('Gaming PC')
-  const { displayPorts, updateFans } = addGamingPC(b)
+  const { displayPorts, updateFans, glass } = addGamingPC(b)
   b.zone('Desk')
   const { screen, portrait } = monitors(b, maps, displayPorts)
   const updateKeys = peripherals(b)
@@ -636,6 +636,7 @@ export function createDesk(scene, maps) {
   scene.add(seat)
   return {
     screen,
+    glass,
     portrait,
     seat,
     base, cushion,

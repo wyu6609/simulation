@@ -183,6 +183,8 @@ export function createPlayerBody(scene) {
   }
 
   return function update(camera, state, time, dt) {
+    root.visible = !state.inspectingPC
+    if (!root.visible) return
     const { player, walking, gait, transition, restMotion } = state
     const resting = restMotion?.spot ?? state.resting
     const seated = restMotion?.progress ?? (resting ? 1 : 0)

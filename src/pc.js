@@ -1,143 +1,178 @@
 import * as THREE from 'three'
 import { texture } from './displays.js'
-import { reduceMotion } from './settings.js'
+import { addCoolingFans } from './pcFans.js'
+import { addHardware } from './pcHardware.js'
 
-// All six rotors share one circular texture. Rotating the UVs keeps both
-// the curved blades and their RGB highlights moving in a single draw call.
-function fanBank(b, pc) {
-  const map = texture(256, 256, (ctx) => {
-    ctx.translate(128, 128)
-    const disk = (r, color) => {
-      ctx.fillStyle = color
-      ctx.beginPath()
-      ctx.arc(0, 0, r, 0, Math.PI * 2)
-      ctx.fill()
+const black = 0x111119, steel = 0x363842, graphite = 0x242530
+
+// A single bent pane keeps the corner clear. The specular bands follow the
+// reflected viewing ray, so the glass catches light as the player walks by.
+// No second camera or full-frame refraction pass is needed.
+function panoramicGlass(pc) {
+  const points = [], normals = [], indices = []
+  function column(x, z, nx, nz) {
+    const i = points.length / 3
+    for (const y of [0.057, 0.461]) {
+      points.push(x, y, z)
+      normals.push(nx, 0, nz)
     }
-    const ring = ctx.createConicGradient?.(0, 0, 0) ?? ctx.createLinearGradient(-128, 0, 128, 0)
-    for (const [i, color] of ['#70fff3', '#63baff', '#8e6cff', '#ff73e4', '#ffa27e', '#70fff3'].entries())
-      ring.addColorStop(i / 5, color)
-    disk(128, '#191729')
-    disk(121, ring)
-    disk(101, '#181633')
-    for (let i = 0; i < 9; i++) {
-      ctx.rotate((Math.PI * 2) / 9)
-      const blade = ctx.createLinearGradient(24, 0, 101, 0)
-      blade.addColorStop(0, '#b5fbff')
-      blade.addColorStop(0.48, '#7064da')
-      blade.addColorStop(1, '#454185')
-      ctx.fillStyle = blade
-      ctx.beginPath()
-      ctx.moveTo(23, -8)
-      ctx.quadraticCurveTo(57, -49, 96, -31)
-      ctx.arc(0, 0, 101, -0.31, 0.27)
-      ctx.quadraticCurveTo(67, 3, 26, 9)
-      ctx.fill()
-    }
-    disk(33, ring)
-    disk(29, '#282840')
-    disk(10, '#cbfffb')
-  })
-  map.center.set(0.5, 0.5)
-  const fans = new THREE.InstancedMesh(new THREE.CircleGeometry(0.059, 32), new THREE.MeshBasicMaterial({ map }), 6)
-  const mount = new THREE.Object3D()
-  b.box(pc, 0.125, 0.28, 0.053, 0.115, 0.384, 0.03, 0x202338)
-  b.box(pc, 0.186, 0.28, 0, 0.003, 0.384, 0.126, 0x202338)
-  for (let i = 0; i < 6; i++) {
-    const side = i < 3
-    const y = 0.161 + (i % 3) * 0.121
-    mount.position.set(side ? 0.125 : 0.207, y, side ? 0.086 : 0)
-    mount.rotation.set(0, side ? 0 : Math.PI / 2, i * 1.26)
-    mount.updateMatrix()
-    fans.setMatrixAt(i, mount.matrix)
-    if (side) b.box(pc, 0.125, y, 0.076, 0.12, 0.12, 0.019, 0x171729)
-    else b.box(pc, 0.197, y, 0, 0.019, 0.12, 0.12, 0x171729)
+    if (i) indices.push(i - 2, i, i - 1, i - 1, i, i + 1)
   }
-  fans.name = 'PC fans'
-  pc.add(fans)
-  return (time) => {
-    if (!reduceMotion) map.rotation = time * 1.24
+  column(-0.217, 0.145, 0, 1)
+  for (let i = 0; i <= 8; i++) {
+    const a = i * Math.PI / 16
+    const x = Math.sin(a), z = Math.cos(a)
+    column(0.215 + 0.01 * x, 0.135 + 0.01 * z, x, z)
   }
+  column(0.225, -0.077, 1, 0)
+  const pane = new THREE.BufferGeometry()
+  pane.setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+  pane.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+  pane.setIndex(indices)
+  const glass = new THREE.Mesh(pane, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    vertexShader: `
+      varying vec3 viewRay, normalView;
+      varying float height;
+      void main() {
+        vec4 p = modelViewMatrix * vec4(position, 1.);
+        viewRay = p.xyz;
+        normalView = normalMatrix * normal;
+        height = position.y;
+        gl_Position = projectionMatrix * p;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 viewRay, normalView;
+      varying float height;
+      void main() {
+        vec3 n = normalize(normalView), ray = normalize(viewRay);
+        vec3 r = reflect(ray, n) * mat3(viewMatrix);
+        float glancing = pow(1. - clamp(-dot(ray, n), 0., 1.), 3.);
+        float u = r.x + .32 * r.z - .13 * r.y;
+        float sheen = 1. - smoothstep(.015, .16, abs(u + .59));
+        float line = 1. - smoothstep(.001, .014 + fwidth(u), abs(u + .42));
+        float bevel = 1. - smoothstep(.0003, .0016, min(height - .057, .461 - height));
+        float corner = 2. * abs(dot(n, vec3(viewMatrix[0].xyz)) * dot(n, vec3(viewMatrix[2].xyz)));
+        float gleam = .28 * corner + (.32 * sheen + .46 * line) * (.65 + r.y * .35) + .5 * bevel;
+        vec3 tint = mix(vec3(.003, .006, .014), vec3(.31, .44, .58), gleam + .48 * glancing);
+        gl_FragColor = vec4(tint, .15 + .44 * glancing + .33 * gleam);
+        #include <colorspace_fragment>
+      }
+    `,
+  }))
+  glass.name = 'Panoramic case glass'
+  glass.renderOrder = 2
+  pc.add(glass)
+  return glass
 }
 
-// Local +Z is the glass side and +X is the intake. Facing the intake
-// into the room puts the glass on the left, toward the chair.
+// A vertex-coloured strip with a brighter core and soft edges. All strips
+// share the same static draw as the fan frames and memory lighting.
+function diffuser(b, pc, length, width, colors, x, y, z) {
+  const geometry = new THREE.PlaneGeometry(width, length, 4, colors.length - 1)
+  const strip = b.put(pc, geometry, 0xffffff, x, y, z, true)
+  const gains = [0.06, 0.72, 1.25, 0.72, 0.06]
+  colors.forEach((value, row) => {
+    const c = new THREE.Color(value)
+    gains.forEach((gain, i) => geometry.attributes.color.setXYZ(row * 5 + i, c.r * gain, c.g * gain, c.b * gain))
+  })
+  return strip
+}
+
+// Use a repeating perforation pattern instead of thousands of tiny cylinders.
+function vents(pc) {
+  const map = texture(64, 64, ctx => {
+    ctx.fillStyle = '#1c1e26'
+    ctx.fillRect(0, 0, 64, 64)
+    for (const offset of [16, 48]) {
+      for (const [dy, color] of [[2, '#525661'], [0, '#06070a']]) {
+        ctx.beginPath()
+        ctx.arc(offset, offset + dy, 14, 0, Math.PI * 2)
+        ctx.fillStyle = color
+        ctx.fill()
+      }
+    }
+  })
+  map.wrapS = map.wrapT = THREE.RepeatWrapping
+  const material = new THREE.MeshLambertMaterial({ map })
+  function grille(x, y, z, w, h, pitch, yaw) {
+    const g = new THREE.PlaneGeometry(w, h)
+    const uv = g.attributes.uv
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 0.009, uv.getY(i) * h / 0.009)
+    const mesh = new THREE.Mesh(g, material)
+    mesh.position.set(x, y, z)
+    mesh.rotation.set(pitch, yaw, 0)
+    pc.add(mesh)
+  }
+  grille(-0.005, 0.4904, 0.037, 0.372, 0.158, -Math.PI / 2, 0)
+  grille(-0.2126, 0.259, 0.034, 0.191, 0.381, 0, Math.PI / 2)
+  grille(0, 0.0604, 0.035, 0.407, 0.178, -Math.PI / 2, 0)
+}
+
+// Local +Z faces the chair, +X faces into the room. Keep the glass just
+// behind the front edge of the desk, clear of the right leg and its foot.
 export function addGamingPC(b) {
-  // The rear panel sits 8.5 cm in front of the window sill for the plugs.
-  const pc = b.group(0.646, 0, 0.44, -Math.PI / 2)
-  const black = 0x141422,
-    steel = 0x36384d,
-    blue = 0x70eaff,
-    pink = 0xf892f2
-  const panel = (x, y, z, w, h, d, c = black) => b.box(pc, x, y, z, w, h, d, c)
-  const strip = (x, y, z, w, h, d, c) => b.box(pc, x, y, z, w, h, d, c, 0, true)
-  const light = texture(128, 128, (ctx) => {
-    const halo = ctx.createRadialGradient(64, 64, 17, 64, 64, 63)
-    halo.addColorStop(0, '#110c28e0')
-    halo.addColorStop(0.44, '#362359bb')
-    halo.addColorStop(0.68, '#7b4ff34a')
-    halo.addColorStop(1, '#6137d800')
-    ctx.fillStyle = halo
+  const pc = b.group(0.646, 0, 0.71, -Math.PI / 2)
+  pc.name = 'PC chassis'
+  const panel = (x, y, z, w, h, d, c = black, radius = 0) => b.box(pc, x, y, z, w, h, d, c, radius)
+  const shadow = texture(128, 128, ctx => {
+    const glow = ctx.createRadialGradient(64, 64, 16, 64, 64, 64)
+    glow.addColorStop(0, '#090817ff')
+    glow.addColorStop(0.5, '#100c23d8')
+    glow.addColorStop(0.78, '#5327cc36')
+    glow.addColorStop(1, '#242cff00')
+    ctx.fillStyle = glow
     ctx.fillRect(0, 0, 128, 128)
   })
-  b.label(pc, 0, 0.002, 0, 0.88, 0.62, light).rotation.x = -Math.PI / 2
-  for (const x of [-0.173, 0.173]) panel(x, 0.011, 0, 0.061, 0.022, 0.248)
-  panel(0, 0.055, 0, 0.45, 0.067, 0.29)
-  panel(0, 0.48, 0, 0.45, 0.02, 0.29)
-  panel(-0.219, 0.28, 0, 0.012, 0.39, 0.29)
-  panel(0, 0.28, -0.138, 0.436, 0.39, 0.014)
-  for (let i = 0; i < 21; i++) panel(-0.18 + i * 0.018, 0.491, 0, 0.007, 0.002, 0.21, steel)
-  for (let i = 0; i < 8; i++) panel(-0.161 + i * 0.014, 0.054, 0.146, 0.006, 0.029, 0.002, steel)
-  strip(-0.009, 0.083, 0.146, 0.41, 0.004, 0.002, 0x957aff)
-  strip(0.226, 0.083, 0, 0.002, 0.004, 0.266, blue)
-  strip(0.16, 0.055, 0.146, 0.035, 0.006, 0.002, blue)
-
-  // Motherboard, liquid cooler, light bars and a full-length graphics card.
-  panel(-0.083, 0.288, -0.092, 0.25, 0.326, 0.02, steel)
-  panel(-0.077, 0.457, 0.016, 0.265, 0.026, 0.17, steel)
-  for (const x of [-0.183, -0.167, -0.151]) panel(x, 0.348, -0.041, 0.011, 0.143, 0.087)
-  for (const x of [-0.011, 0.013]) {
-    panel(x, 0.336, -0.031, 0.016, 0.145, 0.11)
-    strip(x, 0.336, 0.025, 0.009, 0.127, 0.006, x < 0 ? pink : blue)
+  b.label(pc, 0, 0.002, 0, 0.84, 0.58, shadow).rotation.x = -Math.PI / 2
+  for (const x of [-0.191, 0.191]) {
+    for (const z of [-0.114, 0.114]) {
+      b.cyl(pc, x, 0.013, z, 0.024, 0.021, 0.022, graphite, 12)
+      b.cyl(pc, x, 0.003, z, 0.021, 0.02, 0.006, 0x090911, 12)
+    }
   }
-  for (const [r, z, c] of [
-    [0.055, -0.023, black],
-    [0.049, 0.039, blue],
-    [0.04, 0.042, black],
-    [0.023, 0.046, pink],
-  ]) {
-    b.cyl(pc, -0.087, 0.338, z, r, r, z < 0 ? 0.12 : 0.004, c, 24, c !== black).rotation.x = Math.PI / 2
+  panel(0, 0.041, 0, 0.451, 0.038, 0.291, black, 0.005)
+  panel(0, 0.475, 0, 0.451, 0.03, 0.291, black, 0.005)
+  panel(-0.219, 0.259, 0, 0.012, 0.416, 0.29, black, 0.002)
+  panel(-0.004, 0.259, -0.108, 0.426, 0.408, 0.074, 0x161720)
+  // Radiator, end tank and fins.
+  panel(0, 0.446, 0.042, 0.398, 0.028, 0.132, black, 0.003)
+  panel(0.165, 0.447, 0.106, 0.053, 0.024, 0.012, graphite, 0.002)
+  for (let i = 0; i < 53; i++) panel(-0.184 + i * 0.006, 0.446, 0.108, 0.002, 0.017, 0.002, steel)
+  vents(pc)
+  // Black anodised front spine. Raised power button, status light,
+  // separate headset and microphone jacks, two USB-A ports and USB-C.
+  panel(0.217, 0.256, -0.11, 0.021, 0.462, 0.071, 0x1d1e25, 0.006)
+  const button = (y, radius, color, x = 0.228, lit = false) =>
+    b.cyl(pc, x, y, -0.112, radius, radius, 0.002, color, 24, lit).rotation.z = Math.PI / 2
+  button(0.393, 0.009, 0x40404a)
+  button(0.393, 0.0073, 0x436eff, 0.229, true)
+  button(0.393, 0.0061, black, 0.23)
+  button(0.369, 0.0015, 0x87e8ff, 0.228, true)
+  for (const y of [0.347, 0.331]) {
+    button(y, 0.0038, 0x676574)
+    button(y, 0.0028, 0x050507, 0.229)
   }
-  for (const z of [0.005, 0.028])
-    b.pipe(
-      pc, black, 0.008,
-      [-0.087, 0.372, z],
-      [-0.057, 0.402, z + 0.048],
-      [-0.038, 0.417, z + 0.035],
-      [-0.038, 0.45, z],
-    )
-  panel(-0.076, 0.2, 0.004, 0.274, 0.068, 0.17, steel)
-  panel(-0.076, 0.202, 0.092, 0.275, 0.049, 0.009)
-  for (let i = 0; i < 10; i++) panel(-0.19 + i * 0.01, 0.199, 0.097, 0.004, 0.026, 0.003, steel)
-  strip(-0.073, 0.222, 0.098, 0.246, 0.004, 0.003, blue)
-  for (let i = 0; i < 3; i++) strip(0.013 + i * 0.017, 0.198, 0.098, 0.009, 0.021, 0.002, pink).rotation.z = -0.48
-  for (const x of [-0.072, -0.06, -0.048])
-    b.pipe(pc, black, 0.005, [x, 0.19, 0.092], [x, 0.177, 0.118], [x, 0.133, 0.102], [x, 0.08, 0.042])
-
-  // Smoky tempered glass with a pair of soft window reflections.
-  const glass = texture(256, 256, (ctx) => {
-    ctx.fillStyle = '#5678ad2e'
-    ctx.fillRect(0, 0, 256, 256)
-    ctx.transform(1, 0, -0.54, 1, 0, 0)
-    ctx.fillStyle = '#e0f9ff1f'
-    ctx.fillRect(116, 0, 46, 256)
-    ctx.fillRect(174, 0, 9, 256)
-  })
-  b.label(pc, 0, 0.28, 0.144, 0.445, 0.382, glass)
-  b.label(pc, 0.224, 0.28, 0, 0.288, 0.382, glass).rotation.y = Math.PI / 2
-  panel(0.222, 0.28, 0.142, 0.006, 0.382, 0.006, steel)
-  for (const x of [-0.216, 0.216])
-    for (const y of [0.098, 0.462])
-      b.cyl(pc, x, y, 0.146, 0.005, 0.005, 0.005, steel, 8).rotation.x = Math.PI / 2
+  for (const y of [0.308, 0.278, 0.252]) {
+    const small = y < 0.27
+    const h = small ? 0.01 : 0.015
+    panel(0.228, y, -0.112, 0.002, h, small ? 0.004 : 0.007, 0x747480, 0.001)
+    panel(0.229, y, -0.112, 0.001, h - 0.002, small ? 0.003 : 0.005, 0x050609)
+    panel(0.23, y, small ? -0.112 : -0.113, 0.001, h - 0.005, 0.001, 0x586789)
+  }
+  const spectrum = [0xff1616, 0xff2355, 0x9529ff, 0x2846ff, 0x10ebb5, 0x6aff68, 0xff3823, 0xf72883, 0x473aff]
+  diffuser(b, pc, 0.449, 0.009, spectrum, 0.2278, 0.257, -0.079).rotation.y = Math.PI / 2
+  const edge = [...spectrum, ...spectrum]
+  diffuser(b, pc, 0.419, 0.004, edge, -0.003, 0.062, 0.131).rotation.z = Math.PI / 2
+  diffuser(b, pc, 0.201, 0.004, spectrum, 0.208, 0.062, 0.031).rotation.set(0, Math.PI / 2, Math.PI / 2)
+  // Two wire channels beside the rear expansion slots.
+  for (let i = 0; i < 4; i++) {
+    panel(-0.21, 0.082 + i * 0.018, 0.023, 0.007, 0.003, 0.15, graphite)
+  }
+  const glass = panoramicGlass(pc)
+  addHardware(b, pc)
+  const updateFans = addCoolingFans(b, pc)
 
   // Terminate the two monitor leads at the actual GPU plugs, even when the
   // tower moves. Return the strain reliefs in the desk's coordinate system.
@@ -148,10 +183,10 @@ export function addGamingPC(b) {
     panel(-0.255, 0.2, z, 0.01, 0.011, 0.013)
     return pc.localToWorld(new THREE.Vector3(-0.259, 0.2, z))
   })
-  // Separate mains lead to the power strip under the rear edge.
+  // Separate mains lead to the power strip under the desk.
   panel(-0.239, 0.062, -0.102, 0.03, 0.025, 0.031)
-  panel(-0.19, 0.67, -0.121, 0.078, 0.044, 0.131)
-  panel(-0.19, 0.64, -0.102, 0.028, 0.028, 0.032, steel)
+  panel(-0.275, 0.67, -0.102, 0.078, 0.044, 0.131)
+  panel(-0.275, 0.64, -0.102, 0.028, 0.028, 0.032, steel)
   b.pipe(
     pc, black, 0.005,
     [-0.252, 0.062, -0.102],
@@ -159,8 +194,8 @@ export function addGamingPC(b) {
     [-0.286, 0.13, -0.102],
     [-0.286, 0.49, -0.102],
     [-0.274, 0.548, -0.102],
-    [-0.196, 0.595, -0.102],
-    [-0.19, 0.63, -0.102],
+    [-0.275, 0.595, -0.102],
+    [-0.275, 0.63, -0.102],
   )
-  return { displayPorts, updateFans: fanBank(b, pc) }
+  return { displayPorts, updateFans, glass }
 }

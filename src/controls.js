@@ -7,6 +7,7 @@ import { advanceRest, startRest } from './player/rest.js'
 import { advanceStand, startStand } from './player/stand.js'
 import { createRemarks } from './remarks.js'
 import { createCarry } from './carry.js'
+import { createPCView } from './pcView.js'
 import { reduceMotion } from './settings.js'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
@@ -60,7 +61,10 @@ export function setupControls({
     hover = null,
     distance = 0,
     baseFov = 0
+  const pcView = createPCView(desk.glass)
+  let inspectingPC = false
   const state = {
+    get inspectingPC() { return inspectingPC },
     player,
     carry,
     gait,
@@ -101,7 +105,7 @@ export function setupControls({
     open: { id: 'door', pocket, label: 'Open ' + label },
     close: { id: 'door', pocket, label: 'Close ' + label },
   }))
-  const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root), tub, ...doors.map(door => door.panel)]
+  const hitTargets = [desk.screen, desk.glass, ...pets.cats.map((cat) => cat.root), tub, ...doors.map(door => door.panel)]
   let tubOpen = false, tubProgress = 0
   const touch = window.matchMedia('(pointer: coarse)')
   function resize(aspect) {
@@ -155,12 +159,24 @@ export function setupControls({
     if (!canExit()) event.preventDefault()
   })
   function updatePoseButton() {
-    const onFoot = walking && !resting
+    const onFoot = walking && !resting && !inspectingPC
     const key = onFoot ? 'E' : 'F'
     pose.setAttribute('aria-keyshortcuts', key)
     pose.querySelector('kbd').textContent = key
-    pose.querySelector('span').textContent = onFoot ? 'Desk View' : resting === restSpots.bed ? 'Get up' : 'Stand up'
+    pose.querySelector('span').textContent = inspectingPC ? 'Back' : onFoot ? 'Desk View' : resting === restSpots.bed ? 'Get up' : 'Stand up'
     byId('move').hidden = joy.hidden = !onFoot
+  }
+  function togglePC() {
+    clear()
+    inspectingPC = !inspectingPC
+    if (inspectingPC) {
+      doorExit.hidden = restButton.hidden = true
+      prompt = null
+      pcView.reset()
+      if (!walking) computer.stand()
+    } else if (!walking) computer.sit()
+    updatePoseButton()
+    view.focus({ preventScroll: true })
   }
   function changeRest() {
     if (manual.open || carry.cat || (!resting && (!prompt || restButton.hidden))) return
@@ -225,6 +241,7 @@ export function setupControls({
   })
   function changePose() {
     if (manual.open || carry.cat || pose.disabled) return
+    if (inspectingPC) return togglePC()
     if (resting) return changeRest()
     restMotion = null
     clear()
@@ -284,7 +301,13 @@ export function setupControls({
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return
     if (e.key === '?' && !e.repeat) return showHelp()
+    if (inspectingPC && !manual.open && ['Escape', 'KeyF', 'KeyE'].includes(e.code)) {
+      e.preventDefault()
+      if (!e.repeat) togglePC()
+      return
+    }
     if (manual.open || carry.busy || !handled.includes(e.code)) return
+    if (inspectingPC && !e.code.startsWith('Arrow')) return
     e.preventDefault()
     if (e.code === 'KeyF' && !e.repeat && !computer.zoomed) {
       if (!walking || resting) return changePose()
@@ -308,12 +331,13 @@ export function setupControls({
 
   function look(x, y) {
     const speed = Number(sensitivity.value)
+    if (inspectingPC) return pcView.turn(x * speed, y * speed)
     player.yaw -= x * speed
     if (resting) player.yaw = clamp(player.yaw, resting.facing - 1.45, resting.facing + 1.45)
     player.pitch = clamp(player.pitch - y * speed, resting === restSpots.bed ? -0.22 : -1.42, 1.42)
   }
   function hit(x, y) {
-    if (transition || restMotion || carry.busy) return null
+    if (transition || restMotion || carry.busy || inspectingPC) return null
     cursor.set((x / view.clientWidth) * 2 - 1, 1 - (y / view.clientHeight) * 2)
     ray.setFromCamera(cursor, camera)
     if (walking && !resting) {
@@ -327,11 +351,12 @@ export function setupControls({
     if (!found) return null
     // Block interaction through walls, the chair or other opaque furnishings.
     ray.far = found.distance - 0.005
-    if (walking) {
+    if (walking || found.object === desk.glass) {
       for (const mesh of blockers) {
         if (mesh.visible && mesh.parent.visible && ray.intersectObject(mesh, false).length) return null
       }
     }
+    if (found.object === desk.glass) return !carry.cat && !resting && found.distance < 2.2 ? desk.glass : null
     if (found.object === desk.screen) return resting || carry.cat ? null : desk.screen
     let obj = found.object
     while (obj.parent && !hitTargets.includes(obj)) obj = obj.parent
@@ -378,6 +403,7 @@ export function setupControls({
     else if (target?.id === 'lift') lift.toggle()
     else if (target?.id === 'lamp') fixtures.toggle(target.name)
     else if (target?.pocket) target.pocket.toggle(player, catPositions)
+    else if (target === desk.glass) togglePC()
     else if (target === tub) tubOpen = !tubOpen
     else if (target === desk.screen) {
       sound.click()
@@ -422,6 +448,11 @@ export function setupControls({
     if (tubProgress !== Number(tubOpen)) {
       tubProgress = reduced.matches ? Number(tubOpen) : clamp(tubProgress + (tubOpen ? dt : -dt) / 0.56, 0, 1)
       tub.position.x = tubTravel * smoothstep(tubProgress, 0, 1)
+    }
+    if (inspectingPC) {
+      if (!manual.open) look(axis('ArrowRight', 'ArrowLeft') * dt * 1.4, axis('ArrowDown', 'ArrowUp') * dt)
+      pcView.apply(camera)
+      return
     }
     // High polling-rate mice can deliver several events per frame. Test
     // only the most recent hover and always resolve taps at release.
@@ -513,6 +544,7 @@ export function setupControls({
     }
   }
   resize(view.clientWidth / view.clientHeight)
-  computer.sit()
+  if (new URLSearchParams(location.search).get('view') === 'pc') togglePC()
+  else computer.sit()
   return { resize, update, state }
 }
