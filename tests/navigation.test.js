@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
-import { facingCloset, layout, shoeGate } from '../src/entryLayout.js'
+import { facingCloset, layout } from '../src/entryLayout.js'
 import { bed, bedroom, bedroomDesk, bedside } from '../src/bedroomLayout.js'
 import { createInterior } from '../src/interior.js'
 import { tubTravel } from '../src/tub.js'
@@ -126,8 +126,8 @@ test('rest prompts follow the furniture in front of the player, including both s
   for (const [spot, x, z, yaw] of [
     [restSpots.couch, -1.8, 2.3, Math.PI / 2],
     [restSpots.stool, 0.81, 3.82, Math.PI],
-    [restSpots.toilet, 5.94, 7.235, -Math.PI / 2], // approaching from the vanity
-    [restSpots.toilet, 5.92, 8.145, -Math.PI / 2],
+    [restSpots.toilet, 5.94, layout.toiletZ - 0.91, -Math.PI / 2], // approaching from the vanity
+    [restSpots.toilet, 5.92, layout.toiletZ, -Math.PI / 2],
     [restSpots.bed, bed.x - bedside.offset, 2.96, -Math.PI / 2],
     [restSpots.bed, bed.x, 1.35, Math.PI],
     [restSpots.bed, bed.x + bedside.offset, 2.96, Math.PI / 2],
@@ -170,8 +170,8 @@ test('walk through the foyer to the bath and back to the chair', () => {
     [4, layout.exitWall - 0.4], // apartment entrance
     [4, 5.99],
     [5.92, 5.99], // enter through the pocket door
-    [5.92, 8.145], // approach the toilet
-    [5.92, 8.78], // pass both trays
+    [5.92, layout.toiletZ], // approach the toilet
+    [5.92, layout.bathBack - radius - 0.02], // pass both trays
     [5.92, 5.99],
     [1.88, 5.99],
     [1.88, 2.02],
@@ -235,7 +235,8 @@ test('the vanity meets the plumbing return and leaves the tub and glass complete
 })
 
 test('the foyer keeps two metres clear where the two closets overlap', () => {
-  const player = { x: layout.exitX, z: 9.63, yaw: Math.PI, pitch: -0.13 }
+  const z = (layout.closetZ - 0.9 + layout.laundryZ + layout.laundryWidth / 2) / 2
+  const player = { x: layout.exitX, z, yaw: Math.PI, pitch: -0.13 }
   walk(player, -2, 0, 30)
   const left = player.x - radius
   assert.ok(!atFrontDoor(player))
@@ -244,29 +245,28 @@ test('the foyer keeps two metres clear where the two closets overlap', () => {
   assert.ok(player.x + radius - left >= 2)
 })
 
-test('the open sneaker closet admits a visitor and protects the shelves and the door sweep', () => {
-  const { landingLeft, closetDepth, closetZ: z, shelfDepth } = layout
-  assert.equal(z, layout.laundryZ)
+test('the sneaker closet remains in reach outside the door sweep', () => {
+  const { landingLeft, closetZ: z } = layout
   const player = { x: layout.exitX, z, yaw: Math.PI / 2 }
-  const tap = new THREE.Ray(new THREE.Vector3(player.x, 1.62, z), new THREE.Vector3(-1, 0, 0))
   movePlayer(player, -3, 0, obstacles)
-  at(player, landingLeft + 0.25 + radius, z, 'closed threshold')
+  at(player, landingLeft + 0.25 + radius, z, 'sneaker closet')
+  const tap = new THREE.Ray(new THREE.Vector3(player.x, 1.62, z), new THREE.Vector3(-1, 0, 0))
   assert.ok(facingCloset(player) && facingCloset(player, tap))
-  const aisle = obstacles.filter(wall => wall !== shoeGate)
-  movePlayer(player, -3, 0, aisle)
-  const back = landingLeft - closetDepth + shelfDepth + radius
-  at(player, back, z, 'back shelf')
-  assert.ok(!facingCloset(player))
-  for (const side of [-1, 1]) {
-    movePlayer(player, 0, side * 2, aisle)
-    at(player, back, z + side * (0.9 - shelfDepth - radius), 'side shelf')
-  }
-  movePlayer(player, 0, z - player.z, aisle)
-  movePlayer(player, landingLeft + 0.35 - player.x, 0, aisle)
-  assert.ok(!facingCloset(player) && !facingCloset(player, tap), 'cannot close onto a visitor')
-  movePlayer(player, layout.exitX - player.x, 0, aisle)
-  at(player, layout.exitX, z, 'return to hall')
-  assert.ok(facingCloset(player))
+})
+
+test('the feeding station fits beside the sneaker closet and leaves a clear path to the exit', () => {
+  const station = apartment.getObjectByName('Cat feeding station')
+  const bounds = new THREE.Box3().setFromObject(station)
+  assert.ok(!bounds.isEmpty())
+  assert.ok(bounds.min.x >= 2.33 && bounds.max.x <= 2.98)
+  assert.ok(bounds.min.z >= 7.88 && bounds.max.z <= 9.09)
+  assert.ok(bounds.min.y >= -1e-5 && bounds.max.y <= 0.48)
+  const player = { x: layout.exitX, z: 8.48 }
+  movePlayer(player, -2, 0, obstacles)
+  at(player, 2.61 + 0.51 / 2 + radius, 8.48, 'feeding station')
+  movePlayer(player, layout.exitX - player.x, 0, obstacles)
+  movePlayer(player, 0, 3, obstacles)
+  at(player, layout.exitX, layout.exitWall - radius, 'front door')
 })
 
 test('the exposed foyer floor runs from the kitchen to the closets', () => {
@@ -323,6 +323,8 @@ test('looking at the bathroom, the floor, or off the exit panel never offers Pro
 
 // Hit each face head-on. A one-frame displacement exceeds the full apartment
 // length, so merely testing the destination would tunnel through the walls.
+const trayDepth = 0.57
+const nearTray = layout.bathBack - 1.5 * trayDepth, cornerTray = layout.bathBack - 0.5 * trayDepth
 const hits = [
   ['Hudson window', 1.88, 2.02, 0, -10, 1.88, radius],
   ['kitchen side wall', -1.88, 5.96, -10, 0, -3.4 + radius, 5.96],
@@ -346,14 +348,16 @@ const hits = [
   ['counter', 0, 6.28, 0, 10, 0, 6.934 - radius],
   ['foyer entrance wall', 4, 5.47, 0, 10, 4, layout.exitWall - radius],
   ['laundry swing', 4, layout.laundryZ, 10, 0, layout.landingRight - layout.laundrySweep - radius, layout.laundryZ],
+  ['walkway past laundry', 4, layout.exitWall - 0.5, 10, 0, layout.landingRight - radius, layout.exitWall - 0.5],
   ['bathroom partition', 4, 6.87, 10, 0, 4.9 - radius, 6.87],
   ['pocket door edge', 4.96, 5.99, 0, 10, 4.96, 6.4075 - radius],
-  ['near litter tray', 6.1, 8.145, -10, 0, 5.62 + radius, 8.145],
-  ['corner litter tray', 6.1, 8.715, -10, 0, 5.62 + radius, 8.715],
-  ['trays from doorway', 5.32, 5.99, 0, 10, 5.32, 7.86 - radius],
+  ['near litter tray', 6.1, nearTray, -10, 0, 5.62 + radius, nearTray],
+  ['corner litter tray', 6.1, cornerTray, -10, 0, 5.62 + radius, cornerTray],
+  ['trays from doorway', 5.32, 5.99, 0, 10, 5.32, layout.bathBack - 2 * trayDepth - radius],
+  ['bathroom back wall', 5.92, 5.99, 0, 10, 5.92, layout.bathBack - radius],
   ['foyer to bedroom', 4, 5.47, 0, -10, 4, 4.35 + radius],
   ['vanity', 4, 5.99, 10, 0, 6.73 - radius, 5.99],
-  ['toilet', 5.92, 8.145, 10, 0, 6.58 - radius, 8.145],
+  ['toilet', 5.92, layout.toiletZ, 10, 0, 6.58 - radius, layout.toiletZ],
   ['bathtub', 5.52, 5.99, 0, -10, 5.52, 5.17 + radius],
 ]
 for (const [name, steps] of [

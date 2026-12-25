@@ -65,6 +65,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     new THREE.Vector3(layout.landingRight - layout.laundrySweep, 0, layout.laundryZ - layout.laundryWidth / 2),
     new THREE.Vector3(layout.landingRight + 1.06, 2.34, layout.laundryZ + layout.laundryWidth / 2),
   )
+  const station = scene.getObjectByName('Cat feeding station')
   const closet = scene.getObjectByName('Shoe closet')
   const closetBounds = new THREE.Box3(
     new THREE.Vector3(layout.landingLeft - layout.closetDepth, 0, layout.closetZ - 0.91),
@@ -110,8 +111,10 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     for (const { cat, center } of hammocks) {
       cat.root.visible = cat.held || cat.returning || (lounge && (cat.reacting || hammockInView(frustum, center)))
     }
+    const seeStation = !inBedroom && (!inBathroom || throughBath) && (x >= 3.35 || z >= layout.kitchenBack || throughFoyer)
     for (const mesh of groups) {
-      const visible = mesh === bedroom ? seeBed : mesh === bathroom || mesh === trays ? seeBath : lounge
+      const visible = mesh === station ? seeStation : mesh === bedroom ? seeBed :
+        mesh === bathroom || mesh === trays ? seeBath : lounge
       const box = mesh.geometry.boundingBox
       mesh.visible = baking || (visible && frustum.intersectsBox(box) && !belowDesk(camera.position, box))
     }

@@ -2,24 +2,17 @@
 // laundry recess behind its back wall and a clear route to the front door.
 export const layout = Object.freeze({
   kitchenBack: 7.6,
-  bathBack: 9,
-  toiletZ: 8.145,
+  bathBack: 8.6,
+  toiletZ: 7.745,
   landingLeft: 2.3,
   landingRight: 4.9,
   exitX: 3.6,
   exitWall: 11.12,
   closetZ: 10.12,
-  closetDepth: 2.08,
-  shelfDepth: 0.37,
-  laundryZ: 10.12,
+  closetDepth: 0.52,
+  laundryZ: 9.4,
   laundryWidth: 1.2,
   laundrySweep: 0.33,
-})
-
-// The folding doors reserve the threshold until fully parked. The cat
-// planner always treats this as a wall so it cannot strand a cat inside.
-export const shoeGate = Object.freeze({
-  x: layout.landingLeft + 0.075, z: layout.closetZ, w: 0.35, d: 1.8,
 })
 
 // Project both crosshair and touch rays onto the correct side of the hall.

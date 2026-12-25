@@ -8,14 +8,24 @@ import { atFrontDoor } from '../src/navigation.js'
 const { landingRight: x, laundryZ: z, laundryWidth, laundrySweep } = layout
 const eye = { x: layout.exitX, z, y: 1.62, pitch: -0.2, yaw: -Math.PI / 2 }
 
+test('the recessed laundry clears the bathroom and leaves 1.12 metres of wall by the exit', () => {
+  const start = z - laundryWidth / 2, end = z + laundryWidth / 2
+  assert.ok(start > layout.bathBack + 0.12, 'laundry starts beyond the bathroom return')
+  assert.ok(Math.abs(layout.exitWall - end - 1.12) < 1e-5)
+  assert.ok(start < layout.closetZ - 0.9 && end > layout.closetZ - 0.9 && end < layout.closetZ + 0.9,
+    'part of the laundry opening still faces the sneaker shelves')
+  assert.ok(!atFrontDoor({ ...eye, z: end, yaw: Math.PI }), 'the whole laundry opening is outside exit range')
+})
+
 test('the laundry, shoe closet and exit have distinct targets for keyboard and touch', () => {
   assert.ok(facingLaundry(eye) && !facingCloset(eye) && !atFrontDoor(eye))
-  const exit = { ...eye, yaw: Math.PI }
+  const exit = { ...eye, z: layout.exitWall - 0.75, yaw: Math.PI }
   assert.ok(atFrontDoor(exit) && !facingLaundry(exit))
   const shoes = { ...eye, yaw: Math.PI / 2, z: layout.closetZ }
   assert.ok(facingCloset(shoes) && !facingLaundry(shoes))
   const tap = new THREE.Ray(new THREE.Vector3(eye.x, eye.y, z), new THREE.Vector3(1, 0, 0))
-  assert.ok(facingLaundry(exit, tap) && !facingCloset(exit, tap))
+  const towardExit = { ...eye, yaw: Math.PI }
+  assert.ok(facingLaundry(towardExit, tap) && !facingCloset(towardExit, tap))
   assert.ok(!facingLaundry({ ...eye, z: z - laundryWidth / 2 - 0.05 }))
   assert.ok(!facingLaundry({ ...eye, x: 5.5 }))
   assert.ok(!facingLaundry({ ...eye, pitch: 1 }))

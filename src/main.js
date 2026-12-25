@@ -4,6 +4,7 @@ import { createWeather } from './weather.js'
 import { createClock } from './clock.js'
 import { createPrecipitation } from './precipitation.js'
 import { createInterior } from './interior.js'
+import { createStationFlow } from './catStation.js'
 import { createCats } from './cats.js'
 import { createCompanion } from './companion.js'
 import { createComputer, loadPortfolio } from './computer.js'
@@ -127,6 +128,7 @@ async function start() {
   const bedroomPocket = createBedroomPocket()
   const fixtures = createFixtures()
   const obstacles = createInterior(scene, clock, pocket, fixtures, bedroomPocket)
+  const stationFlow = createStationFlow(scene)
   const lift = createDeskLift(scene.getObjectByName('Bedroom desktop'), () => {
     renderer.shadowMap.needsUpdate = true
   })
@@ -213,6 +215,7 @@ async function start() {
     sound.update(game.state, outside, now * 0.001)
     pets.update(time, dt, camera.position)
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
+    stationFlow(time, camera.position)
     textures.update(time)
     // The island is also visible through the bathroom doorway in the mirror.
     const inMirror = mirror.visible(camera.position, frustum)

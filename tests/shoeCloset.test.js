@@ -12,12 +12,12 @@ test('the closet conceals the shoe collection while shut and reverses without sn
   const doors = scene.getObjectByName('Closet louvers')
   const contents = scene.getObjectByName('Shoe collection')
   const start = doors.instanceMatrix.array.slice()
-  assert.ok(!closet.open && !closet.passable && !contents.visible)
+  assert.ok(!closet.open && !contents.visible)
   assert.equal(contents.children.length, 0, 'no sneaker mesh is built on startup')
   closet.setOpen(true)
   assert.ok(closet.open)
   closet.update(0.22)
-  assert.ok(contents.visible && !closet.passable)
+  assert.ok(contents.visible)
   const pairs = contents.getObjectByName('Sneaker pairs')
   assert.ok(pairs)
   const partial = doors.instanceMatrix.array.slice()
@@ -35,10 +35,8 @@ test('the closet conceals the shoe collection while shut and reverses without sn
   assert.equal(doors.instanceMatrix.version, version)
   closet.setOpen(true)
   closet.update(1)
-  assert.ok(closet.passable)
+  assert.ok(contents.visible)
   assert.ok(contents.getObjectByName('Sneaker pairs') === pairs, 'reuse the collection on re-entry')
-  closet.setOpen(false)
-  assert.ok(!closet.passable, 'reserve the door sweep before the first closing frame')
 })
 
 test('all folds and pulls stay inside the jambs and out of the hallway path', () => {
@@ -70,7 +68,7 @@ test('all folds and pulls stay inside the jambs and out of the hallway path', ()
   }
 })
 
-test('nine tiers of sneakers face the walk-in aisle on all three walls', () => {
+test('five reach-in shelves hold 24 pairs of sneakers with one free spot', () => {
   const scene = new THREE.Scene()
   const closet = createShoeCloset(scene, x, z)
   closet.setOpen(true)
@@ -79,22 +77,29 @@ test('nine tiers of sneakers face the walk-in aisle on all three walls', () => {
   const collection = scene.getObjectByName('Shoe collection')
   const pairs = collection.getObjectByName('Sneaker pairs')
   assert.ok(pairs.isMesh && pairs.material.vertexColors)
+  assert.ok(layout.closetDepth <= 0.6)
   const ray = new THREE.Raycaster()
-  const rear = x - layout.closetDepth + layout.shelfDepth
-  const side = 0.9 - layout.shelfDepth
-  function check(dx, dz, distance) {
-    ray.ray.direction.set(dx, 0, dz)
-    const hit = ray.intersectObject(collection)[0]
-    assert.ok(hit?.object === pairs, 'sneaker visible from aisle')
-    assert.ok(hit.distance >= distance && hit.distance < distance + 0.09, 'toes sit behind the shelf edge')
+  for (let row = 0; row < 5; row++) {
+    const height = 0.15 + row * 0.30 + 0.05
+    ray.ray.origin.set(layout.exitX, height, z)
+    for (let column = -2; column <= 2; column++) {
+      for (const foot of [-1, 1]) {
+        ray.ray.direction.set(x - 0.2 - layout.exitX, 0, column * 0.31 + foot * 0.06).normalize()
+        const hit = ray.intersectObject(scene)[0]
+        if (!row && !column) {
+          assert.ok(hit?.object !== pairs, 'free spot at the bottom center')
+        } else {
+          assert.ok(hit?.object === pairs, 'both sneakers visible through the open doors')
+          assert.ok(hit.point.x < x && hit.point.x > x - layout.closetDepth, 'feet stay inside the closet')
+        }
+      }
+    }
   }
-  for (let row = 0; row < 9; row++) {
-    const height = 0.105 + row * 0.239 + 0.05
-    const foot = row % 2 ? -1 : 1
-    ray.ray.origin.set(1.5, height, z + 0.1275 + foot * 0.06)
-    check(-1, 0, 1.5 - rear)
-    ray.ray.origin.set(rear + 0.815 + foot * 0.06, height, z)
-    check(0, -1, side)
-    check(0, 1, side)
+  ray.ray.origin.set(layout.exitX, 1.72, z)
+  for (const offset of [-0.55, -0.26, 0.49]) {
+    ray.ray.direction.set(x - 0.12 - layout.exitX, 0, offset).normalize()
+    const hit = ray.intersectObject(scene)[0]
+    assert.equal(hit.object.name, 'Walnut sneaker shelves')
+    assert.ok(hit.point.x > x - 0.2, 'shoeboxes occupy the high shelf in front of the back panel')
   }
 })

@@ -108,19 +108,18 @@ test('the laundry appears on the walk to the exit and stays hidden behind the ba
   assert.ok(shown('Laundry closet'))
   look(layout.exitX, layout.laundryZ, -Math.PI / 2)
   assert.ok(shown('Laundry closet') && !shown('Shoe closet'))
-  look(5.4, 8.1, Math.PI)
+  look(5.92, layout.toiletZ, Math.PI)
   assert.ok(!shown('Laundry closet'))
   look(0, 1.63, 0)
   assert.ok(!shown('Laundry closet'))
 })
 
-test('the sneaker shelves stay in view inside the closet and frame the laundry across the hall', () => {
-  const { look, shown } = room()
-  const x = layout.landingLeft - 0.7
-  look(x, layout.closetZ, Math.PI / 2)
-  assert.ok(shown('Shoe closet') && !shown('Laundry closet'))
-  look(x, layout.closetZ, -Math.PI / 2)
-  assert.ok(shown('Shoe closet') && shown('Laundry closet'))
+test('the cat feeding station stays visible on the walk to the exit', () => {
+  const { camera, apply, shown } = room()
+  camera.position.set(4.1, 1.62, 7.65)
+  camera.lookAt(2.61, 0.22, 8.48)
+  apply(camera)
+  assert.ok(shown('Cat feeding station'))
 })
 
 test('the foyer closet remains visible through the open bathroom doorway', () => {
@@ -267,7 +266,7 @@ test('trays are visible across from the toilet but culled when facing the mirror
   assert.ok(shown('Bathroom') && !shown('Litter trays'))
   const { x, y, z } = restSpots.toilet.view
   camera.position.set(x, y, z)
-  camera.lookAt(4.92, 0.15, 7.55)
+  camera.lookAt(5.32, 0.15, layout.toiletZ)
   apply(camera)
   assert.ok(shown('Bathroom') && shown('Litter trays'))
   camera.lookAt(5.785, 1.35, 5.17)

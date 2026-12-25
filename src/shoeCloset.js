@@ -67,61 +67,58 @@ const finishes = [
   [0x816754, 0x412f2c, bone], [0xeab29c, 0x7e4041, chalk], [0xaba6a4, 0x434148, chalk],
 ]
 const palette = [
-  [3, 4, 15, 17, 1], [15, 9, 5, 3, 4], [6, 12, 16, 10, 2], [12, 13, 0, 3, 11],
-  [7, 8, 5, 1, 6], [2, 0, 11, 10, 14], [3, 2, 17, 0, 4], [1, 0, 2, 0, 13], [0, 1, 0, 2, 0],
+  [4, 15, null, 3, 17], [13, 12, 16, 10, 11], [5, 8, 7, 2, 6],
+  [0, 1, 14, 3, 0], [2, 0, 17, 1, 0],
 ]
 
 function furnish(group) {
-  const { shelfDepth: depth, closetDepth: length } = layout
-  const walnut = 0x533529, trim = 0x906044, oak = 0x724a34, shadow = 0x271a1a
+  const depth = layout.closetDepth
+  const walnut = 0x57392d, trim = 0x916345, oak = 0x794f38, shadow = 0x362421
   const { box, build } = batch()
   const lights = batch()
   const pairs = []
-  const inner = 0.9 - depth
-  const back = -length + depth
-  const run = length - depth - 0.08
-  const center = back + run / 2
-  // Cove, recessed kick strips, and floor-to-ceiling walnut returns.
-  box(walnut, -length / 2, 2.315, 0, length, 0.05, 1.8)
-  box(shadow, -length + 0.018, 1.15, 0, 0.036, 2.3, 1.8)
-  box(shadow, back - 0.04, 0.041, 0, 0.035, 0.082, inner * 2)
+  // A recessed kick and end panels keep the shelves behind both door stacks.
+  box(walnut, -depth / 2, 2.31, 0, depth, 0.05, 1.8)
+  box(shadow, -depth + 0.014, 1.15, 0, 0.028, 2.3, 1.8)
+  box(walnut, -0.31, 0.061, 0, 0.31, 0.122, 1.68)
   for (const side of [-1, 1]) {
-    box(shadow, -length / 2, 1.15, side * 0.884, length, 2.3, 0.032)
-    box(walnut, -0.057, 1.145, side * (0.9 - depth / 2), 0.043, 2.29, depth)
-    box(trim, -0.056, 1.145, side * (inner + 0.008), 0.046, 2.29, 0.016)
-    box(shadow, center, 0.041, side * (inner + 0.04), run, 0.082, 0.035)
-    box(oak, back - 0.017, 1.145, side * (inner + 0.009), 0.034, 2.29, 0.024)
+    box(oak, -depth / 2, 1.15, side * 0.868, depth, 2.3, 0.064)
+    box(walnut, -0.28, 1.15, side * 0.815, 0.42, 2.3, 0.042)
+    box(trim, -0.072, 1.15, side * 0.815, 0.016, 2.3, 0.043)
+  }
+  // Leave a spot for today's pair. Slight changes of rotation, depth and
+  // profile keep the sneakers in pairs without an exact retail grid.
+  for (let row = 0; row <= palette.length; row++) {
+    const top = 0.15 + row * 0.30
+    box(oak, -0.29, top - 0.014, 0, 0.406, 0.028, 1.59)
+    box(trim, -0.087, top - 0.014, 0, 0.008, 0.018, 1.59)
+    if (row) lights.box(chalk, -0.098, top - 0.03, 0, 0.014, 0.004, 1.57)
+    if (row === palette.length) break
+    palette[row].forEach((finish, i) => {
+      if (finish === null) return
+      const n = row * 5 + i
+      const [color, accent, sole] = finishes[finish]
+      const x = -0.288 + 0.015 * Math.cos(n * 19), z = (i - 2) * 0.31
+      const yaw = Math.PI / 2 + 0.085 * Math.sin(n * 14)
+      pairs.push({ x, y: top, z, yaw, style: (n + row * 2) % 4, color, accent, sole })
+      box(shadow, x, top + 0.0002, z, 0.271, 0.0004, 0.215)
+    })
   }
 
-  // Build all three runs from the same shelf and pair spacings. Narrow
-  // warm strips under each lip light the toe caps without point lights.
-  const pitch = 0.239
-  for (let row = 0; row <= palette.length; row++) {
-    const top = 0.105 + row * pitch
-    const y = top - 0.014
-    box(oak, back - depth / 2, y, 0, depth, 0.028, 1.728)
-    box(trim, back + 0.001, y, 0, 0.005, 0.014, inner * 2)
-    if (row) lights.box(chalk, back - 0.006, y - 0.016, 0, 0.018, 0.004, inner * 2)
-    for (const side of [-1, 1]) {
-      box(oak, center, y, side * (inner + depth / 2), run, 0.028, depth)
-      box(trim, center, y, side * inner, run, 0.014, 0.005)
-      if (row) lights.box(chalk, center, y - 0.016, side * (inner + 0.006), run, 0.004, 0.018)
-    }
-    if (row === palette.length) break
-    // Color and profile are stable on each reload and differ across the aisle.
-    for (const side of [-1, 0, 1]) {
-      const count = side ? 5 : 4
-      for (let i = 0; i < count; i++) {
-        const n = i + 5 * (side + 1) + row * 15
-        const swatch = palette[row][(i * (side === 1 ? 3 : 2) + side + 1 + row) % 5]
-        const [color, accent, sole] = finishes[swatch]
-        const x = side ? back + (i + 0.5) * run / count : back - 0.167
-        const z = side ? side * (inner + 0.167) : (i - 1.5) * 0.255
-        const yaw = (side === 1 ? Math.PI : side === -1 ? 0 : Math.PI / 2) + Math.sin(n * 14) * (side ? 0.12 : 0.022)
-        pairs.push({ x, y: top, z, yaw, style: (n + row * 2) % 4, color, accent, sole })
-        box(shadow, x, top + 0.0002, z, side ? 0.214 : 0.266, 0.0004, side ? 0.266 : 0.214)
-      }
-    }
+  // Shoe boxes on the high shelf, with overlapping lids and size labels.
+  for (const [center, stack] of [[-0.55, [charcoal, bone]], [-0.26, [0xa65a39]], [0.49, [bone, charcoal]]]) {
+    stack.forEach((color, i) => {
+      const y = 1.65 + 0.142 * i
+      const z = center + i * 0.008
+      const x = -0.29 - 0.014 * i
+      box(color, x, y + 0.064, z, 0.345, 0.128, 0.25)
+      box(shadow, x, y + 0.113, z, 0.346, 0.004, 0.251)
+      box(color, x, y + 0.128, z, 0.352, 0.028, 0.257)
+      box(chalk, x + 0.174, y + 0.061, z + 0.042, 0.002, 0.058, 0.115)
+      for (let k = 0; k < 4; k++)
+        box(charcoal, x + 0.176, y + 0.076 - k * 0.01, z + 0.057, 0.002, 0.004, k ? 0.054 : 0.065)
+      box(charcoal, x + 0.176, y + 0.061, z + 0.004, 0.002, 0.032, 0.019)
+    })
   }
   const led = lights.build('Shelf lighting')
   led.material = new THREE.MeshBasicMaterial({ color: 0xffdea0 })
@@ -183,7 +180,6 @@ export function createShoeCloset(scene, x, z) {
   fold(progress)
   return {
     get open() { return open },
-    get passable() { return open && progress === 1 },
     setOpen(value) { open = value },
     update(dt) {
       if (progress === Number(open)) return
