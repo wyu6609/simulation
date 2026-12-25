@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { facingCloset } from './entryLayout.js'
+import { facingCloset, facingLaundry } from './entryLayout.js'
 import { advanceGait, atFrontDoor, deskChair, deskSwivel, movePlayer, nearbyRest, restSpots, seatedEyeOffset, steer, walkSpeed } from './navigation.js'
 import { tubTravel } from './tub.js'
 import { setupFullscreen } from './fullscreen.js'
@@ -26,7 +26,7 @@ const restIcons = {
 }
 
 export function setupControls({
-  view, camera, desk, lift, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet, closet,
+  view, camera, desk, lift, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet, closet, laundry,
 }) {
   const controls = byId('controls'),
     pose = byId('pose'),
@@ -81,10 +81,19 @@ export function setupControls({
   }
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
-  const openCloset = { id: 'closet', label: 'Open shoe closet' }
-  const closeCloset = { id: 'closet', label: 'Close shoe closet' }
+  // Each door has stable prompts, so reversing a fold never toggles its neighbor.
+  function closetPrompts(unit, name) {
+    return [false, true].map(open => ({
+      id: 'closet', label: (open ? 'Close ' : 'Open ') + name,
+      activate: () => unit.setOpen(!open),
+    }))
+  }
+  const shoePrompts = closetPrompts(closet, 'shoe closet')
+  const laundryPrompts = closetPrompts(laundry, 'laundry closet')
   function closetAction(ray) {
-    return facingCloset(player, ray) ? (closet.open ? closeCloset : openCloset) : null
+    if (facingLaundry(player, ray)) return laundryPrompts[Number(laundry.open)]
+    if (facingCloset(player, ray)) return shoePrompts[Number(closet.open)]
+    return null
   }
   const doors = panels.map(({ pocket, panel, label }) => ({
     pocket, panel,
@@ -189,7 +198,7 @@ export function setupControls({
       restButton.hidden = true
       view.focus({ preventScroll: true })
     } else if (prompt?.id === 'closet') {
-      if (closetAction() === prompt) closet.setOpen(prompt === openCloset)
+      if (closetAction() === prompt) prompt.activate()
       view.focus({ preventScroll: true })
     } else if (prompt?.id === 'cabinet') {
       if (cabinet.nearby(player) === prompt) cabinet.toggle()
@@ -363,7 +372,7 @@ export function setupControls({
     const target = !computer.zoomed && !drag.moved && hit(e.clientX, e.clientY)
     drag = null
     if (target?.pet) target.pet()
-    else if (target?.id === 'closet') closet.setOpen(target === openCloset)
+    else if (target?.id === 'closet') target.activate()
     else if (target?.id === 'cabinet') cabinet.toggle()
     else if (target?.id === 'lift') lift.toggle()
     else if (target?.id === 'lamp') fixtures.toggle(target.name)
@@ -407,6 +416,7 @@ export function setupControls({
     lift.update(dt, reduced.matches)
     cabinet.update(dt, reduced.matches)
     closet.update(reduced.matches ? 1 : dt)
+    laundry.update(reduced.matches ? 1 : dt)
     // Reverse from the current position if the glass is tapped mid-slide.
     if (tubProgress !== Number(tubOpen)) {
       tubProgress = reduced.matches ? Number(tubOpen) : clamp(tubProgress + (tubOpen ? dt : -dt) / 0.56, 0, 1)
@@ -441,10 +451,10 @@ export function setupControls({
       if (!busy && pocket.nearby(player, catPositions)) door = pocket.open ? close : open
     }
     const lamp = busy ? null : fixtures.nearby(player)
-    const shoes = busy ? null : closetAction()
-    const hideExit = busy || !!door || !!lamp || !!shoes || !atFrontDoor(player)
+    const storage = busy ? null : closetAction()
+    const hideExit = busy || !!door || !!lamp || !!storage || !atFrontDoor(player)
     const target = busy || !hideExit ? null
-      : lamp ?? door ?? shoes ?? cabinet.nearby(player) ?? carry.nearby(player) ?? lift.nearby(player) ?? nearbyRest(player)
+      : lamp ?? door ?? storage ?? cabinet.nearby(player) ?? carry.nearby(player) ?? lift.nearby(player) ?? nearbyRest(player)
     if (doorExit.hidden !== hideExit) doorExit.hidden = hideExit
     if (target !== prompt) {
       prompt = target

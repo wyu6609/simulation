@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
+import { layout } from '../src/entryLayout.js'
 import { bedroom } from '../src/bedroomLayout.js'
 import { createFloor } from '../src/floor.js'
 
@@ -23,9 +24,12 @@ test('walnut boards cover both rooms with one upward-facing surface and mipmappe
     area += length * width
   }
   const extension = (bedroom.right - 6.95) * bedroom.back
-  assert.ok(Math.abs(area - (10.35 * 7.6 + 2.2 * 2.34 + extension)) < 0.0001)
+  const landing = (layout.landingRight - layout.landingLeft) * (layout.exitWall - layout.kitchenBack)
+  assert.ok(Math.abs(area - (10.35 * 7.6 + landing + extension)) < 0.0001)
   const down = new THREE.Raycaster(new THREE.Vector3(bedroom.right - 0.45, 1, 2.9), new THREE.Vector3(0, -1, 0))
   assert.equal(down.intersectObject(floor).length, 1)
-  down.ray.origin.z = bedroom.back + 0.5
+  down.ray.origin.set(layout.exitX, 1, layout.exitWall - 0.25)
+  assert.equal(down.intersectObject(floor).length, 1, 'walnut runs up to the front door')
+  down.ray.origin.set(bedroom.right - 0.45, 1, bedroom.back + 0.5)
   assert.equal(down.intersectObject(floor).length, 0, 'the extension ends at the bedroom wall')
 })

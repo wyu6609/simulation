@@ -15,6 +15,7 @@ import { createPlayerBody } from './player/body.js'
 import { createSound } from './sound.js'
 import { createMirror } from './mirror.js'
 import { createCabinetDoor } from './cabinetDoor.js'
+import { createLaundryCloset } from './laundryCloset.js'
 import { createShoeCloset } from './shoeCloset.js'
 import { layout } from './entryLayout.js'
 import { createBedroomPocket, createPocket } from './pocket.js'
@@ -40,8 +41,8 @@ function lightApartment(scene, renderer, compact, fixtures) {
   sun.castShadow = true
   const shadowSize = compact ? 1024 : 2048
   sun.shadow.mapSize.set(shadowSize, shadowSize)
-  // Shift the same 14 m shadow map toward the wider bedroom.
-  Object.assign(sun.shadow.camera, { left: -9.5, right: 4.5, bottom: -5, top: 5, near: 0.5, far: 22 })
+  // Cover the bedroom and the taller projection of the far entry wall.
+  Object.assign(sun.shadow.camera, { left: -9.5, right: 4.5, bottom: -5, top: 6.4, near: 0.5, far: 22 })
   sun.shadow.normalBias = 0.009
   sun.shadow.bias = -0.00024
   scene.getObjectByName('Apartment').castShadow = true
@@ -132,6 +133,7 @@ async function start() {
   const mirror = createMirror(scene, touch, pocket, fixtures)
   const cabinet = createCabinetDoor(scene, touch, mirror)
   const closet = createShoeCloset(scene, layout.landingLeft, layout.closetZ)
+  const laundry = createLaundryCloset(scene, layout.landingRight, layout.laundryZ)
   const desk = createDesk(scene, textures)
   const pets = createCats(scene, Math.random, pocket, bedroomPocket)
   const companion = createCompanion(scene)
@@ -144,7 +146,7 @@ async function start() {
     view, camera, desk, lift, pets, computer, sound, blockers: visibility.blockers,
     tub: scene.getObjectByName('Tub slider'),
     cabinet,
-    closet,
+    closet, laundry,
     fixtures,
     doors: [
       { pocket, panel: scene.getObjectByName('Bathroom door'), label: 'bathroom door' },

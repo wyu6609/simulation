@@ -1,25 +1,38 @@
-// The end of the kitchen opens onto a wider landing alongside the bathroom.
+// The wider landing continues beyond the bathroom, leaving a full-depth
+// laundry recess behind its back wall and a clear route to the front door.
 export const layout = Object.freeze({
   kitchenBack: 7.6,
   bathBack: 9,
   toiletZ: 8.145,
-  landingLeft: 2.7,
+  landingLeft: 2.3,
   landingRight: 4.9,
-  exitX: 3.8,
-  exitWall: 9.94,
+  exitX: 3.6,
+  exitWall: 11.12,
   closetZ: 8.84,
+  laundryZ: 10.12,
+  laundryWidth: 1.2,
+  laundrySweep: 0.33,
 })
 
-// Match the center crosshair and off-center taps to the same door plane.
-// Checking the landing first prevents activation through the kitchen wall.
-export function facingCloset({ x, y = 1.62, z, yaw, pitch = 0 }, ray) {
-  if (x < layout.landingLeft || x > layout.landingLeft + 1.95 ||
+// Project both crosshair and touch rays onto the correct side of the hall.
+// Limit the origin to the landing so neither wall can be tapped through.
+function hitsOpening({ x, y = 1.62, z, yaw, pitch = 0 }, ray, side, center, halfWidth) {
+  if (x < layout.landingLeft || x > layout.landingRight ||
       z < layout.kitchenBack + 0.12 || z >= layout.exitWall) return false
   const dx = ray ? ray.direction.x : -Math.sin(yaw) * Math.cos(pitch)
-  if (dx > -0.52) return false
-  const distance = (layout.landingLeft - x) / dx
+  if (side * dx < 0.52) return false
+  const wall = side > 0 ? layout.landingRight : layout.landingLeft
+  const distance = (wall - x) / dx
   if (distance > 2.2) return false
   const hitZ = z + distance * (ray ? ray.direction.z : -Math.cos(yaw) * Math.cos(pitch))
   const hitY = y + distance * (ray ? ray.direction.y : Math.sin(pitch))
-  return Math.abs(hitZ - layout.closetZ) <= 0.9 && hitY >= 0.02 && hitY <= 2.34
+  return Math.abs(hitZ - center) <= halfWidth && hitY >= 0.02 && hitY <= 2.34
+}
+
+export function facingCloset(player, ray) {
+  return hitsOpening(player, ray, -1, layout.closetZ, 0.9)
+}
+
+export function facingLaundry(player, ray) {
+  return hitsOpening(player, ray, 1, layout.laundryZ, layout.laundryWidth / 2)
 }

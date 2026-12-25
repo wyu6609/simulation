@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
+import { layout } from '../src/entryLayout.js'
 import { bed, bedroom, bedroomDesk, bedside } from '../src/bedroomLayout.js'
 import { createInterior } from '../src/interior.js'
 import { tubTravel } from '../src/tub.js'
@@ -166,7 +167,7 @@ test('walk through the foyer to the bath and back to the chair', () => {
     [1.88, 2.02],
     [1.88, 5.47], // skirt the island
     [4, 5.47],
-    [4, 9.36], // apartment entrance
+    [4, layout.exitWall - 0.4], // apartment entrance
     [4, 5.99],
     [5.92, 5.99], // enter through the pocket door
     [5.92, 8.145], // approach the toilet
@@ -233,15 +234,14 @@ test('the vanity meets the plumbing return and leaves the tub and glass complete
   }
 })
 
-test('the 2.2 m landing leaves 1.95 m clear even when both closet doors fold out', () => {
-  const player = { x: 3.8, z: 9.3, yaw: Math.PI, pitch: -0.13 }
-  assert.ok(atFrontDoor(player))
+test('the foyer keeps two metres clear where the two closets overlap', () => {
+  const player = { x: layout.exitX, z: 9.63, yaw: Math.PI, pitch: -0.13 }
   walk(player, -2, 0, 30)
   const left = player.x - radius
   assert.ok(!atFrontDoor(player))
   walk(player, 2, 0, 30)
   assert.ok(!atFrontDoor(player))
-  assert.ok(Math.abs(player.x + radius - left - 1.95) < 1e-6)
+  assert.ok(player.x + radius - left >= 2)
 })
 
 test('the refrigerator is accessible all the way to the left wall', () => {
@@ -259,7 +259,7 @@ test('the exit is confined to the front-door area and clears on departure', () =
   assert.equal(atFrontDoor(player), false)
   walk(player, 0, 0.85, 25)
   assert.equal(atFrontDoor(player), false) // still beside the bathroom doorway
-  walk(player, 0, 2.86, 65)
+  walk(player, 0, layout.exitWall - 0.76 - player.z, 110)
   assert.equal(atFrontDoor(player), true)
   walk(player, 0, 2, 50)
   assert.equal(atFrontDoor(player), true)
@@ -270,7 +270,7 @@ test('the exit is confined to the front-door area and clears on departure', () =
 })
 
 test('looking at the bathroom, the floor, or off the exit panel never offers Projects', () => {
-  const eye = { x: 3.8, z: 8.99, yaw: Math.PI, pitch: -0.25 }
+  const eye = { x: layout.exitX, z: layout.exitWall - 0.95, yaw: Math.PI, pitch: -0.25 }
   for (const yaw of [Math.PI, -Math.PI, 3 * Math.PI, Math.PI - 0.26]) {
     assert.ok(atFrontDoor({ ...eye, yaw }))
   }
@@ -279,7 +279,7 @@ test('looking at the bathroom, the floor, or off the exit panel never offers Pro
   }
   assert.ok(!atFrontDoor({ ...eye, pitch: -1.18 }))
   assert.ok(!atFrontDoor({ ...eye, pitch: 0.73 }))
-  assert.ok(!atFrontDoor({ ...eye, x: 4.27, yaw: Math.PI + 0.35 }))
+  assert.ok(!atFrontDoor({ ...eye, x: layout.exitX + 0.47, yaw: Math.PI + 0.35 }))
   for (let z = 5.45; z <= 6.54; z += 0.02) {
     assert.ok(!atFrontDoor({ ...eye, z }))
     assert.ok(!atFrontDoor({ ...eye, z, yaw: -Math.PI / 2 }))
@@ -309,7 +309,8 @@ const hits = [
   ['island', 0, 2.9, 0, 10, 0, 4.738 - radius],
   ['occupied stool', -0.806, 2.9, 0, 10, -0.806, 4.102 - radius],
   ['counter', 0, 6.28, 0, 10, 0, 6.934 - radius],
-  ['foyer entrance wall', 4, 5.47, 0, 10, 4, 9.94 - radius],
+  ['foyer entrance wall', 4, 5.47, 0, 10, 4, layout.exitWall - radius],
+  ['laundry swing', 4, layout.laundryZ, 10, 0, layout.landingRight - layout.laundrySweep - radius, layout.laundryZ],
   ['bathroom partition', 4, 6.87, 10, 0, 4.9 - radius, 6.87],
   ['pocket door edge', 4.96, 5.99, 0, 10, 4.96, 6.4075 - radius],
   ['near litter tray', 6.1, 8.145, -10, 0, 5.62 + radius, 8.145],

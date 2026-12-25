@@ -3,6 +3,7 @@ import test from 'node:test'
 import * as T from 'three'
 import { bed, bedside } from '../src/bedroomLayout.js'
 import { createCats } from '../src/cats.js'
+import { createLaundryCloset } from '../src/laundryCloset.js'
 import { createShoeCloset } from '../src/shoeCloset.js'
 import { layout } from '../src/entryLayout.js'
 import { createInterior } from '../src/interior.js'
@@ -15,6 +16,7 @@ function room(pocket, cats, bedroomPocket) {
   const scene = new T.Scene()
   createInterior(scene, undefined, pocket, undefined, bedroomPocket)
   createShoeCloset(scene, layout.landingLeft, layout.closetZ)
+  createLaundryCloset(scene, layout.landingRight, layout.laundryZ)
   const exterior = new T.Group()
   const { apply } = createVisibility(scene, { solids: [] }, exterior, pocket, cats, bedroomPocket)
   const camera = new T.PerspectiveCamera(64, 390 / 844, 0.018, 3000)
@@ -98,6 +100,18 @@ test('only a fully closed bathroom door hides the fixtures from the hall', () =>
   pocket.update(0.1, eye)
   look(eye.x, eye.z, -Math.PI / 2)
   assert.ok(shown('Bathroom'))
+})
+
+test('the laundry appears on the walk to the exit and stays hidden behind the bathroom wall', () => {
+  const { look, shown } = room()
+  look(4.1, 7.25, Math.PI)
+  assert.ok(shown('Laundry closet'))
+  look(layout.exitX, layout.laundryZ, -Math.PI / 2)
+  assert.ok(shown('Laundry closet') && !shown('Shoe closet'))
+  look(5.4, 8.1, Math.PI)
+  assert.ok(!shown('Laundry closet'))
+  look(0, 1.63, 0)
+  assert.ok(!shown('Laundry closet'))
 })
 
 test('the foyer closet remains visible through the open bathroom doorway', () => {

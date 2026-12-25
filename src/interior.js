@@ -381,10 +381,12 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
       ny = 46
     const dx = (w - 0.118) / nx,
       dy = (h - 0.13) / ny
-    const night = kind % 2
-    const palette = night
-      ? [0x293050, 0x504c80, 0xa66685, 0xe78b84, 0xfbb77e, 0x654464, 0x3b3653, 0x212c3e]
-      : [0xf29c71, 0xf8ab78, 0xffbc79, 0xffcd87, 0xffd791, 0xd0664c, 0x994354, 0x493152]
+    const night = kind === 1
+    const palette = kind === 3
+      ? [0xd3ded3, 0xe1e1c8, 0xede3c1, 0xf9dea6, 0xffcd8b, 0x7da097, 0x486d67, 0x2b4848]
+      : night
+        ? [0x293050, 0x504c80, 0xa66685, 0xe78b84, 0xfbb77e, 0x654464, 0x3b3653, 0x212c3e]
+        : [0xf29c71, 0xf8ab78, 0xffbc79, 0xffcd87, 0xffd791, 0xd0664c, 0x994354, 0x493152]
     const sx = night ? 25 : 13
     function pixel(i, j) {
       const u = Math.abs(i - 19.5)
@@ -487,7 +489,14 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   // The foyer connects the kitchen aisle to the bath behind the bedroom.
   // Leave a 1.06 m entry clear between the two returns of the bathroom wall.
   wall(bathroomDoorX, 4.905, 0.12, 1.11, plaster)
-  wall(bathroomDoorX, (6.52 + exitWall) / 2, 0.12, exitWall - 6.52, plaster)
+  const { laundryZ, laundryWidth, laundrySweep } = layout
+  const start = laundryZ - laundryWidth / 2, end = laundryZ + laundryWidth / 2
+  wall(bathroomDoorX, (6.52 + start) / 2, 0.12, start - 6.52)
+  wall(bathroomDoorX, (end + exitWall) / 2, 0.12, exitWall - end)
+  box(plaster, bathroomDoorX, 2.595, laundryZ, 0.12, 0.51, laundryWidth)
+  box(whiteTrim, landingRight, 2.816, laundryZ, 0.025, 0.067, laundryWidth)
+  // Keep both people and returning cats clear of the full bi-fold sweep.
+  block(landingRight - laundrySweep / 2, laundryZ, laundrySweep, laundryWidth)
   box(plaster, bathroomDoorX, 2.555, 5.99, 0.12, 0.59, 1.06)
   for (const z of [5.45, 6.53]) box(whiteTrim, bathroomDoorX, 1.14, z, 0.18, 2.28, 0.08, 0.008)
   box(whiteTrim, bathroomDoorX, 2.255, 5.99, 0.18, 0.09, 1.16, 0.008)
@@ -582,8 +591,25 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   catTree(4.02, -1)
   zone('Cat pole')
   createCatPole({ box, cyl, rod, ball, shadow, block })
-  // Matching white two-panel entry with a brushed metal lever and peephole.
   zone('Apartment')
+  // A third landscape and a flat woven runner pick up the sage bedding.
+  print(landingRight - 0.032, 1.58, 8.56, 0.71, 0.88, -1, 3)
+  const runnerZ = (kitchenBack + exitWall) / 2
+  const runnerLength = depth - 0.84
+  shadow(exitX, runnerZ, 1.05, runnerLength, 0.001, 0.29, 0.036)
+  box(0x897453, exitX, 0.003, runnerZ, 1.04, 0.006, runnerLength)
+  box(0xe6d2ac, exitX, 0.006, runnerZ, 1.027, 0.003, runnerLength - 0.012)
+  for (const side of [-1, 1]) {
+    for (const [inset, width] of [[0.046, 0.012], [0.091, 0.034], [0.136, 0.009]]) {
+      const length = runnerLength - 2 * inset
+      box(0x587369, exitX + side * (0.52 - inset), 0.008, runnerZ, width, 0.002, length + width)
+      box(0x587369, exitX, 0.008, runnerZ + side * length / 2, 1.04 - 2 * inset - width, 0.002, width)
+    }
+    for (let i = -12; i <= 12; i++) {
+      box(linen, exitX + i * 0.04, 0.003, runnerZ + side * (runnerLength / 2 + 0.022), 0.026, 0.005, 0.045)
+    }
+  }
+  // Matching white two-panel entry with a brushed metal lever and peephole.
   const entry = exitX
   box(0x766e63, entry, 1.148, exitWall - 0.029, 1.268, 2.296, 0.07)
   for (const side of [-1, 1]) box(whiteTrim, entry + side * 0.615, 1.148, exitWall - 0.09, 0.067, 2.296, 0.075)
@@ -597,7 +623,7 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   cyl(ink, entry, 1.547, exitWall - 0.104, 0.017, 0.04, 1, [pi / 2, 0, 0])
   box(nickel, entry - 0.414, 1.023, exitWall - 0.156, 0.174, 0.028, 0.064, 0.01)
   // Frosted flush mounts. Feather the light into the existing static batch.
-  for (const [entry, z] of [[4.2, 5.16], [4.2, 6.89], [exitX, closetZ]]) {
+  for (const [entry, z] of [[4.2, 5.16], [4.2, 6.89], [exitX, closetZ - 0.28], [exitX, laundryZ]]) {
     cyl(nickel, entry, 2.831, z, 0.166, 0.038)
     cyl(0xffe4ae, entry, 2.788, z, 0.124, 0.049, 1.225, null, true, 16, true)
     cyl(0xfff4d6, entry, 2.75, z, 0.061, 0.027, 2.035, null, true, 16)
