@@ -1,3 +1,11 @@
+// Alternate index buffers share attributes with the active geometry, but
+// each geometry has its own renderer disposal listener. Keep the inactive
+// one reachable during teardown without putting it in the scene graph.
+const variants = new WeakMap()
+export function registerVariants(mesh, ...geometries) {
+  variants.set(mesh,geometries)
+}
+
 // Dispose each shared WebGL allocation once. Textures owned by render
 // targets (vanity, cabinet) must release the framebuffer as well. Other
 // targets such as the garage mirrors have their own disposal hooks.
@@ -22,6 +30,7 @@ export function disposeRooms(...roots) {
   for (const root of roots) root?.traverse(node => {
     if (node.isInstancedMesh) release(node)
     release(node.geometry)
+    variants.get(node)?.forEach(release)
     release(node.skeleton)
     release(node.shadow)
     if (Array.isArray(node.material)) node.material.forEach(material)

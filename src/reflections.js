@@ -59,6 +59,12 @@ export function apartmentProbe(scene,renderer,fixtures) {
       target = next
     } finally {
       renderer.shadowMap.needsUpdate = shadow
+      // Medium samples the filtered cube until the room is released.
+      // Free the intermediate blur targets once the probe has been baked.
+      if (level === 'medium') {
+        generator?.dispose()
+        generator = null
+      }
     }
   }
   update.release = () => {

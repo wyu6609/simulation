@@ -18,10 +18,10 @@ export function initialTier({ touch, dpr=1, cores, memory, maxTexture, renderer=
 export function frameBudget() {
   const history = new Float32Array(90), sorted = new Float32Array(history.length)
   let cursor, count, sum, next, pressure, headroom, cooldown, recovery, warmup, quiet
-  let average = 0, p95 = 0
+  let average = 0, p95 = 0, relief = 0
   function reset(delay = 0) {
     cursor = count = sum = next = pressure = headroom = quiet = 0
-    average = p95 = 0
+    average = p95 = relief = 0
     warmup = .55
     cooldown = delay
     recovery = 0
@@ -57,6 +57,10 @@ export function frameBudget() {
     const capped = sorted[0] >= 30 && p95 <= 35.5
     const over = !capped && (average > 21 || p95 > 32)
     pressure = over ? pressure+interval : 0
+    // First trim discretionary work, including at the lowest tier. Hold
+    // through short recoveries so a borderline device won't flicker.
+    if (pressure >= 1) relief = 4
+    else if (!over) relief = Math.max(0,relief-interval)
     const spare = average < 17.4 && p95 < 19 && scale >= .99
     headroom = spare && !recovery ? headroom+interval : 0
     if (pressure >= 2.5 && tier > 0) {
@@ -75,5 +79,5 @@ export function frameBudget() {
     }
     return 0
   }
-  return { sample, reset, get average(){ return average }, get p95(){ return p95 } }
+  return { sample, reset, get constrained(){ return relief > 0 }, get average(){ return average }, get p95(){ return p95 } }
 }

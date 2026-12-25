@@ -2,6 +2,7 @@
 // https://github.com/wyu6609/pearl-garage/blob/main/src/model/walker.js
 import * as T from 'three'
 import { fleece, fleeceMaterial, knitSleeve, makeFleece, trim } from './driverFleece.js'
+import { stagedBuild } from '../stagedBuild.js'
 import { makeDriverHead } from './driverHead.js'
 
 const sock = 0x17181c
@@ -151,15 +152,13 @@ export function makeWalker() {
   head.name = 'Player head'
   head.layers.set(1)
   let face
-  function prepareHead() {
-    if (!face) {
-      face = makeDriverHead()
-      face.position.set(-0.085, 0.089, 0)
-      face.scale.z = 1.035
-      face.traverse((part) => part.layers.set(1))
-      head.add(face)
-    }
-  }
+  const prepareHead = stagedBuild(function* () {
+    face = yield* makeDriverHead()
+    face.position.set(-0.085, 0.089, 0)
+    face.scale.z = 1.035
+    face.traverse(part => part.layers.set(1))
+    head.add(face)
+  })
   function look(pitch, time) {
     prepareHead()
     // Counter the walker's shoulder swing to keep the gaze level. In this

@@ -246,7 +246,7 @@ export function createPlayerBody(scene) {
       lerp(0.085, 0.035, standing) + 0.085 * lean + 0.004 * sin(time * 1.65),
     )
     // Only the apartment mirrors use the detailed head on layer 1.
-    if (walking && !state.garage) look(camera.rotation.x, time)
+    if (walking && !state.garage && !firstPersonOnly) look(camera.rotation.x, time)
     pose.copy(spine.quaternion).invert()
     for (const limb of limbs) {
       const side = limb === left ? 1 : -1

@@ -35,7 +35,7 @@ export function staticRanges(geometry, order) {
   // the fine tests when a narrow phone frustum clips a large mesh.
   const groups = []
   const step = 12
-  if (order && blocks.length > 2 * step) {
+  if (blocks.length > 2 * step) {
     for (let i = 0; i < blocks.length; i++) {
       if (i % step === 0) groups.push(new THREE.Box3())
       groups[groups.length - 1].union(blocks[i].box)

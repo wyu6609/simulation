@@ -1,0 +1,34 @@
+name: Mobile rendering budgets
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        quality: [ultra-low, medium]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Exercise apartment, waterfront, Pearl and repeated B1 visits
+        env:
+          PROFILE_GUARD: '1'
+          PROFILE_QUALITY: ${{ matrix.quality }}
+          PROFILE_TRIP_COUNT: ${{ github.event_name != 'pull_request' && matrix.quality == 'ultra-low' && '30' || '3' }}
+        run: node scripts/profile.mjs

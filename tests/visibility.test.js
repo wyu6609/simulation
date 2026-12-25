@@ -494,3 +494,49 @@ test('narrow room draws keep every triangle touching the frustum and reset fully
     assert.deepEqual(drawRange,{start:0,count:Infinity})
   }
 })
+
+test('a wide lounge view clips bedroom and bathroom furniture behind solid jambs', () => {
+  const scene = new T.Scene()
+  const structure = new T.Group()
+  structure.name = 'Apartment'
+  scene.add(structure)
+  function fixture(name, x, z) {
+    const mesh = new T.Mesh(new T.BoxGeometry(.04,.04,.04).translate(x,1,z))
+    mesh.geometry.computeBoundingBox()
+    mesh.name = name
+    structure.add(mesh)
+    return mesh
+  }
+  const bed = fixture('Bedroom',5,4.15)
+  const bath = fixture('Bathroom',6,6.02)
+  const { apply } = createVisibility(scene, { solids: [] }, new T.Group())
+  const camera = new T.PerspectiveCamera(64,16/9,.018,48)
+  camera.rotation.y = -Math.PI/2
+  camera.position.set(0,1.62,2.9)
+  let view = apply(camera)
+  assert.ok(view.intersectsBox(bed.geometry.boundingBox))
+  assert.ok(!bed.visible && bath.visible)
+  camera.position.z = 1.7
+  view = apply(camera)
+  assert.ok(view.intersectsBox(bath.geometry.boundingBox))
+  assert.ok(bed.visible && !bath.visible)
+  apply(camera,true)
+  assert.ok(bed.visible && bath.visible)
+})
+
+test('walking cats use tighter bounds while jumps and interactions retain full reach', () => {
+  const cat = { root:new T.Group(), canCarry:true }
+  const { look } = room(undefined,[cat])
+  cat.root.position.set(1.12,0,.7)
+  look(0,2.4,0)
+  assert.ok(!cat.root.visible)
+  cat.canCarry = false
+  look(0,2.4,0)
+  assert.ok(cat.root.visible)
+  cat.canCarry = true
+  cat.root.position.x = .96
+  look(0,2.4,0)
+  assert.ok(cat.root.visible)
+  look(0,1.7,Math.PI)
+  assert.ok(cat.root.visible)
+})

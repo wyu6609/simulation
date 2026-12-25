@@ -4,7 +4,7 @@ import * as T from 'three'
 
 // Sculpt in millimetres relative to the bridge of the nose. The meshes
 // share a vertex colour palette so even tiny details batch by finish.
-export function makeDriverHead() {
+export function* makeDriverHead() {
   const head = new T.Group()
   const { sin, cos, PI, abs, exp } = Math
   const mix = T.MathUtils.lerp
@@ -140,6 +140,7 @@ export function makeDriverHead() {
   oval(0x6f4b38, face(55, 13, 0.4), [0.7, 1.5, 1.55])
   const closed = []
   for (const s of [-1, 1]) {
+    yield
     const pt = (y, z, d) => face(y, z * s, d)
     oval(0xd09173, [81, -10, s * 77], [14, 25, 9], 16)
     oval(0xab6755, [79, -9, s * 83.4], [8.7, 15.5, 3])
@@ -219,6 +220,7 @@ export function makeDriverHead() {
     'lips',
   )
 
+  yield
   // Tapered sides and short irregular tufts across the crown.
   const cap = (u, v, extra = 0) => {
     const angle = (2 * u - 1) * PI
@@ -261,6 +263,7 @@ export function makeDriverHead() {
     colors.push(r, g, b, r, g, b, r, g, b)
     ids.push(offset, offset + 1, offset + 2)
   }
+  yield
   const black = 0x141317,
     silver = 0xd0c4af
   strand(
@@ -326,6 +329,7 @@ export function makeDriverHead() {
       forceSinglePass: true,
     },
   }
+  yield
   for (const [finish, { points, colors, ids }] of batches) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(points, 3))

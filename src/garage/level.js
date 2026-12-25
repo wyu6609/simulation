@@ -23,11 +23,11 @@ function lightBay(scene,renderer,tier) {
   let probe, width
   // Half-float PMREM needs a renderable floating-point attachment. The
   // direct key, rim and ambient lights work even on WebGL2 without one.
-  const hdr = renderer.extensions.has('EXT_color_buffer_float') ||
-    renderer.extensions.has('EXT_color_buffer_half_float')
   function update(tier) {
     const size = tier===0 ? 128 : tier===1 ? 256 : 512
-    if (!hdr || width===size) return
+    if (width===size || renderer.getContext().isContextLost()) return
+    if (!renderer.extensions.has('EXT_color_buffer_float') &&
+        !renderer.extensions.has('EXT_color_buffer_half_float')) return
     const map = studioMap(size)
     const pmrem = new THREE.PMREMGenerator(renderer)
     try {
@@ -50,7 +50,11 @@ function lightBay(scene,renderer,tier) {
   key.position.set(9,4.2,4)
   rim.position.set(-9,4.55,-4)
   scene.add(key,rim,new THREE.HemisphereLight(0xf4f6ff,0xd5d1cb,.51))
-  return {update,dispose() { scene.environment = null; probe?.dispose() }}
+  return {update,dispose() {
+    scene.environment = null
+    probe?.dispose()
+    probe = width = undefined
+  }}
 }
 
 // Follow the actual swept door leaf with short collision segments. When a
@@ -220,7 +224,7 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
     const target = o.material.uniforms.reflection.value.renderTarget
     targets.push({target,width:target.width,height:target.height})
   })
-  let mirrorScale = 1
+  let mirrorScale = 0
   makeBodyPaint(body,mirrors.invalidate).setPaint(preset.build.paint)
   const ignition = parkedHybrid(scene,body,updateDashboard,room.floor,sound,reduced)
   let moving = false
@@ -235,11 +239,18 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
   const lighting = lightBay(scene,renderer,tier)
   // The avatar subsequently joins B1 but is owned by the apartment.
   const roots = scene.children.slice()
+  function releaseTargets() {
+    mirrors.dispose()
+    mirrors.invalidate()
+    lighting.dispose()
+    // Rebuild lazily on the first frame after a restore, using the
+    // current quality tier even if it changed while the tab was hidden.
+    mirrorScale = 0
+  }
   function dispose() {
     ignition.stop()
     detail.dispose()
-    mirrors.dispose()
-    lighting.dispose()
+    releaseTargets()
     disposeRooms(...roots)
     floorMap.dispose()
     signs.dispose()
@@ -301,5 +312,5 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
       renderer.shadowMap.needsUpdate = shadow
     }
   }
-  return { scene, obstacles, arrive, dispose, leave:ignition.stop, update, draw, hit:picker.hit, get moving() { return moving || ignition.starting } }
+  return { scene, obstacles, arrive, dispose, releaseTargets, leave:ignition.stop, update, draw, hit:picker.hit, get moving() { return moving || ignition.starting } }
 }

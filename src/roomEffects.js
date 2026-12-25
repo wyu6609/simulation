@@ -52,6 +52,7 @@ const gather = `
       gl_FragColor=vec4(0.,0.,0.,1.);
       return;
     }
+    // Four diagonally offset taps capture even a thin strip of light.
     vec2 h = pixel*2.5;
     vec3 glow = .25*(emissive(coord-h)+emissive(coord+h)+
       emissive(coord+vec2(h.x,-h.y))+emissive(coord+vec2(-h.x,h.y)));
@@ -77,18 +78,24 @@ const composite = `
   #include <tonemapping_pars_fragment>
   varying vec2 coord;
   uniform sampler2D frame, depth, effects;
+  uniform bool compactBloom;
   uniform vec2 pixel;
   void main() {
     vec4 raw = texture2D(frame,coord);
     vec3 color = raw.rgb;
     if (texture2D(depth,coord).r<1.) {
       vec4 soft = texture2D(effects,coord);
-      vec2 u = vec2(3.7*pixel.x,0.), v = vec2(0.,3.7*pixel.y);
-      vec4 blur = (texture2D(effects,coord+u)+texture2D(effects,coord-u)
-        +texture2D(effects,coord+v)+texture2D(effects,coord-v))*.25;
-      vec3 lit = ACESFilmicToneMapping(max(color,vec3(0.))*mix(soft.a,blur.a,.25));
+      // Medium on touch devices uses the bilinear reconstruction of a
+      // quarter-size glow. No occlusion to filter or four extra full-screen taps.
+      if (!compactBloom) {
+        vec2 u = vec2(3.7*pixel.x,0.), v = vec2(0.,3.7*pixel.y);
+        vec4 blur = (texture2D(effects,coord+u)+texture2D(effects,coord-u)
+          +texture2D(effects,coord+v)+texture2D(effects,coord-v))*.25;
+        soft = mix(soft,blur,vec4(.62,.62,.62,.25));
+      }
+      vec3 lit = ACESFilmicToneMapping(max(color,vec3(0.))*soft.a);
       color = mix(color,lit,smoothstep(.0,.45,raw.a));
-      color += mix(soft.rgb,blur.rgb,.62)*.105;
+      color += soft.rgb*.105;
     }
     gl_FragColor = sRGBTransferOETF(vec4(color,1.));
   }`
@@ -99,7 +106,7 @@ function screen(material) {
   }))
 }
 
-export function roomEffects(renderer) {
+export function roomEffects(renderer, touch = false) {
   const size = new THREE.Vector2(), pixel = new THREE.Vector2(), focal = new THREE.Vector2()
   const exposure = .94
   renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -190,7 +197,7 @@ export function roomEffects(renderer) {
       const uniforms = {
         frame:{value:target.texture}, depth:{value:target.depthTexture},
         pixel:{value:pixel}, focal:{value:focal}, nearClip:{value:0}, farClip:{value:0},
-        effects:{value:effects.texture},toneMappingExposure:{value:exposure},
+        effects:{value:effects.texture},toneMappingExposure:{value:exposure},compactBloom:{value:false},
       }
       collect = screen({uniforms,fragmentShader:gather})
       resolve = screen({uniforms,fragmentShader:composite})
@@ -207,9 +214,13 @@ export function roomEffects(renderer) {
     const {x:w,y:h} = size
     if (target.width!==w || target.height!==h) {
       target.setSize(w,h)
-      effects.setSize(Math.ceil(w/2),Math.ceil(h/2))
       pixel.set(1/w,1/h)
     }
+    const compact = touch && !preset.ao
+    const divisor = compact ? 4 : 2
+    const ew = Math.ceil(w/divisor), eh = Math.ceil(h/divisor)
+    if (effects.width !== ew || effects.height !== eh) effects.setSize(ew,eh)
+    collect.material.uniforms.compactBloom.value = compact
     const active = preset.smaa ? high : null
     const smaa = active?.smaa, ldr = active?.ldr
     if (smaa && (ldr.width!==w || ldr.height!==h)) {
@@ -234,7 +245,8 @@ export function roomEffects(renderer) {
     }
   }
   function bytes() {
-    return target ? target.width*target.height*(12+1+(preset.smaa && high?.smaa ? 12 : 0)) : 0
+    if (!target) return 0
+    return target.width*target.height*(12+(preset.smaa && high?.smaa ? 12 : 0)) + effects.width*effects.height*4
   }
   return {configure,draw,bytes,prepareHigh,dispose() { suspended = true; release() },ready:()=>high?.ready,get level(){return preset}}
 }

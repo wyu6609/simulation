@@ -1,18 +1,11 @@
 import * as THREE from 'three'
 import { bathroomDoorX } from './pocket.js'
 
+import { activeInterval, mirrorBudget } from './renderTiers.js'
+export { mirrorBudget }
+
 const x = 7.246, y = 1.635, z = 5.87, halfWidth = 0.605, halfHeight = 0.55
-// Allow for rounding of animation frame timestamps on 30/60/120 Hz screens.
-const activeInterval = 1000 / 30 - 0.5
-// Shared presets keep the small mirror and vanity on the same schedule.
-// A tier change resizes the existing textures only when they come into view.
-const ultra = { vanity: 256, cabinet: 96, moving: 1000 / 20 - 0.5, idle: 1000 / 10 - 0.5, share: true }
-const low = { vanity: 320, cabinet: 128, moving: activeInterval, idle: 1000 / 12 - 0.5, share: true }
-const mobile = { vanity: 384, cabinet: 160, moving: activeInterval, idle: 1000 / 15 - 0.5, share: true }
-const desktop = { vanity: 640, cabinet: 256, moving: activeInterval, idle: activeInterval, share: false }
-export function mirrorBudget(tier, touch) {
-  return tier === 0 ? ultra : tier === 1 ? low : touch ? mobile : desktop
-}
+
 
 const bounds = new THREE.Box3(
   new THREE.Vector3(x, y - halfHeight, z - halfWidth),
@@ -114,7 +107,7 @@ function visibleGlass(frustum, size, rect, span) {
 
 export function createMirror(scene, touch, pocket, fixtures) {
   const span = new THREE.Vector2()
-  let size = mirrorBudget(scene.userData.tier, touch).vanity
+  let size = mirrorBudget(scene.userData.tier, touch, scene.userData.constrained).vanity
   const target = new THREE.WebGLRenderTarget(size, size, { samples: touch || size <= 320 ? 0 : 2 })
   const required = new THREE.Vector4(0, 0, size, size)
   const viewport = target.viewport
@@ -153,7 +146,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
   // tie, then let the older texture go first so neither can starve at low
   // frame rates. A new face needs an image immediately, even on a tie.
   function reserveCabinetPass(now, newFace, swinging, eye) {
-    const { share, moving: movingInterval, idle } = mirrorBudget(scene.userData.tier, touch)
+    const { share, moving: movingInterval, idle } = mirrorBudget(scene.userData.tier, touch, scene.userData.constrained)
     if (!newFace && now >= lastCabinet && lastCabinet !== -Infinity) {
       // From the kitchen the edge-on pane is only a few pixels wide.
       const interval = share && !swinging ? (eye.x < 3.45 ? 4 * idle : idle) : activeInterval
@@ -169,7 +162,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
       surface.visible = false
       return false
     }
-    const { share, moving: movingInterval, idle } = mirrorBudget(scene.userData.tier, touch)
+    const { share, moving: movingInterval, idle } = mirrorBudget(scene.userData.tier, touch, scene.userData.constrained)
     // Leave the texture on the glass between passes. Ignore only the
     // sub-millimetre residual of the camera bob after walking stops.
     const cached = covered()
@@ -214,7 +207,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
   }
   function visible(eye, frustum) {
     if (!frustum.intersectsBox(bounds) || !clipJambs(span, eye, pocket)) return false
-    const { vanity: next, share } = mirrorBudget(scene.userData.tier, touch)
+    const { vanity: next, share } = mirrorBudget(scene.userData.tier, touch, scene.userData.constrained)
     // Beyond the foyer the vanity occupies a fraction of the phone
     // screen. Reuse the same allocation, with a dead band at the boundary.
     const distant = share && eye.x < (extent < size ? 2.9 : 2.5)

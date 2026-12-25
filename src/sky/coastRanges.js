@@ -8,14 +8,19 @@ export function trimCoast(mesh, axis = 0) {
   const g = mesh.geometry
   const p = g.attributes.position, ids = g.index.array
   const at = i => p.getComponent(ids[i], axis)
-  const triangles = new Array(ids.length / 3)
-  for (let i = 0; i < ids.length; i += 3) {
-    triangles[i / 3] = { i, key: at(i) + at(i+1) + at(i+2) }
+  // Keep sort keys and triangle IDs in contiguous buffers. Allocating a
+  // temporary object per face produced a burst of garbage on room entry.
+  const triangles = new Uint32Array(ids.length / 3)
+  const keys = new Float64Array(triangles.length)
+  for (let j = 0; j < triangles.length; j++) {
+    const i = j * 3
+    triangles[j] = j
+    keys[j] = at(i) + at(i+1) + at(i+2)
   }
-  triangles.sort((a,b) => a.key - b.key)
+  triangles.sort((a,b) => keys[a] - keys[b])
   const original = ids.slice()
   for (let j = 0; j < triangles.length; j++) {
-    const i = triangles[j].i
+    const i = triangles[j] * 3
     ids[j*3] = original[i]
     ids[j*3+1] = original[i+1]
     ids[j*3+2] = original[i+2]

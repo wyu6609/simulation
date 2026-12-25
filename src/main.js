@@ -1,3 +1,5 @@
+import { createApartmentFrame, createEnvironment } from './apartmentFrame.js'
+import { watchContext } from './contextRecovery.js'
 import { loading } from './loading.js'
 import { createGarage } from './garage.js'
 import { loadSurfaces } from './surfaceMaps.js'
@@ -7,13 +9,9 @@ import { roomEffects, markEmitter } from './roomEffects.js'
 import { apartmentProbe } from './reflections.js'
 import { fiosIndicators } from './fios.js'
 import { prepareWalk, primeWaterfront } from './prepareWalk.js'
-import { prepareTransforms } from './sceneTransforms.js'
-import { createSkyline } from './skyline.js'
 import { deskDepth } from './sky/deskDepth.js'
 import { createWindowPass } from './sky/view.js'
-import { createWeather } from './weather.js'
 import { createClock } from './clock.js'
-import { createPrecipitation } from './precipitation.js'
 import { lightApartment } from './lighting.js'
 import { createInterior } from './interior.js'
 import { createStationFlow } from './catStation.js'
@@ -40,41 +38,6 @@ import { bufferSize, createFrameClock, createResolution } from './resolution.js'
 import { createVisibility } from './visibility.js'
 
 const view = document.querySelector('#view')
-
-function createEnvironment(scene, exterior, touch, clock, renderer) {
-  const sky = createSkyline(exterior, renderer, touch)
-  // Particles can pass right outside the glass, inside the distant camera's
-  // near clip. Keep them in the room pass but cull with the same windows.
-  const weatherLayer = new THREE.Group()
-  weatherLayer.name = 'Window weather'
-  scene.add(weatherLayer)
-  const precipitate = createPrecipitation(weatherLayer, touch)
-  const getWeather = createWeather()
-  clock.onMinute((time) => {
-    document.querySelector('#localTime').textContent = 'Jersey City · ' + time
-  })
-  const outside = { ...getWeather() }
-  const factors = ['day', 'dusk', 'night', 'clouds', 'wind', 'windSpeed', 'fog', 'rain', 'snow']
-  let last
-  return function update(time, dt, covered = false, windowVisible = true) {
-    const target = getWeather()
-    if (last !== target) {
-      last = target
-      const status =
-        target.source === 'offline'
-          ? 'Weather unavailable'
-          : target.label + ' · ' + target.temperature + '°F' + (target.source === 'cached' ? ' (cached)' : '')
-      clock.update()
-      document.querySelector('#weather').textContent = status
-    }
-    const blend = 1 - Math.exp(-dt * 1.65)
-    for (const key of factors) outside[key] += (target[key] - outside[key]) * blend
-    if (covered) return outside
-    sky(time, dt, outside, windowVisible)
-    precipitate(time, outside)
-    return outside
-  }
-}
 
 async function start() {
   // Capture the first gesture even while the display textures are loading.
@@ -109,9 +72,7 @@ async function start() {
   await loading.stage('Setting up the apartment', 10 + Math.round(30*fraction))
   const pets = createCats(scene, Math.random, pocket, bedroomPocket)
   const player = createPlayerBody(scene)
-  // Avoid generating the reflection-only face on the first walking frame.
   const directGarage = new URLSearchParams(location.search).get('view') === 'garage'
-  if (!directGarage) player.prepareHead()
   const refrigerator = createRefrigerator(scene)
   built = 10
   report()
@@ -161,18 +122,13 @@ async function start() {
     map.needsUpdate = true
   })
   const probe = apartmentProbe(scene,renderer,fixtures)
-  const effects = roomEffects(renderer)
+  const effects = roomEffects(renderer, touch)
   const quality = qualityMenu(renderer,scene,touch,effects.configure,exterior)
   // Three includes the shadow filter in program keys even on unlit
   // materials. Queue these links only after the initial tier is known.
   const primed = !directGarage && primeWaterfront(renderer,camera,outdoorScene)
-  if (!directGarage) companion.prepare()
   await effects.ready()
   await loading.stage('Rendering the apartment', 94)
-  function renderApartment(eye) {
-    if (exterior.visible) renderWindow(eye)
-    else renderer.render(scene,eye)
-  }
   const computer = createComputer(desk.screen, camera, view, sound, portfolio)
   const garage = createGarage(renderer,sound,loading,quality,()=>{
     // Drop private framebuffers before allocating B1. Keep the apartment
@@ -197,7 +153,11 @@ async function start() {
     obstacles: [...obstacles, ...desk.obstacles, ...refrigerator.obstacles],
   })
   const resolution = createResolution(touch)
-  const beginTransforms = prepareTransforms(scene)
+  const apartmentFrame = createApartmentFrame({
+    scene, renderer, camera, game, exterior, renderWindow, visibility, player, companion,
+    pets, desk, deskMask, textures, updateNetwork, stationFlow, environment, light, probe,
+    mirror, cabinet, sound, effects, quality, touch,
+  })
   const frames = createFrameClock(touch)
   const budget = frameBudget()
   const overlay = document.getElementById('showPerformance')
@@ -209,7 +169,7 @@ async function start() {
       return
     }
     const {performancePanel} = await import('./performance.js')
-    if (!disposed && overlay.checked && !stats) {
+    if (!disposed && overlay.checked && !stats && !renderer.getContext().isContextLost()) {
       stats = performancePanel(renderer,[scene,outdoorScene],resolution,frames,effects,garage,quality,budget)
     }
   }
@@ -246,9 +206,7 @@ async function start() {
     height = h
     density = devicePixelRatio
     mirror.invalidate()
-    resolution.reset()
-    budget.reset()
-    frames.reset()
+    resetClocks()
     // A toolbar resize or rotation in the reader needs no new GL buffer
     // until the first frame that exposes the apartment again.
     bufferPending = true
@@ -258,38 +216,54 @@ async function start() {
   const observer = new ResizeObserver(resize)
   observer.observe(view)
   window.addEventListener('resize', resize)
-  document.addEventListener('visibilitychange', () => {
-    mirror.invalidate()
+  let warm
+  function warmUp(linked) {
+    return prepareWalk(renderer, camera, scene, outdoorScene, refrigerator, quality,
+      () => !disposed && !context.lost && !document.hidden && !garage.active && !garage.busy &&
+        !game.interacting && !computer.zoomed,
+      {
+        primed:linked, prepareHead:player.prepareHead,
+        prepareFace:companion.prepareFace, prepareCompanion:companion.prepare,
+      })
+  }
+  function resetClocks() {
     frames.reset()
     resolution.reset()
     budget.reset()
-    if (disposed) return
-    if (!document.hidden) resize()
-    renderer.setAnimationLoop(document.hidden ? null : draw)
-  })
-  resize()
-  const warm = prepareWalk(renderer, camera, scene, outdoorScene, refrigerator, quality,
-    () => !disposed && !document.hidden && !garage.active && !garage.busy && !game.interacting && !computer.zoomed,
-    directGarage ? {
-      prepareHead:player.prepareHead, prepareFace:companion.prepareFace, prepareCompanion:companion.prepare,
-    } : { primed })
-  let downstairs = garage.active, pausedSampling = false
-  let playerPosed, companionPosed, poseDt, distantEye
-  function prepareReflection(view, shadows) {
-    visibility.apply(view, shadows, true)
-    if (!playerPosed) {
-      player(camera, game.state, time, poseDt, scene)
-      playerPosed = true
-    }
-    if (!companionPosed) companionPosed = companion(time, poseDt, false, distantEye)
+    quality.constrain(false)
   }
+  function syncLoop() {
+    if (disposed) return
+    mirror.invalidate()
+    resetClocks()
+    const paused = document.hidden || context.lost
+    if (!paused) resize()
+    renderer.setAnimationLoop(paused ? null : draw)
+  }
+  const context = watchContext(renderer, {
+    scene, outdoorScene, garage, loading,
+    pause() {
+      renderer.setAnimationLoop(null)
+      warm?.dispose()
+      stats?.dispose()
+      stats = null
+    },
+    resume() {
+      if (disposed) return
+      warm = warmUp(false)
+      if (overlay.checked) showStats()
+      syncLoop()
+    },
+  })
+  document.addEventListener('visibilitychange', syncLoop)
+  resize()
+  warm = warmUp(primed)
+  let downstairs = garage.active, pausedSampling = false
   function draw(now) {
-    if (document.hidden || garage.busy || disposed) return
+    if (document.hidden || context.lost || garage.busy || disposed) return
     if (downstairs !== garage.active) {
       downstairs = garage.active
-      frames.reset()
-      budget.reset()
-      resolution.reset()
+      resetClocks()
     }
     const covered = !downstairs && computer.zoomed && compactReader.matches
     const elapsed = frames.step(now, computer.zoomed, covered, game.interacting)
@@ -319,6 +293,7 @@ async function start() {
         sizeBuffer()
       } else if (resolution.sample(elapsed,quality.value,game.interacting)) sizeBuffer()
     }
+    if (!downstairs) quality.constrain(budget.constrained)
     const low = quality.tier <= 1
     game.update(dt)
     if (garage.active) {
@@ -332,44 +307,20 @@ async function start() {
       return
     }
     time += dt
-    updateNetwork(time)
-    pets.update(time, dt, camera.position, low)
-    const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
-    desk.update(time, quality.tier===0)
-    stationFlow(time, camera.position)
-    textures.update(time)
-    // The island is also visible through the bathroom doorway in the mirror.
-    const inMirror = mirror.visible(camera.position, frustum)
-    const outside = environment(time, dt, false, exterior.visible)
-    light(outside)
-    probe(outside,quality.value)
-    sound.update(game.state, outside, now * 0.001, time)
-    poseDt = dt
-    distantEye = low ? camera.position : null
-    playerPosed = false
-    companionPosed = companion(time, dt, false, distantEye)
-    beginTransforms()
-    const cabinetPass = cabinet.render(renderer, camera.position, frustum, prepareReflection, now)
-    if (mirror.render(renderer, camera.position, inMirror, prepareReflection, now, camera.quaternion) || cabinetPass) {
-      visibility.apply(camera)
-    }
-    // A cached mirror already contains its pose. Defer the player until
-    // the first live pass and step the gait exactly once across all views.
-    if (!playerPosed) player(camera, game.state, time, dt, scene, true)
-    deskMask.visible = !game.state.walking && desk.screen.parent.visible && desk.portrait.parent.visible
-    effects.draw(camera,renderApartment)
+    apartmentFrame(now, dt, time)
     warm.schedule()
     computer.project(width, height)
     stats?.end(now)
   }
   draw(performance.now())
-  if (!garage.busy && !garage.active) loading.finish()
+  if (!context.lost && !garage.busy && !garage.active) loading.finish()
   document.querySelector('#controls').hidden = false
-  if (!document.hidden) renderer.setAnimationLoop(draw)
+  if (!document.hidden && !context.lost) renderer.setAnimationLoop(draw)
   window.addEventListener('pagehide', event => {
     // A bfcache entry can be resumed with the same WebGL context.
     if (event.persisted || disposed) return
     disposed = true
+    context.dispose()
     warm.dispose()
     renderer.setAnimationLoop(null)
     observer.disconnect()
@@ -383,10 +334,6 @@ async function start() {
     desk.releaseCanvases()
     renderer.dispose()
   })
-  view.addEventListener('webglcontextlost', () => {
-    loading.error('Restoring the apartment…')
-  })
-  view.addEventListener('webglcontextrestored', () => location.reload())
 }
 
 if (window.WebGL2RenderingContext) start().catch((error) => {

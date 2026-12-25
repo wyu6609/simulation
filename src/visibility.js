@@ -62,12 +62,15 @@ const workstation = new THREE.Box3(new THREE.Vector3(-1.4, -0.1, -0.1), new THRE
 // keeping the widest span over the full depth of the object.
 function throughOpening(eye, box, gap) {
   const wall = (gap.min.x + gap.max.x) / 2
-  if (eye.x <= wall || box.max.x > wall) return true
-  const near = (wall - box.max.x) / (eye.x - wall)
-  const far = (wall - box.min.x) / (eye.x - wall)
+  const dx = wall - eye.x
+  // Cast in either direction. Keep the whole threshold and any trim
+  // straddling the partition, even when looking into a room from the hall.
+  if (Math.abs(dx) < .1 || (dx > 0 ? box.min.x < gap.max.x : box.max.x > wall)) return true
+  const a = (box.min.x - wall) / dx
+  const b = (box.max.x - wall) / dx
   const left = gap.min.z - eye.z, right = gap.max.z - eye.z
-  return box.max.z >= gap.min.z + Math.min(left * near, left * far) &&
-    box.min.z <= gap.max.z + Math.max(right * near, right * far)
+  return box.max.z >= gap.min.z + Math.min(left * a, left * b) &&
+    box.min.z <= gap.max.z + Math.max(right * a, right * b)
 }
 
 // Reject objects below the window sill or completely hidden behind the
@@ -162,11 +165,16 @@ function deskAngle({ min, max }) {
 // room's long axis so a narrow view can drop an entire run of cabinets
 // or the far end of the bathroom without submitting a second draw.
 const orderByRoom = new Map([
-  ['Desk', deskAngle], ['Desk hammocks', deskAngle],
+  // The desk's left edge is the last sliver in view on the way to
+  // the window. Keep its index blocks together instead of pairing them
+  // with the opposite side of the desk at the same viewing angle.
+  ['Desk', box => box.min.x],
+  ['Desk hammocks', deskAngle],
   ['Bedroom', box => Number(box.min.z > 3.4)],
   ['Bathroom', box => box.min.z + box.max.z],
   ['Kitchen', box => box.min.x],
-  ['Lounge', box => box.min.x + box.max.x + box.min.z + box.max.z],
+  ['Lounge', box => box.max.z],
+  ['Window frame', box => box.min.x + box.max.x],
 ])
 
 export function createVisibility(scene, desk, exterior, pocket, cats = [], bedroomPocket) {
@@ -218,6 +226,10 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   }))
   const freeCats = cats.filter(cat => !cat.hammock)
   const catBounds = new THREE.Box3()
+  // A grounded walk or sit fits in a 44 cm radius from the paws,
+  // including the tail. Keep the larger envelope for jumps and transitions.
+  const stride = new THREE.Vector3(.88, .60, .88)
+  const rise = new THREE.Vector3(0, .25, 0)
   const reach = new THREE.Vector3(1.2, 1.6, 1.2)
   const trays = scene.getObjectByName('Litter trays')
   const companion = scene.getObjectByName('Companion')
@@ -234,6 +246,9 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const throughDoors = box => !gap || (throughOpening(eye, box, gap) &&
     (!inBathroom || throughOpening(eye, box, bathroomDoor)))
   const loungeView = box => inView(box) && throughDoors(box)
+  const bedroomView = box => inView(box) && throughOpening(eye, box, bedroomDoor)
+  const bathroomView = box => inView(box) && throughOpening(eye, box, bathroomDoor) &&
+    (eye.x >= foyer.min.x || throughOpening(eye, box, foyer))
 
   // Positions are already baked into world coordinates. Check the tighter
   // boxes here since the default spheres span several rooms on long meshes.
@@ -290,7 +305,9 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     // Keep nearby rigs ready for pickup, including just behind the eye.
     for (const cat of freeCats) {
       const root = cat.root
-      const box = catBounds.setFromCenterAndSize(root.position, reach)
+      const ground = cat.canCarry && Math.abs(root.rotation.x) < .001
+      const box = catBounds.setFromCenterAndSize(root.position, ground ? stride : reach)
+      if (ground) box.translate(rise)
       const nearby = (root.position.x - x) ** 2 + (root.position.z - z) ** 2 < 1.5 ** 2
       const roomVisible = box.max.x < foyer.min.x && box.max.z < layout.kitchenBack ? lounge && throughDoors(box) :
         box.min.x > bedroomDoor.max.x && box.max.z < bedroom.back ? seeBed :
@@ -302,7 +319,9 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     for (const mesh of groups) {
       const inBath = mesh === bathroom || mesh === trays
       const visible = mesh === station ? seeStation : mesh === bedroomMesh ? seeBed : inBath ? seeBath : lounge
-      const test = gap && mesh !== station && mesh !== bedroomMesh && !inBath ? loungeView : inView
+      const test = inBath ? (inBathroom ? inView : bathroomView) :
+        mesh === bedroomMesh ? (inBedroom ? inView : bedroomView) :
+        gap && mesh !== station ? loungeView : inView
       const box = mesh.geometry.boundingBox
       const trim = ranges.get(mesh)
       if (baking && trim) mesh.geometry.setDrawRange(0, Infinity)

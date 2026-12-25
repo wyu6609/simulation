@@ -525,11 +525,11 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
       updateWorld.call(this, force)
     }
   }
-  function update(time, dt = 0, eye, low) {
+  function update(time, dt = 0, eye, low, balanced) {
     pending = null
     // Stagger distant resting poses. Keep contact, travel and reactions
     // at input rate, and integrate the full elapsed time for gaze easing.
-    if (low && eye && !move && !held && !returning && !lowering && !blend &&
+    if ((low || balanced) && eye && !move && !held && !returning && !lowering && !blend &&
         !love && !heartLift && meowAge === 1 && sincePet > 2 &&
         root.position.distanceToSquared(eye) > 3.5**2 &&
         Math.floor(time*24 + id*.29) === Math.floor(lastPose*24 + id*.29)) {
@@ -554,7 +554,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
       const defer = pose === idle && !root.visible && !blend && !love && !heartLift && meowAge === 1
       animate(time, dt, eye, t, pose, defer)
       if (defer) {
-        setDetail(eye, low)
+        setDetail(eye, low, balanced)
         return
       }
       if (pose === landing && !impact) blend = poseBlend(bones, 0.16)
@@ -568,7 +568,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     tongue.scale.setScalar(Math.max(0.001, lick, 0.39 * open))
     if (blend?.(dt)) blend = null
     parts.expression(t,1-lids.scale.y,jaw,position)
-    setDetail(held || love > 0 ? null : eye, low)
+    setDetail(held || love > 0 ? null : eye, low, balanced)
   }
   function animate(time, dt, eye, t, pose, defer = false) {
     const atHome = !lowering && !returning
@@ -763,8 +763,8 @@ export function createCats(scene, random = Math.random, pocket, bedroomPocket) {
   }
   return {
     cats,
-    update(time, dt, eye, low) {
-      for (const cat of cats) cat.update(time, dt, eye, low)
+    update(time, dt, eye, low, balanced) {
+      for (const cat of cats) cat.update(time, dt, eye, low, balanced)
     },
   }
 }

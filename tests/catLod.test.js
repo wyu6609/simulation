@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
+import { disposeRooms } from '../src/disposeRooms.js'
 import { createCats } from '../src/cats.js'
 
 const pets = () => createCats(new THREE.Scene(), () => 0.8).cats
@@ -83,5 +84,27 @@ test('picking a distant cat returns the full-resolution face without changing it
     const expected = []
     THREE.SkinnedMesh.prototype.raycast.call(mesh, ray, expected)
     assert.deepEqual(hits, expected)
+  }
+})
+
+test('mobile Medium keeps close cat poses and retires both index buffers after a context loss',()=>{
+  for (const cat of pets()) {
+    const mesh = rig(cat)
+    const full = mesh.geometry
+    cat.update(.1, .1, eye(cat,2.3),false,true)
+    const far = mesh.geometry
+    assert.notEqual(far,full)
+    cat.update(.2, .1, eye(cat,2),false,true)
+    assert.equal(mesh.geometry,far)
+    cat.update(.3, .1, eye(cat,1.6),false,true)
+    assert.equal(mesh.geometry,full)
+    let retired = 0
+    for (const geo of [far,full]) geo.addEventListener('dispose',()=>retired++)
+    disposeRooms(cat.root)
+    assert.equal(retired,2)
+    cat.update(.4, .1, eye(cat,2.4),false,true)
+    assert.equal(mesh.geometry,far)
+    disposeRooms(cat.root)
+    assert.equal(retired,4)
   }
 })

@@ -274,3 +274,36 @@ test('a sliver of glass on a low tier reuses the same linear output variant',()=
     assert.ok(trace.image.scissorTest)
   }
 })
+
+test('approaching the sill captures soon-visible shore batches without changing room culling', () => {
+  const { hudson, tower, renderer, trace, camera, draw } = fixture()
+  hudson.userData.tier = 2
+  camera.position.set(-1.8,1.62,3)
+  camera.rotation.x = -.46
+  tower.boundingBox = new T.Box3(new T.Vector3(-10,-120,-209), new T.Vector3(10,-112,-205))
+  const captured = []
+  const render = renderer.render
+  renderer.render = (scene, eye) => {
+    if (trace.target) captured.push(tower.visible)
+    render(scene,eye)
+  }
+  draw(0)
+  camera.position.z = 2.82
+  draw(.1)
+  assert.deepEqual(captured, [false,true])
+  assert.ok(!tower.visible)
+  tower.visible = true
+  camera.position.z = 2.77
+  draw(.1 + 1/60)
+  assert.equal(trace.captures,2)
+  assert.equal(trace.sampled,3)
+  assert.ok(tower.visible)
+
+  // An interrupted capture must not leave additional batches enabled.
+  camera.position.z = 2.67
+  tower.visible = false
+  trace.fail = true
+  assert.throws(() => draw(.2), /capture failed/)
+  assert.equal(captured.at(-1), true)
+  assert.ok(!tower.visible)
+})

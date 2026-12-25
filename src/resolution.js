@@ -1,19 +1,7 @@
-// Change the WebGL drawing buffer only. The camera, HUD and the desktop
-// browser on the monitor always use the full CSS viewport.
-const mobile = {
-  'ultra-low': { cap:.87, budget:245_000 },
-  low:    { cap:1,    budget:440_000 },
-  medium: { cap:1.15, budget:640_000 },
-  high:   { cap:1.25, budget:850_000 },
-}
-const desktop = {
-  'ultra-low': { cap:.8, budget:465_000 },
-  low: { cap:1, budget:880_000 },
-  medium: { cap:1, budget:1_400_000 },
-  high: { cap:1, budget:1_670_000 },
-}
+import { mobilePixels, desktopPixels } from './renderTiers.js'
+
 export function bufferSize(width, height, dpr, touch, quality, preset = touch ? 'medium' : 'high') {
-  const { budget, cap } = (touch ? mobile : desktop)[preset]
+  const { budget, cap } = (touch ? mobilePixels : desktopPixels)[preset]
   const scale = Math.min(2, quality * Math.min(dpr, Math.sqrt(budget / (width * height)), cap))
   return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))]
 }

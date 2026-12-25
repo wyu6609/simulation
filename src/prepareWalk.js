@@ -22,15 +22,16 @@ export function primeWaterfront(renderer, camera, river) {
 export function prepareWalk(renderer, camera, room, river, fridge, quality, available, options = {}) {
   const idle = globalThis.requestIdleCallback
   let done = false, pending = null, linear, staging, hidden
-  const seen = new Set()
+  const seen = new Set(), proxies = []
 
   function* jobs() {
     yield fridge.prepare
-    // On direct B1 launches these rigs don't exist yet. Split the head
-    // from the body and attach the complete actor only once.
-    if (options.prepareHead) yield options.prepareHead
-    if (options.prepareFace) yield options.prepareFace
-    if (options.prepareCompanion) yield options.prepareCompanion
+    // A first sighting can finish an actor between slices. Its iterator
+    // then exits without submitting the same geometry a second time.
+    for (const build of [options.prepareHead,options.prepareFace,options.prepareCompanion]) {
+      if (build?.idle) yield* build.idle()
+      else if (build) yield build
+    }
     const offscreen = quality.tier >= 2
     const actors = ['Companion','Player','Snowball']
     for (const name of ['Refrigerator','Apartment',...actors,'Loki',
@@ -82,7 +83,8 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
       // actor, room or shadow hooks. The live meshes retain ownership.
       staging ??= new Scene()
       hidden ??= new MeshBasicMaterial({visible:false})
-      const proxy = new Mesh(geometry,hidden)
+      const proxy = proxies[staging.children.length] ??= new Mesh(geometry,hidden)
+      proxy.geometry = geometry
       proxy.frustumCulled = false
       staging.add(proxy)
       for (const a of Object.values(geometry.attributes)) bytes += a.array.byteLength
@@ -133,6 +135,7 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
       else clearTimeout(pending)
     }
     queue.return()
+    proxies.length = 0
     seen.clear()
     hidden?.dispose()
     staging?.clear()

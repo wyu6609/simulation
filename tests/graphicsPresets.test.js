@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { read, KHR_SUPERCOMPRESSION_ZSTD } from 'three/addons/libs/ktx-parse.module.js'
+import { mirrorBudget } from '../src/renderTiers.js'
 import { levels, crowdQuality, presets } from '../src/quality.js'
 import { createPromenadeCrowd } from '../src/sky/promenadeCrowd.js'
 import { markEmitter } from '../src/roomEffects.js'
@@ -78,5 +79,16 @@ test('parked vehicle indexing preserves sharp edges, UV splits and normalized pa
   for (const [key,a] of Object.entries(original.attributes)) {
     assert.equal(expanded.attributes[key].normalized,a.normalized)
     assert.deepEqual(expanded.attributes[key].array,a.array)
+  }
+})
+
+test('transient pressure never reallocates mirrors and preserves High',()=>{
+  for(let tier=0;tier<levels.length;tier++){
+    const normal = mirrorBudget(tier,true)
+    const tight = mirrorBudget(tier,true,true)
+    assert.equal(tight.vanity,normal.vanity)
+    assert.equal(tight.cabinet,normal.cabinet)
+    if(tier===3) assert.equal(tight,normal)
+    else assert.ok(tight.moving>normal.moving || tight.idle>normal.idle)
   }
 })

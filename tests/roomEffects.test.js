@@ -4,7 +4,7 @@ import { PerspectiveCamera } from 'three'
 import { roomEffects } from '../src/roomEffects.js'
 import { presets } from '../src/quality.js'
 
-function fixture() {
+function fixture(touch = false) {
   let target = null
   const compiles = [], draws = []
   const renderer = {
@@ -15,7 +15,7 @@ function fixture() {
     render(mesh){draws.push([mesh.material, target])},
     clear(){},
   }
-  const effects = roomEffects(renderer)
+  const effects = roomEffects(renderer,touch)
   const camera = new PerspectiveCamera()
   function draw() {
     let frame
@@ -70,4 +70,23 @@ test('leaving for B1 cancels a pending pass and resumes with the current setting
   effects.configure(presets.low)
   assert.equal(draw(),null)
   assert.equal(draws.length,0)
+})
+
+test('phone Medium filters the glow at quarter scale while retaining full-size depth, HDR and High AO',()=>{
+  const {effects,draw,draws} = fixture(true)
+  const frame = draw(), glow = draws[0][1], uniforms = draws[1][0].uniforms
+  assert.equal(frame.width,320)
+  assert.equal(frame.height,180)
+  assert.equal(uniforms.depth.value,frame.depthTexture)
+  assert.deepEqual([glow.width,glow.height],[80,45])
+  assert.equal(effects.bytes(),320*180*12+80*45*4)
+  assert.equal(uniforms.compactBloom.value,true)
+  effects.configure({...presets.high,smaa:false})
+  assert.equal(draw(),frame)
+  assert.deepEqual([glow.width,glow.height],[160,90])
+  assert.equal(uniforms.compactBloom.value,false)
+  effects.configure(presets.medium)
+  assert.equal(draw(),frame)
+  assert.deepEqual([glow.width,glow.height],[80,45])
+  effects.dispose()
 })

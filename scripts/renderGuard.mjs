@@ -1,0 +1,139 @@
+// 390 x 844 portrait, fixed noon and weather. Guard submissions and memory
+// instead of imposing a machine-dependent software-rasterizer FPS floor.
+import assert from 'node:assert/strict'
+
+// Rounded headroom over the peak of each fixed view. Keep these ceilings
+// independent of the candidate build so regressions cannot move the goal.
+const apartment = {
+  desk:[62,62_000], kitchen:[21,9_500], fridge:[17,5_300],
+  open:[24,49_000], vanity:[108,135_000], cabinet:[50,47_000],
+}
+const limits = {
+  // [maximum calls, maximum triangles], including effects and reflections.
+  medium: {
+    ...apartment, skyline:[60,48_000], belly:[53,156_000],
+    bay:[180,760_000], nose:[210,900_000], side:[220,1_150_000],
+  },
+  'ultra-low': {
+    ...apartment, skyline:[55,39_000], belly:[50,130_000],
+    bay:[130,395_000], nose:[200,725_000], side:[210,920_000],
+  },
+}
+
+function check(quality,name,row) {
+  const [calls,triangles] = limits[quality][name]
+  console.log(JSON.stringify({quality,name,...row}))
+  assert.ok(row.calls>0 && row.calls<=calls, name+' draw call budget '+calls)
+  assert.ok(row.triangles>0 && row.triangles<=triangles, name+' triangle budget '+triangles)
+}
+
+export async function inspectApartment(page,quality,initial) {
+  const {boot,tier} = await page.evaluate(()=>({
+    boot:window.measure.boot, tier:window.measure.scene.userData.tier,
+  }))
+  // Report load latency for diagnosis. Only cap deterministic work because
+  // shared runners and software WebGL vary in how long that work takes.
+  check(quality,'desk',{...initial,boot})
+  assert.ok(boot.textures<=45 && boot.geometries<=100,'Unexpected resources on initial load')
+  assert.equal(tier,quality==='medium' ? 2 : 0,'Graphics preset was overridden')
+  await page.waitForFunction(()=>window.pendingIdle===0)
+  await page.keyboard.press('f')
+  await page.keyboard.down('w')
+  const distance = await page.evaluate(()=>{
+    const {step,game} = window.measure
+    const before = game.state.distance
+    for (let n=0;n<4;n++) step(1000/60)
+    return game.state.distance-before
+  })
+  await page.keyboard.up('w')
+  assert.ok(distance>0,'No movement after standing')
+  const views = await page.evaluate(()=>{
+    const {scene, outside, game, step, fridge, renderer} = window.measure
+    const {player} = game.state
+    const samples = {}
+    const render = renderer.render
+    let rivers = 0, mirrors = 0
+    renderer.render = function (world, camera) {
+      if (world===outside) rivers++
+      if (world===scene && camera.layers.isEnabled(1)) mirrors++
+      return render.call(this,world,camera)
+    }
+    function visit(name,x,z,yaw,pitch) {
+      Object.assign(player,{x,z,yaw,pitch})
+      rivers = mirrors = 0
+      let calls = 0, triangles = 0
+      for (let n=0;n<4;n++) {
+        step(1000/60)
+        const row = renderer.info.render
+        if (!row.calls) throw Error(name+' missing draw')
+        calls = Math.max(calls,row.calls)
+        triangles = Math.max(triangles,row.triangles)
+      }
+      samples[name]={calls,triangles,rivers,mirrors}
+    }
+    try {
+      if (!game.state.walking) throw Error('Did not stand at the desk')
+      visit('kitchen',-1.4,4.35,Math.PI-.32,-.19)
+      const approach = [-2.824,5.59,Math.PI,-.15]
+      visit('fridge',...approach)
+      if (!fridge.toggle(player)) throw Error('Fridge unreachable')
+      visit('open',...approach)
+      if (!fridge.open || !fridge.progress) throw Error('Fridge failed to open')
+      visit('skyline',-1.54,.52,.25,-.66)
+      if (fridge.open || fridge.progress) throw Error('Fridge failed to close on departure')
+      visit('vanity',6.12,5.87,-Math.PI/2,0)
+      visit('cabinet',6.34,6.13,-.66,-.02)
+      return samples
+    } finally {
+      renderer.render = render
+    }
+  })
+  for (const [name,row] of Object.entries(views)) check(quality,name,row)
+  assert.ok(views.skyline.rivers>0 && views.skyline.rivers<4,'Waterfront cache inactive')
+  assert.ok(views.vanity.mirrors && views.cabinet.mirrors,'Missing bathroom reflection')
+  assert.equal(views.fridge.rivers+views.open.rivers+views.vanity.rivers,0,'Hidden landscape rendered')
+
+  // Use real key bindings and let the lift finish, then face a clear landing.
+  for (const key of ['e','f','r']) await page.keyboard.press(key)
+  await page.evaluate(()=>window.measure.step(1000/60))
+  await page.keyboard.press('f')
+  const belly = await page.evaluate(()=>{
+    const {game,step,renderer} = window.measure
+    const {player,carry} = game.state
+    for (let n=0;n<7;n++) step(80)
+    if (carry.cat?.name!=='Ninja' || carry.weight!==1) throw Error('Missing belly pose')
+    const {calls,triangles} = renderer.info.render
+    player.yaw = -1.85
+    step(1000/60)
+    if (!carry.canPlace) throw Error('Cannot release Ninja')
+    return {calls,triangles}
+  })
+  check(quality,'belly',belly)
+  await page.keyboard.press('f')
+  await page.evaluate(()=>{
+    for (let n=0;n<14;n++) window.measure.step(80)
+    if (window.measure.game.state.carry.cat) throw Error('Ninja still held')
+  })
+  await page.keyboard.press('e')
+}
+
+export async function inspectPearl(page,quality,bay) {
+  check(quality,'bay',bay)
+  const rows = await page.evaluate(()=>{
+    const {game,step,renderer} = window.measure
+    return [[0,.95,0,-.39],[-1.94,-1.42,-1.57,-.3]].map(([x,z,yaw,pitch])=>{
+      Object.assign(game.state.player,{x,z,yaw,pitch})
+      step(1000/60)
+      const {calls,triangles} = renderer.info.render
+      return {calls,triangles}
+    })
+  })
+  check(quality,'nose',rows[0])
+  check(quality,'side',rows[1])
+}
+
+export function checkReturn(warm,back) {
+  for (const key of ['geometries','textures','programs']) {
+    assert.ok(back[key]<=warm[key], 'Retained '+key+' grew from '+warm[key]+' to '+back[key]+' after a B1 round trip')
+  }
+}

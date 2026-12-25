@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+import { waterfrontVisible } from '../visibility.js'
 
 // The nearest outdoor structures are over 100 m away. Reproject a padded
 // view for small head turns, never the room or window frames. The maximum
@@ -21,6 +22,9 @@ export function windowCache(hudson) {
     batches.push(block)
     for (const part of block.children) if (part.userData.shoreBounds) batches.push(part)
   }
+  const forecast = new THREE.Vector3()
+  const margin = new THREE.Frustum()
+  const restored = []
   const included = new Uint8Array(batches.length)
   const frame = new FullScreenQuad(new THREE.ShaderMaterial({
     uniforms: { mapping:{value:mapping}, image:{value:target.texture} },
@@ -113,6 +117,13 @@ export function windowCache(hudson) {
       }
     }
     hudson.userData.prepareOutdoor?.(w,h)
+    // As the eye approaches the glass, the sill exposes successive strips
+    // of the plaza. Anticipate at most 14 cm of travel within this frame's
+    // overscan. A reversal still invalidates missing batches as usual.
+    const distanceSq = camera.position.distanceToSquared(source.position)
+    const moving = previousTier===tier && age>0 && age<.15 && distanceSq>.01**2 && distanceSq<.3**2
+    if (moving) forecast.copy(camera.position).sub(source.position)
+      .multiplyScalar(Math.min(.14 / Math.sqrt(distanceSq), 1 / (age * hz))).add(camera.position)
     source.position.copy(camera.position)
     source.quaternion.copy(camera.quaternion)
     source.fov = camera.fov
@@ -129,12 +140,23 @@ export function windowCache(hudson) {
       if (target.width!==w || target.height!==h) target.setSize(w,h)
       cropCapture(rect,size,native)
       renderer.setRenderTarget(target)
+      if (moving) {
+        margin.setFromProjectionMatrix(mapping.multiplyMatrices(source.projectionMatrix,source.matrixWorldInverse))
+        for (const batch of batches) {
+          const box = batch.userData.shoreBounds ?? batch.boundingBox
+          if (!batch.visible && box && waterfrontVisible(forecast,box,margin)) {
+            batch.visible = true
+            restored.push(batch)
+          }
+        }
+      }
       renderer.render(exterior,source)
       for (let i=0; i<batches.length; i++) included[i] = batches[i].visible
       reused = false
       previousTier = tier
       stamp = now
     } finally {
+      while (restored.length) restored.pop().visible = false
       if (mask) mask.visible = masked
       renderer.setRenderTarget(prior)
     }

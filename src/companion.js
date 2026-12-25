@@ -2,6 +2,7 @@
 // https://github.com/wyu6609/pearl-garage/tree/main/src/model
 // passengerHead.js, passengerBody.js and passenger.js.
 import * as T from 'three'
+import { stagedBuild } from './stagedBuild.js'
 import { addHair } from './companionHair.js'
 import { companionMaterial, joinRings } from './companionSurface.js'
 import { wrapDiffuse } from './characterLight.js'
@@ -527,7 +528,7 @@ function joint(parent, x, y, z) {
   return pivot
 }
 
-function makePassengerBody(face, matte) {
+function* makePassengerBody(face, matte) {
   const root = new T.Group()
   const spine = joint(root, 0, 0, 0)
   spine.scale.setScalar(upperScale)
@@ -535,6 +536,7 @@ function makePassengerBody(face, matte) {
   face.position.set(-0.076, 0.086, 0)
   neck.add(face)
   spine.add(shape(matte, crewNeck, fitTorso))
+  yield
   const arm = shape(matte, (loft) =>
     loft([
       [38, 0, 0],
@@ -579,11 +581,15 @@ function makePassengerBody(face, matte) {
       [-266, 0, 0],
     ]),
   )
+  yield
   const palm = handShape(matte)
+  yield
   const thigh = shape(matte, trouserThigh)
   const leg = shape(matte, trouserLeg)
+  yield
   const foot = shape(matte, bareFoot)
   foot.name = 'Companion foot'
+  yield
   const sleeves = shape(matte, sleeve)
   root.add(shape(matte, waistband))
   function side(s) {
@@ -623,7 +629,7 @@ function makePassengerBody(face, matte) {
 
 // Sculpt in millimetres relative to the bridge of the nose. The meshes
 // share a vertex colour palette so even tiny details batch by finish.
-function makePassengerHead(matte) {
+function* makePassengerHead(matte) {
   const head = new T.Group()
   head.name = 'passenger-face'
   const { sin, cos, PI, abs, exp } = Math
@@ -778,6 +784,7 @@ function makePassengerHead(matte) {
     },
   )
 
+  yield
   // Batch the lips and brows in one draw. Bake each expression against
   // the face contour so both features follow the skin throughout a turn.
   const expressions = [
@@ -886,6 +893,7 @@ function makePassengerHead(matte) {
     }
   }
 
+  yield
   // A soft lip line curves with the small smile when she looks up.
   function mouth(u, v, jaw, rounded, grin, annoyed) {
     const z = (u - 0.5) * (46.5 + 5.8 * jaw - 16 * rounded + 5.8 * grin - 2.5 * annoyed)
@@ -913,7 +921,9 @@ function makePassengerHead(matte) {
     'expression',
   )
 
+  yield
   addHair(head)
+  yield
 
   const properties = {
     eyes: { roughness: 0.39 },
@@ -1002,8 +1012,13 @@ function solver() {
 
 // The rig faces local -X. Turning the stool through a quarter turn puts
 // forward along world +Z and places the hands on opposite sides of the keys.
-export function createCompanion(scene, matte = companionMaterial(), face = makePassengerHead(matte)) {
-  const { root, spine, neck, left, right } = makePassengerBody(face, matte)
+export function createCompanion(scene, matte = companionMaterial(), face) {
+  return stagedBuild(() => buildCompanion(scene, matte, face))()
+}
+
+function* buildCompanion(scene, matte, face) {
+  if (!face) face = yield* makePassengerHead(matte)
+  const { root, spine, neck, left, right } = yield* makePassengerBody(face, matte)
   root.name = 'Companion'
   root.position.copy(islandSeat)
   root.rotation.y = islandSeat.yaw
@@ -1119,25 +1134,21 @@ export function createCompanion(scene, matte = companionMaterial(), face = makeP
   return update
 }
 
-// Build once during apartment setup, or on first sight after a direct
-// garage launch. Animation still requires a visible island or reflection.
+// Build once in the idle queue, or on first sight if the player turns early. Animation still requires a visible island or reflection.
 export function kitchenCompanion(scene) {
   const anchor = new T.Group()
   anchor.name = 'Companion'
   scene.add(anchor)
-  let animate, matte, face, lastPose = -Infinity
-  function prepareFace() {
-    if (animate || face) return
+  let animate, matte, lastPose = -Infinity
+  const prepareFace = stagedBuild(function* () {
     matte = companionMaterial()
-    face = makePassengerHead(matte)
-  }
-  function prepare() {
-    if (!animate) {
-      animate = createCompanion(anchor, matte, face)
-      matte = face = undefined
-      anchor.children[0].name = 'Seated typist'
-    }
-  }
+    return yield* makePassengerHead(matte)
+  })
+  const prepare = stagedBuild(function* () {
+    const face = prepareFace()
+    animate = yield* buildCompanion(anchor, matte, face)
+    anchor.children[0].name = 'Seated typist'
+  })
   function update(time, dt, reflection, eye) {
     if (!anchor.visible && !reflection) return false
     // Distant typing and breathing sample absolute time. The nearby

@@ -6,7 +6,10 @@ import { resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 
 const walking = process.env.PROFILE_WALK==='1'
-const trips = process.env.PROFILE_TRIPS==='1'
+const guard = process.env.PROFILE_GUARD==='1'
+const trips = guard || process.env.PROFILE_TRIPS==='1'
+const deviceFilter = process.env.PROFILE_DEVICE || (guard ? 'phone' : '')
+const quality = process.env.PROFILE_QUALITY || (guard ? 'medium' : '')
 const basement = process.env.PROFILE_GARAGE==='1'
 const portrait = process.env.PROFILE_COMPANION === '1'
 const newport = process.env.PROFILE_NEWPORT === '1'
@@ -22,6 +25,8 @@ const forecast = {
   wind_speed_10m: code ? 9 : 0, wind_direction_10m: 20,
 }
 
+if (guard && (deviceFilter !== 'phone' || !['medium','ultra-low'].includes(quality) || walking || basement))
+  throw Error('The render guard requires a phone starting in the apartment on Medium or Safe Mode')
 const root = resolve(process.argv[2] || '.')
 const server = await createServer({
   root, logLevel: 'error',
@@ -44,10 +49,11 @@ const server = await createServer({
         renderer.info.autoReset = false
         let now = performance.now()
         window.measure = {
+          boot: {ms: Math.round(now), ...renderer.info.memory},
           game, scene, renderer, fridge:refrigerator, basement: typeof garage === 'undefined' ? null : garage,
           effects: typeof effects === 'undefined' ? null : effects, Object3D: THREE.Object3D,
           outside: typeof outdoorScene === 'undefined' ? null : outdoorScene,
-          step(ms) { renderer.info.reset(); ${walking ? 'frames.wake(now);' : ''} draw(now += ms) }
+          step(ms) { renderer.info.reset(); ${walking || guard ? 'frames.wake(now);' : ''} draw(now += ms) }
         }
       `)
     },
@@ -93,7 +99,7 @@ const views = basement ? {
 }
 try {
   for (const device of ['phone', 'desktop']) {
-    if (process.env.PROFILE_DEVICE && process.env.PROFILE_DEVICE!==device) continue
+    if (deviceFilter && deviceFilter!==device) continue
     const phone = device === 'phone'
     const page = await browser.newPage({
       isMobile: phone, hasTouch: phone, deviceScaleFactor: phone ? 3 : 1,
@@ -102,7 +108,13 @@ try {
     })
     const errors = []
     let downloads = 0
-    if (trips) page.on('request',r=>{ if (r.url().includes('/src/garage/level.js')) downloads++ })
+    const preloads = []
+    let entered = false
+    if (trips) page.on('request',r=>{
+      const path = new URL(r.url()).pathname
+      if (path.endsWith('/src/garage/level.js')) downloads++
+      if (!entered && (path.includes('/src/garage/') || path.includes('/audio/pearl/'))) preloads.push(path)
+    })
     page.on('pageerror', e => errors.push(String(e)))
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
     await page.route('https://api.open-meteo.com/**', route => route.fulfill({
@@ -112,6 +124,18 @@ try {
       contentType: 'text/html', body: '<!doctype html><title>Profile</title>',
     }))
     await page.clock.setFixedTime(new Date(clock))
+    // Wait for deferred buffer uploads before testing the memory plateau.
+    // Preserve Chromium's actual scheduling and the original idle deadline.
+    if (guard) await page.addInitScript(()=>{
+      const idle = window.requestIdleCallback.bind(window)
+      window.pendingIdle = 0
+      window.requestIdleCallback = (job,options)=>{
+        window.pendingIdle++
+        return idle(deadline=>{
+          try { job(deadline) } finally { window.pendingIdle-- }
+        },options)
+      }
+    })
     await page.addInitScript(current => {
       let seed = 83410
       Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
@@ -119,7 +143,7 @@ try {
       localStorage.setItem('simulation:newport-weather:v1', JSON.stringify({ current, at: Date.now() }))
     }, forecast)
     const url = new URL(server.resolvedUrls.local[0])
-    if (process.env.PROFILE_QUALITY) url.searchParams.set('quality',process.env.PROFILE_QUALITY)
+    if (quality) url.searchParams.set('quality',quality)
     if (basement) url.searchParams.set('view','garage')
     await page.goto(url.href, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => window.measure, null, { timeout: 45000 })
@@ -211,31 +235,42 @@ try {
           return render.call(this,world,camera)
         }
       })
+      const budget = guard && await import('./renderGuard.mjs')
+      const count = Number(process.env.PROFILE_TRIP_COUNT ?? 3)
+      if (!Number.isInteger(count) || count < 3) throw Error('PROFILE_TRIP_COUNT must be an integer >= 3')
       // Run the door handler and E return on the same live renderer. A fresh
       // page each time would conceal retained GPU resources.
       const sample = async name => {
-        const data = await page.evaluate(async () => {
+        const data = await page.evaluate(frames => {
           const {renderer, basement, step} = window.measure
-          for (let frame=0;frame<5;frame++) step(1000/60)
+          for (let frame=0;frame<frames;frame++) step(1000/60)
           const {render, memory, programs} = renderer.info
           return { b1:!!basement.scene, ...memory, programs:programs.length,
             calls:render.calls, triangles:render.triangles }
-        })
+        },guard ? 1 : 5)
         data.downloads = downloads
         console.log(JSON.stringify({device,name,...data}))
         return data
       }
-      if ((await sample('initial')).downloads) throw Error('Garage was preloaded')
-      let prior
-      for (let i=1;i<=3;i++) {
+      const initial = await sample('initial')
+      if (guard) await budget.inspectApartment(page, quality, initial)
+      if (preloads.length || initial.b1) throw Error('Garage was preloaded '+preloads.join(', '))
+      entered = true
+      let prior, warm
+      for (let i=1;i<=count;i++) {
         await page.evaluate(()=>window.enterB1())
         await page.waitForFunction(()=>window.measure.basement.active)
-        await sample('garage'+i)
+        const bay = await sample('garage'+i)
+        if (!bay.b1 || !bay.calls) throw Error('Empty garage')
+        if (guard && i===1) await budget.inspectPearl(page, quality, bay)
         await page.keyboard.press('e')
         await page.waitForFunction(()=>!window.measure.basement.active)
         const back = await sample('desk'+i)
-        if (back.b1 || back.downloads !== 1) throw Error('Garage lifetime mismatch')
-        if (prior && (back.geometries>prior.geometries || back.textures>prior.textures))
+        if (back.b1 || !back.calls || back.downloads !== 1) throw Error('Garage lifetime mismatch')
+        if (guard) {
+          if (i===2) warm = back
+          if (i>2) budget.checkReturn(warm,back)
+        } else if (prior && (back.geometries>prior.geometries || back.textures>prior.textures))
           throw Error('GPU resources accumulated across garage visits')
         prior = back
       }

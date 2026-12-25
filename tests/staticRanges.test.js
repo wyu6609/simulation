@@ -90,3 +90,23 @@ test('coarse groups trim the same faces as testing the fine blocks alone', () =>
   }
   assert.ok(!trim(() => false))
 })
+
+test('preordered coastline draws can reject long runs of off-screen batches without a second sort', () => {
+  const g = new T.BufferGeometry()
+  const p = [], ids = []
+  for (let i = 0; i < 120; i++) {
+    p.push(i,0,0, i,1,0, i,1,1)
+    for (let j = 0; j < 96; j++) ids.push(3*i, 3*i+1, 3*i+2)
+  }
+  g.setAttribute('position', new T.Float32BufferAttribute(p,3))
+  g.setIndex(ids)
+  const trim = staticRanges(g)
+  let checks = 0
+  assert.ok(trim(box => {
+    checks++
+    return box.min.x <= 60 && box.max.x >= 60
+  }))
+  assert.deepEqual(g.drawRange,{start:60 * 288,count:288})
+  assert.ok(checks < 30)
+  assert.equal(g.index.version,0)
+})

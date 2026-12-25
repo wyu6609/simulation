@@ -1,13 +1,8 @@
 import { BasicShadowMap, PCFSoftShadowMap } from 'three'
 import { initialTier } from './frameBudget.js'
 
-export const levels = ['ultra-low','low','medium','high']
-export const presets = {
-  'ultra-low': { shadow: 0, crowd:.18, post:false, ao:false, smaa:false },
-  low: { shadow: 512, crowd:.36, post:false, ao:false, smaa:false },
-  medium: { shadow:1024, crowd:.82, post:true, ao:false, smaa:false },
-  high: { shadow:2048, crowd:1, post:true, ao:true, smaa:true },
-}
+import { levels, presets } from './renderTiers.js'
+export { levels, presets }
 
 // Interleave the length of each route, keeping a child and accompanying
 // adult together. The station and ramp have their own alternating order.
@@ -71,11 +66,19 @@ export function qualityMenu(renderer,scene,touch,configure,exterior) {
   const sun = scene.children.find(o => o.isDirectionalLight && o.castShadow)
   const weather = scene.getObjectByName('Window weather')
   let tier
+  function constrain(on) {
+    if (scene.userData.constrained === on) return
+    scene.userData.constrained = on
+    // Leave shadow targets, resolution, close-up actors and shaders intact.
+    const reduced = on ? Math.max(0,tier-1) : tier
+    if (weather) weather.userData.tier = reduced
+    crowd(presets[levels[reduced]].crowd)
+  }
   function apply(next) {
     tier = next
     const preset = presets[levels[tier]]
     exterior.userData.tier = scene.userData.tier = tier
-    if (weather) weather.userData.tier = tier
+    scene.userData.constrained = false
     exterior.userData.lowPower = scene.userData.lowPower = tier <= 1
     renderer.shadowMap.type = tier <= 1 ? BasicShadowMap : PCFSoftShadowMap
     const chosen = select.querySelector('[value="'+levels[tier]+'"]')
@@ -115,7 +118,7 @@ export function qualityMenu(renderer,scene,touch,configure,exterior) {
     select.dispatchEvent(new Event('change',{bubbles:true}))
   })
   return {
-    select, ceiling,
+    select, ceiling, constrain,
     get tier() { return tier },
     get value() { return levels[tier] },
     get automatic() { return select.value==='auto' },
