@@ -6,6 +6,7 @@ import { qualityMenu } from './quality.js'
 import { roomEffects, markEmitter } from './roomEffects.js'
 import { apartmentProbe } from './reflections.js'
 import { fiosIndicators } from './fios.js'
+import { prepareWalk } from './prepareWalk.js'
 import { prepareTransforms } from './sceneTransforms.js'
 import { createSkyline } from './skyline.js'
 import { deskDepth } from './sky/deskDepth.js'
@@ -108,6 +109,9 @@ async function start() {
   await loading.stage('Setting up the apartment', 10 + Math.round(30*fraction))
   const pets = createCats(scene, Math.random, pocket, bedroomPocket)
   const player = createPlayerBody(scene)
+  // Avoid generating the reflection-only face on the first walking frame.
+  const directGarage = new URLSearchParams(location.search).get('view') === 'garage'
+  if (!directGarage) player.prepareHead()
   const refrigerator = createRefrigerator(scene)
   built = 10
   report()
@@ -159,6 +163,7 @@ async function start() {
   const probe = apartmentProbe(scene,renderer,fixtures)
   const effects = roomEffects(renderer)
   const quality = qualityMenu(renderer,scene,touch,effects.configure,exterior)
+  if (!directGarage) companion.prepare()
   await effects.ready()
   await loading.stage('Rendering the apartment', 94)
   function renderApartment(eye) {
@@ -260,6 +265,8 @@ async function start() {
     renderer.setAnimationLoop(document.hidden ? null : draw)
   })
   resize()
+  const warm = prepareWalk(renderer, camera, scene, outdoorScene, refrigerator, quality,
+    () => !disposed && !document.hidden && !garage.active && !garage.busy && !game.interacting)
   let downstairs = garage.active, pausedSampling = false
   function draw(now) {
     if (document.hidden || garage.busy || disposed) return
@@ -330,6 +337,7 @@ async function start() {
     }
     deskMask.visible = !game.state.walking && desk.screen.parent.visible && desk.portrait.parent.visible
     effects.draw(camera,renderApartment)
+    warm.schedule()
     computer.project(width, height)
     stats?.end(now)
   }
@@ -341,6 +349,7 @@ async function start() {
     // A bfcache entry can be resumed with the same WebGL context.
     if (event.persisted || disposed) return
     disposed = true
+    warm.dispose()
     renderer.setAnimationLoop(null)
     observer.disconnect()
     stats?.dispose()

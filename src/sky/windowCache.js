@@ -3,7 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 
 // The nearest outdoor structures are over 100 m away. Reproject a padded
 // view for small head turns, never the room or window frames. The maximum
-// 14 cm between captures limits translation error to about one phone pixel.
+// 19 cm between captures limits parallax to roughly one or two phone pixels.
 // Refresh distant water, boats and pedestrians at 8, 12 or 20 Hz.
 export function windowCache(hudson) {
   const target = new THREE.WebGLRenderTarget(1,1)
@@ -41,17 +41,39 @@ export function windowCache(hudson) {
       }`,
   }))
   let stamp = -Infinity, previousTier, hasEye = false, reused = false
-  function project(camera) {
+  function project(camera, size, rect) {
     // A camera ray has no translation. Keep the perspective divide until
     // after interpolation to preserve straight lines during rotation.
     mapping.multiplyMatrices(source.projectionMatrix,rotation.extractRotation(source.matrixWorldInverse))
       .multiply(rotation.extractRotation(camera.matrixWorld))
       .multiply(camera.projectionMatrixInverse)
+    // Only these four rays bound the blit. Leave a texel inside each
+    // captured edge for bilinear filtering, including after a fast pan.
+    const crop = target.scissor
     for (let i=0; i<4; i++) {
-      corner.set(i & 1 ? 1 : -1,i & 2 ? 1 : -1,1,1).applyMatrix4(mapping)
-      if (Math.max(Math.abs(corner.x),Math.abs(corner.y)) >= corner.w*.99) return false
+      const x = rect.x + (i & 1 ? rect.z : 0)
+      const y = rect.y + (i & 2 ? rect.w : 0)
+      corner.set(2*x/size.x-1,2*y/size.y-1,1,1).applyMatrix4(mapping)
+      if (corner.w<=0) return false
+      const u = (.5+.5*corner.x/corner.w)*target.width
+      const v = (.5+.5*corner.y/corner.w)*target.height
+      if (u<crop.x+1 || u>crop.x+crop.z-1 || v<crop.y+1 || v>crop.y+crop.w-1) return false
     }
     return true
+  }
+  function cropCapture(rect,size,native) {
+    // Preserve the padded camera and texture allocation. Scissor off
+    // hidden walls in addition to the final blit, keeping the camera's
+    // overscan and a small guard on each side for the next step.
+    const w = target.width, h = target.height
+    const sx = native ? 1 : w*source.zoom/size.x
+    const sy = native ? 1 : h*source.zoom/size.y
+    const x = Math.max(0,Math.floor(rect.x*sx-.04*w-2))
+    const y = Math.max(0,Math.floor(rect.y*sy-.04*h-2))
+    const right = Math.max(0,Math.floor((size.x-rect.x-rect.z)*sx-.04*w-2))
+    const top = Math.max(0,Math.floor((size.y-rect.y-rect.w)*sy-.04*h-2))
+    target.scissor.set(x,y,w-x-right,h-y-top)
+    target.scissorTest = !!(x || y || right || top)
   }
   function prepare(renderer, exterior, camera, size, rect) {
     const { skyTime:now, tier } = hudson.userData
@@ -61,7 +83,7 @@ export function windowCache(hudson) {
     previous.copy(camera.quaternion)
     // For a fast swipe or a sliver of glass, a direct scissored pass is
     // cheaper than constantly refreshing a larger offscreen target.
-    if (turn < (native ? .99991 : .99985) || rect.z*rect.w < size.x*size.y*(native ? .48 : .28)) {
+    if (turn < (native ? .99984 : .9996) || rect.z*rect.w < size.x*size.y*(native ? .22 : .18)) {
       stamp = -Infinity
       hudson.userData.prepareOutdoor?.()
       return false
@@ -72,16 +94,18 @@ export function windowCache(hudson) {
     const scale = native ? 1 : Math.min(minimal ? .72 : .87,Math.sqrt((minimal ? 200000 : 420000)/(size.x*size.y)))
     const w = Math.round(size.x*scale)+2*pad, h = Math.round(size.y*scale)+2*pad
     const hz = native ? 20 : minimal ? 8 : 12
-    const drift = native ? .1 : .14
     // If capture itself took 50-85 ms on a struggling phone, allow one
     // inexpensive frame to recover before refreshing the expensive view.
     const age = now-stamp
-    const fresh = age < 1/hz-.0001 || (!reused && age <= .085)
+    const fresh = age < 1/hz-.0001 || (!reused && age <= .0851)
+    // At 2.15 m/s one slow (50-85 ms) frame can traverse the entire
+    // normal tolerance. Allow one walking step, never a teleport.
+    const drift = Math.max(native ? .1 : .14, Math.min(.19,2.2*age+.003))
     if (previousTier===tier && age>=0 && fresh &&
         target.width===w && target.height===h &&
-        source.position.distanceToSquared(camera.position) < drift*drift && project(camera)) {
+        source.position.distanceToSquared(camera.position) < drift*drift && project(camera,size,rect)) {
       let valid = true
-      for (let i=0; i<batches.length; i++) if (!included[i] && batches[i].visible) valid = false
+      for (let i=0; i<batches.length; i++) if (!included[i] && batches[i].visible) { valid = false; break }
       if (valid) {
         reused = true
         return true
@@ -101,7 +125,8 @@ export function windowCache(hudson) {
     try {
       // The desk silhouette must never be baked into a moving background.
       if (mask) mask.visible = false
-      target.setSize(w,h)
+      if (target.width!==w || target.height!==h) target.setSize(w,h)
+      cropCapture(rect,size,native)
       renderer.setRenderTarget(target)
       renderer.render(exterior,source)
       for (let i=0; i<batches.length; i++) included[i] = batches[i].visible
@@ -112,7 +137,7 @@ export function windowCache(hudson) {
       if (mask) mask.visible = masked
       renderer.setRenderTarget(prior)
     }
-    return project(camera)
+    return project(camera,size,rect)
   }
   function dispose() {
     target.dispose()

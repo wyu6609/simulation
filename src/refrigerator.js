@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { movePlayer } from './navigation.js'
 import { finishAppliance } from './furnitureMaterial.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -13,45 +12,77 @@ const clearMaterial = new THREE.MeshPhongMaterial({
   vertexColors: true, transparent: true, opacity: 0.32, depthWrite: false, shininess: 85, specular: 0xffffff,
 })
 
+// Reuse topology across all fruit, cans and shelf parts. Each batch writes
+// straight into its final buffers instead of creating and merging a geometry,
+// color buffer and several transformed copies for every grape.
+const cube = new THREE.BoxGeometry()
+const ball = new THREE.SphereGeometry(1, 12, 8)
+const cylinders = new Map()
+
 function batch() {
   const pieces = [], metals = []
-  let vertexCount = 0
-  function add(geo, color, x, y, z, rx = 0, ry = 0, rz = 0) {
-    // The enamel, food and glass all use vertex colors, never texture maps.
-    geo.deleteAttribute('uv')
+  let vertexCount = 0, indexCount = 0
+  function add(geo, color, x, y, z, angle = 0, sx = 1, sy = 1, sz = 1) {
+    const count = geo.attributes.position.count
     if (color === steel || color === 0x999ba9 || color === charcoal || color === 0xc3c6c8) {
-      metals.push([vertexCount,geo.attributes.position.count,5])
+      metals.push([vertexCount, count, 5])
     }
-    vertexCount += geo.attributes.position.count
-    const rgb = new THREE.Color(color)
-    const colors = new Float32Array(geo.attributes.position.count * 3)
-    for (let i = 0; i < colors.length; i += 3) rgb.toArray(colors, i)
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    pieces.push(geo.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z))
+    pieces.push({ geo, color, x, y, z, angle, sx, sy, sz })
+    vertexCount += count
+    indexCount += geo.index?.count ?? count
   }
   const box = (c, x, y, z, w, h, d, rz = 0) => {
     const radius = (c === steel || c === 0x999ba9) ? .008 : c === charcoal && z < 0 ? .005 : 0
-    const shape = radius ? new RoundedBoxGeometry(w,h,d,1,radius) : new THREE.BoxGeometry(w,h,d)
-    // Rounded boxes are non-indexed by default. Preserve the index-based
-    // closed-door draw range across the mixed geometry batch.
-    if (!shape.index) shape.setIndex(Array.from({ length: shape.attributes.position.count }, (_,i) => i))
-    add(shape,c,x,y,z,0,0,rz)
+    if (radius) add(new RoundedBoxGeometry(w,h,d,1,radius), c, x, y, z, rz)
+    else add(cube, c, x, y, z, rz, w, h, d)
   }
   const sphere = (c, x, y, z, rx, ry = rx, rz = rx, a = 0) =>
-    add(new THREE.SphereGeometry(1, 12, 8).scale(rx, ry, rz), c, x, y, z, 0, 0, a)
-  const cylinder = (c, x, y, z, rt, rb, h) =>
-    add(new THREE.CylinderGeometry(rt, rb, h, 14), c, x, y, z)
+    add(ball, c, x, y, z, a, rx, ry, rz)
+  const cylinder = (c, x, y, z, rt, rb, h) => {
+    const ratio = rt / rb
+    if (!cylinders.has(ratio)) cylinders.set(ratio, new THREE.CylinderGeometry(ratio, 1, 1, 14))
+    add(cylinders.get(ratio), c, x, y, z, 0, rb, h, rb)
+  }
   function finish(name, mat = material) {
-    const geo = mergeGeometries(pieces)
-    for (const piece of pieces) piece.dispose()
+    const positions = new Float32Array(vertexCount * 3)
+    const normals = new Float32Array(positions.length)
+    const colors = new Float32Array(positions.length)
+    const indices = vertexCount < 65535 ? new Uint16Array(indexCount) : new Uint32Array(indexCount)
+    const rgb = new THREE.Color()
+    let v = 0, i = 0
+    for (const { geo, color, x, y, z, angle, sx, sy, sz } of pieces) {
+      const p = geo.attributes.position.array, n = geo.attributes.normal.array
+      const sin = Math.sin(angle), cos = Math.cos(angle)
+      const index = geo.index?.array, count = index?.length ?? p.length / 3
+      // Rounded panels are unindexed. Keep their identity indices in order
+      // so the closed-door draw range still ends just before the first bin.
+      for (let j = 0; j < count; j++) indices[i++] = v / 3 + (index ? index[j] : j)
+      rgb.setHex(color)
+      for (let j = 0; j < p.length; j += 3, v += 3) {
+        const px = p[j] * sx, py = p[j+1] * sy
+        positions[v] = x + px * cos - py * sin
+        positions[v+1] = y + px * sin + py * cos
+        positions[v+2] = z + p[j+2] * sz
+        // Inverse-transpose for the nonuniform scales, then rotate about Z.
+        const nx = n[j] / sx, ny = n[j+1] / sy, nz = n[j+2] / sz
+        const length = Math.sqrt(nx*nx + ny*ny + nz*nz) || 1
+        normals[v] = (nx * cos - ny * sin) / length
+        normals[v+1] = (nx * sin + ny * cos) / length
+        normals[v+2] = nz / length
+        rgb.toArray(colors, v)
+      }
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    geo.setIndex(new THREE.BufferAttribute(indices, 1))
     const mesh = new THREE.Mesh(geo, mat)
     mesh.name = name
     if (metals.length && mat === material) finishAppliance(mesh,metals)
     return mesh
   }
-  return { add, box, sphere, cylinder, finish,
-    get indexCount() { return pieces.reduce((n, p) => n + p.index.count, 0) },
-  }
+  return { add, box, sphere, cylinder, finish, get indexCount() { return indexCount } }
 }
 
 function food(b) {
@@ -197,7 +228,7 @@ function door(side) {
     // opaque door batch. Rotate the ink and magnet about the paper centre.
     const print = (shape, color, dx, dy, z) => b.add(shape, color,
       local + dx*Math.cos(rotation) - dy*Math.sin(rotation),
-      y + dy*Math.cos(rotation) + dx*Math.sin(rotation), z, 0, 0, rotation)
+      y + dy*Math.cos(rotation) + dx*Math.sin(rotation), z, rotation)
     const band = (paint, dx, dy, z, w, h) =>
       print(new THREE.PlaneGeometry(w,h).rotateY(Math.PI),paint,dx,dy,z)
     const spot = (paint, dx, dy, z, r) =>
@@ -249,6 +280,44 @@ function door(side) {
   return pivot
 }
 
+// A scene SpotLight toggled by the doors changes the light count for every
+// lit shader in the apartment. Keep the same cone, falloff and Three.js BRDF
+// local to the fridge. The only changing input is the lamp power uniform.
+function cabinetLighting(power) {
+  const materials = new Map()
+  const tint = new THREE.Color(0xffe8be)
+  const angle = Math.PI * 0.43
+  return mesh => {
+    if (!mesh.isMesh || mesh.material.isMeshBasicMaterial) return
+    const source = mesh.material
+    if (!materials.has(source)) {
+      const lit = source.clone()
+      lit.customProgramCacheKey = () => source.customProgramCacheKey() + ':refrigerator'
+      lit.onBeforeCompile = (shader, renderer) => {
+        source.onBeforeCompile(shader, renderer)
+        shader.uniforms.fridgePower = power
+        shader.fragmentShader = 'uniform float fridgePower;\n' + shader.fragmentShader.replace(
+          '#include <lights_fragment_end>', `
+          #include <lights_fragment_end>
+          if (fridgePower > 0.) {
+            vec3 lamp = (viewMatrix * vec4(${fridge.x}, 1.96, ${fridge.z + 0.36}, 1.)).xyz;
+            vec3 axis = normalize(mat3(viewMatrix) * vec3(0., 1.19, .08));
+            vec3 incident = lamp - geometryPosition;
+            directLight.direction = normalize(incident);
+            float cone = getSpotAttenuation(${Math.cos(angle)}, ${Math.cos(angle * 0.62)}, dot(axis, directLight.direction));
+            directLight.color = vec3(${tint.r.toFixed(6)}, ${tint.g}, ${tint.b})
+              * (fridgePower * cone * getDistanceAttenuation(length(incident), 1.36, 2.));
+            directLight.visible = cone > 0.;
+            RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+          }
+        `)
+      }
+      materials.set(source, lit)
+    }
+    mesh.material = materials.get(source)
+  }
+}
+
 export function createRefrigerator(scene) {
   const root = new THREE.Group()
   root.name = 'Refrigerator'
@@ -270,20 +339,21 @@ export function createRefrigerator(scene) {
   body.castShadow = true
   const doors = [-1, 1].map(door)
   // Keep the cabinet, prompts and collision planes live while closed.
-  // The large interior batches are needed only once the doors separate.
+  // Stock the hidden shelves in idle time or on demand if opened sooner.
+  const light = new THREE.Uniform(0)
+  const illuminate = cabinetLighting(light)
   let shelves
   function stock() {
     if (!shelves) {
       shelves = interior()
+      shelves.traverse(illuminate)
       shelves.visible = false
       root.add(shelves)
     }
     return shelves
   }
-  const light = new THREE.SpotLight(0xffe8be, 0, 1.36, Math.PI * 0.43, 0.38, 2)
-  light.position.set(0, 1.96, 0.36)
-  light.target.position.set(0, 0.77, 0.28)
-  root.add(body, ...doors, light, light.target)
+  root.add(body, ...doors)
+  root.traverse(illuminate)
   scene.add(root)
   // Door sweep follows the player's collision solver. When closed these
   // narrow bounds stay within the existing refrigerator footprint.
@@ -311,18 +381,20 @@ export function createRefrigerator(scene) {
     const angle = Math.PI * 0.5 * THREE.MathUtils.smoothstep(progress, 0, 1)
     const inside = progress > 0.001
     if (inside || shelves) stock().visible = inside
-    for (const [i, pivot] of doors.entries()) {
-      const [panel, bins] = pivot.children
+    const sin = Math.sin(angle), cos = Math.cos(angle)
+    for (let i = 0; i < doors.length; i++) {
+      const pivot = doors[i], obstacle = obstacles[i]
+      const panel = pivot.children[0], bins = pivot.children[1]
       bins.visible = inside
       panel.geometry.setDrawRange(0, bins.visible ? Infinity : panel.userData.closedIndexCount)
       const side = i * 2 - 1
       pivot.rotation.y = -side * angle
-      const x = fridge.x + pivot.position.x - side * (0.25 * Math.cos(angle) + 0.065 * Math.sin(angle))
-      const z = fridge.z - 0.25 * Math.sin(angle)
-      Object.assign(obstacles[i], { x, z, w: Math.cos(angle) * 0.50 + 0.12 + 0.13 * Math.sin(angle), d: Math.sin(angle) * 0.50 + 0.12 })
+      obstacle.x = fridge.x + pivot.position.x - side * (0.25 * cos + 0.065 * sin)
+      obstacle.z = fridge.z - 0.25 * sin
+      obstacle.w = cos * 0.50 + 0.12 + 0.13 * sin
+      obstacle.d = sin * 0.50 + 0.12
     }
-    light.visible = inside
-    light.intensity = 0.22 * THREE.MathUtils.smoothstep(progress, 0, 0.42)
+    light.value = 0.22 * THREE.MathUtils.smoothstep(progress, 0, 0.42)
     root.updateMatrixWorld(true)
   }
   pose()
@@ -335,11 +407,14 @@ export function createRefrigerator(scene) {
       ray = target
     }
     if (!ray.intersectsBox(direct ? caseBounds : promptBounds)) {
-      if (!progress || !doors.some((d, i) => {
-        inverse.copy(d.matrixWorld).invert()
+      if (!progress) return null
+      let hit = false
+      for (let i = 0; !hit && i < doors.length; i++) {
+        inverse.copy(doors[i].matrixWorld).invert()
         local.copy(ray).applyMatrix4(inverse)
-        return !!local.intersectBox(hitBoxes[i], point)
-      })) return null
+        hit = !!local.intersectBox(hitBoxes[i], point)
+      }
+      if (!hit) return null
     }
     return open ? closePrompt : openPrompt
   }
@@ -362,5 +437,5 @@ export function createRefrigerator(scene) {
     const next = instant ? Number(open) : THREE.MathUtils.clamp(progress + (open ? 1 : -1) * dt / 0.55, 0, 1)
     if (next !== progress) { progress = next; pose() }
   }
-  return { root, doors, get shelves() { return stock() }, light, obstacles, nearby, toggle, activate, update, get open() { return open }, get progress() { return progress } }
+  return { root, doors, prepare: stock, get shelves() { return stock() }, light, obstacles, nearby, toggle, activate, update, get open() { return open }, get progress() { return progress } }
 }

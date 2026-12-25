@@ -1121,19 +1121,24 @@ export function createCompanion(scene) {
   return update
 }
 
-// The seated desk camera faces away from the kitchen. Keep just the
-// visibility anchor until the island or its reflection enters view.
+// Build once during apartment setup, or on first sight after a direct
+// garage launch. Animation still requires a visible island or reflection.
 export function kitchenCompanion(scene) {
   const anchor = new T.Group()
   anchor.name = 'Companion'
   scene.add(anchor)
   let animate
-  return (time, dt, reflection) => {
-    if (!anchor.visible && !reflection) return
+  function prepare() {
     if (!animate) {
       animate = createCompanion(anchor)
       anchor.children[0].name = 'Seated typist'
     }
+  }
+  function update(time, dt, reflection) {
+    if (!anchor.visible && !reflection) return
+    prepare()
     animate(time, dt)
   }
+  update.prepare = prepare
+  return update
 }

@@ -37,7 +37,7 @@ test('typing reaches the key plane with alternating hands and clears it during b
   for (const digits of contacts) assert.equal(digits.size,4)
 })
 
-test('the kitchen rig is built only on first sight and survives room transitions', () => {
+test('the kitchen rig can still build on first sight after a direct garage launch', () => {
   const scene = new THREE.Scene()
   const tick = kitchenCompanion(scene)
   const anchor = scene.getObjectByName('Companion')
@@ -52,4 +52,21 @@ test('the kitchen rig is built only on first sight and survives room transitions
   tick(3,.016,false)
   assert.equal(anchor.children.length,1)
   assert.equal(anchor.children[0],rig)
+})
+
+test('preparing the kitchen before walking does not animate hidden hands or rebuild the rig', () => {
+  const scene = new THREE.Scene()
+  const tick = kitchenCompanion(scene)
+  const anchor = scene.getObjectByName('Companion')
+  anchor.visible = false
+  tick.prepare()
+  const rig = anchor.children[0]
+  const hand = rig.getObjectByName('Companion hand')
+  const pose = hand.morphTargetInfluences.slice()
+  tick.prepare()
+  tick(3, .016, false)
+  assert.deepEqual(hand.morphTargetInfluences, pose)
+  tick(4, .016, true)
+  assert.equal(anchor.children.length, 1)
+  assert.equal(anchor.children[0], rig)
 })

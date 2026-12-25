@@ -66,6 +66,10 @@ See [the phase 3 benchmarks](PERFORMANCE.md) for the before and after measuremen
 
 Run `npm ci` and `npx playwright install chromium`, then `npm run profile`. The profiler uses fixed weather, a local portfolio stub, a repeatable cat route and seven camera positions. It reports submitted draw calls and triangles per frame, including reflections, for a 390 × 844 touch viewport and a 1440 × 900 desktop viewport. Compare runs using the same browser and drawing buffer sizes. The touch viewport emulates screen dimensions and input. Measuring mobile frame time and battery impact requires a physical phone.
 
+For walking hitches run `PROFILE_WALK=1 PROFILE_GPU=1 PROFILE_CPU=4 PROFILE_DEVICE=phone PROFILE_QUALITY=ultra-low npm run profile`. This compares first and repeat visits to the kitchen, refrigerator, glass and bathroom. It waits 1.1 seconds at the desk before standing. Times measure CPU submission in milliseconds under Chrome throttling, including any driver stalls. The fixed camera traces do not measure display FPS. `over` counts steps above 16.67 ms and `programs` reports the net change in linked programs.
+
+The apartment prepares the seated character and reflected head during loading. Idle time at the desk prepares shelf geometry and shaders without drawing hidden objects. Movement can interrupt preparation, so an immediate turn may still cost more than a repeat visit. Ultra-low uses a 256² vanity at up to 20 Hz in motion and a 96 × 192 cabinet mirror. Low uses 320² and 128 × 256. Exposing new glass overrides the refresh limit. The refrigerator light is local to the appliance.
+
 Set `PROFILE_DETAIL=1` to identify the largest meshes or `PROFILE_SHOTS=/tmp/apartment` to save comparison screenshots. On a computer with Chrome and WebGL timer queries, `PROFILE_GPU=1` also samples GPU time. This excludes browser compositing and input latency. To compare against another checkout with its dependencies installed, run `npm run profile -- ../other-checkout`.
 
 ## Hudson view

@@ -19,7 +19,7 @@ function fixture() {
   const renderer = {
     shadowMap:{needsUpdate:true},
     getDrawingBufferSize:v=>v.set(trace.width,trace.height),
-    setScissor() {}, setScissorTest:on=>{trace.clipped=on},
+    setScissor(rect) { trace.rect = rect }, setScissorTest:on=>{trace.clipped=on},
     getRenderTarget:()=>trace.target,
     setRenderTarget:target=>{trace.target=target},
     clearDepth:()=>{trace.cleared=true},
@@ -187,4 +187,74 @@ test('a slow capture does not force a phone into recapturing on every slow frame
   camera.rotation.y += .4
   draw(1)
   assert.equal(trace.direct,1)
+})
+
+
+test('normal-speed walking permits a cheap recovery frame after a slow capture at every mobile tier',()=>{
+  for (const tier of [0,1,2]) {
+    for (const dt of [.05,1/15,.085]) {
+      const { hudson, camera, draw, trace } = fixture()
+      hudson.userData.tier = tier
+      for (let i=0; i<8; i++) {
+        camera.position.z = .4+i*2.15*dt
+        draw(i*dt)
+      }
+      assert.equal(trace.captures,4)
+      assert.equal(trace.sampled,8)
+      camera.position.z += .32
+      draw(8*dt)
+      assert.equal(trace.captures,5)
+    }
+  }
+})
+
+test('ordinary pans near the window reuse padded pixels while rapid turns bypass the cache',()=>{
+  for (const tier of [0,1,2]) {
+    const { hudson, camera, draw, trace } = fixture()
+    hudson.userData.tier = tier
+    for (let i=0; i<8; i++) {
+      camera.rotation.y = i*.031
+      draw(i/30)
+    }
+    assert.ok(trace.captures<=4)
+    assert.equal(trace.sampled,8)
+    camera.rotation.y += .3
+    draw(8/30)
+    assert.equal(trace.direct,1)
+    draw(9/30)
+    assert.equal(trace.sampled,9)
+  }
+})
+
+test('partial captures clip hidden pixels and never expose stale borders while the visible pane grows',()=>{
+  for (const tier of [0,1,2]) {
+    const { hudson, camera, draw, trace } = fixture()
+    hudson.userData.tier = tier
+    camera.position.set(-2.6,1.62,3)
+    camera.rotation.y = .4
+    draw(0)
+    const target = trace.image
+    assert.ok(target.scissorTest && target.scissor.z < target.width*.6)
+    let resized = false
+    target.addEventListener('dispose',()=>{ resized=true })
+    for (let i=1;i<=45;i++) {
+      camera.rotation.set(.13*Math.sin(i*.1),.4-i*.014,0,'YXZ')
+      camera.position.x += .023
+      draw(i/60)
+      const rect = trace.rect, crop = target.scissor
+      for (const x of [rect.x,rect.x+rect.z]) for (const y of [rect.y,rect.y+rect.w]) {
+        const ray = new T.Vector4(2*x/trace.width-1,2*y/trace.height-1,1,1).applyMatrix4(trace.mapping)
+        const u = (.5+.5*ray.x/ray.w)*target.width
+        const v = (.5+.5*ray.y/ray.w)*target.height
+        assert.ok(u>crop.x && u<crop.x+crop.z && v>crop.y && v<crop.y+crop.w)
+      }
+    }
+    assert.equal(trace.sampled,46)
+    camera.position.z = .5
+    camera.rotation.set(0,0,0)
+    draw(.8)
+    draw(.82)
+    assert.equal(trace.image,target)
+    assert.ok(!resized && !target.scissorTest)
+  }
 })

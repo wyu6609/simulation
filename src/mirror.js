@@ -4,26 +4,43 @@ import { bathroomDoorX } from './pocket.js'
 const x = 7.246, y = 1.635, z = 5.87, halfWidth = 0.605, halfHeight = 0.55
 // Allow for rounding of animation frame timestamps on 30/60/120 Hz screens.
 const activeInterval = 1000 / 30 - 0.5
-const idleInterval = 1000 / 15 - 0.5
+// Shared presets keep the small mirror and vanity on the same schedule.
+// A tier change resizes the existing textures only when they come into view.
+const ultra = { vanity: 256, cabinet: 96, moving: 1000 / 20 - 0.5, idle: 1000 / 10 - 0.5, share: true }
+const low = { vanity: 320, cabinet: 128, moving: activeInterval, idle: 1000 / 12 - 0.5, share: true }
+const mobile = { vanity: 384, cabinet: 160, moving: activeInterval, idle: 1000 / 15 - 0.5, share: true }
+const desktop = { vanity: 640, cabinet: 256, moving: activeInterval, idle: activeInterval, share: false }
+export function mirrorBudget(tier, touch) {
+  return tier === 0 ? ultra : tier === 1 ? low : touch ? mobile : desktop
+}
+
 const bounds = new THREE.Box3(
   new THREE.Vector3(x, y - halfHeight, z - halfWidth),
   new THREE.Vector3(x, y + halfHeight, z + halfWidth),
 )
 
-// Check the horizontal span of the glass at each partition. No second
-// pass when facing the vanity through a solid bedroom or foyer wall.
-export function mirrorInSight(eye, pocket) {
+// Project the jambs onto the glass. A ray must pass through every
+// opening at the same point on the mirror, not just graze each wall
+// somewhere in a wider camera frustum.
+function through(span, eye, wall, from, to) {
+  if (eye.x >= wall) return true
+  const inverse = (x - eye.x) / (wall - eye.x)
+  span.x = Math.max(span.x, eye.z + (from - eye.z) * inverse)
+  span.y = Math.min(span.y, eye.z + (to - eye.z) * inverse)
+  return span.y > span.x
+}
+
+function clipJambs(span, eye, pocket) {
   if (eye.x >= x || (eye.x >= 3.45 && eye.z <= 4.35)) return false
   if (pocket?.closed && eye.x <= bathroomDoorX) return false
-  function through(wall, from, to) {
-    if (eye.x >= wall) return true
-    const fraction = (wall - eye.x) / (x - eye.x)
-    const center = eye.z + (z - eye.z) * fraction
-    return center + halfWidth * fraction > from && center - halfWidth * fraction < to
-  }
-  // A shallow approach must clear both faces of the hallway partition.
-  return through(bathroomDoorX - 0.06, 5.46, 6.52) &&
-    through(bathroomDoorX, 5.46, pocket?.edge ?? 6.4075) && through(3.45, 4.62, 6.38)
+  span.set(z - halfWidth, z + halfWidth)
+  return through(span, eye, bathroomDoorX - 0.06, 5.46, 6.52) &&
+    through(span, eye, bathroomDoorX, 5.46, pocket?.edge ?? 6.4075) && through(span, eye, 3.45, 4.62, 6.38)
+}
+
+const sightline = new THREE.Vector2()
+export function mirrorInSight(eye, pocket) {
+  return clipJambs(sightline, eye, pocket)
 }
 
 // Reflect the eye across the glass. An off-center frustum through the four
@@ -62,8 +79,10 @@ export function aimMirror(camera, eye, cx, cy, cz, angle, w, h, target) {
 // Bound the visible part of the vanity in reflection texture space.
 // Its U axis points toward -Z. For each frustum plane, maximize distance
 // along one axis to obtain a conservative bound on the other.
-function visibleGlass(frustum, size, rect) {
-  let left = 0, right = 1, bottom = 0, top = 1
+function visibleGlass(frustum, size, rect, span) {
+  let left = (z + halfWidth - span.y) / (2 * halfWidth)
+  let right = (z + halfWidth - span.x) / (2 * halfWidth)
+  let bottom = 0, top = 1
   for (const { normal: n, constant } of frustum.planes) {
     const d = n.x * x + n.y * (y - halfHeight) + n.z * (z + halfWidth) + constant
     const a = -2 * halfWidth * n.z, b = 2 * halfHeight * n.y
@@ -82,8 +101,9 @@ function visibleGlass(frustum, size, rect) {
 }
 
 export function createMirror(scene, touch, pocket, fixtures) {
-  const size = touch ? 384 : 640
-  const target = new THREE.WebGLRenderTarget(size, size, { samples: touch ? 0 : 2 })
+  const span = new THREE.Vector2()
+  let size = mirrorBudget(scene.userData.tier, touch).vanity
+  const target = new THREE.WebGLRenderTarget(size, size, { samples: touch || size <= 320 ? 0 : 2 })
   const required = new THREE.Vector4(0, 0, size, size)
   const viewport = target.viewport
   target.texture.repeat.x = -1
@@ -114,10 +134,11 @@ export function createMirror(scene, touch, pocket, fixtures) {
   // tie, then let the older texture go first so neither can starve at low
   // frame rates. A new face needs an image immediately, even on a tie.
   function reserveCabinetPass(now, newFace, swinging) {
+    const { share, moving: movingInterval, idle } = mirrorBudget(scene.userData.tier, touch)
     if (!newFace && now >= lastCabinet && lastCabinet !== -Infinity) {
-      if (now - lastCabinet < (touch && !swinging ? idleInterval : activeInterval)) return false
-      if (touch && surface.visible &&
-          (!covered() || (lastPass <= lastCabinet && now - lastPass >= activeInterval))) return false
+      if (now - lastCabinet < (share && !swinging ? idle : activeInterval)) return false
+      if (share && surface.visible &&
+          (!covered() || (lastPass <= lastCabinet && now - lastPass >= movingInterval))) return false
     }
     lastCabinet = now
     return true
@@ -127,6 +148,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
       surface.visible = false
       return false
     }
+    const { share, moving: movingInterval, idle } = mirrorBudget(scene.userData.tier, touch)
     // Leave the texture on the glass between passes. Ignore only the
     // sub-millimetre residual of the camera bob after walking stops.
     const cached = covered()
@@ -134,14 +156,13 @@ export function createMirror(scene, touch, pocket, fixtures) {
         edge === pocket?.edge && revision === fixtures?.revision && slide === glass?.position.x &&
         !renderer.shadowMap?.needsUpdate) {
       const moving = lastEye.distanceToSquared(eye) >= 1e-10 || (orientation && !lastRotation.equals(orientation))
-      if (touch) {
-        if (lastCabinet === now || now - lastPass < (moving ? activeInterval : idleInterval)) return false
+      if (share) {
+        if (lastCabinet === now || now - lastPass < (moving ? movingInterval : idle)) return false
       } else if (!moving && now - lastPass < activeInterval) return false
     }
-    // Allow small head movements between mobile refreshes. If a fast
-    // turn outruns this margin, fill the entire target for that refresh.
-    const rapid = !cached && surface.visible && now - lastPass < activeInterval
-    const guard = touch ? (rapid ? size : 16) : 2
+    // If a turn exposes uncached texels, expand the guard for this refresh.
+    const rapid = !cached && surface.visible && now - lastPass < movingInterval
+    const guard = scene.userData.tier <= 1 ? (rapid ? size / 4 : 24) : touch ? (rapid ? size : 16) : 2
     surface.visible = false
     const left = Math.max(0, required.x - guard), bottom = Math.max(0, required.y - guard)
     viewport.set(left, bottom, Math.min(size, required.z + guard) - left, Math.min(size, required.w + guard) - bottom)
@@ -166,10 +187,21 @@ export function createMirror(scene, touch, pocket, fixtures) {
     surface.visible = true
     return true
   }
+  function visible(eye, frustum) {
+    if (!frustum.intersectsBox(bounds) || !clipJambs(span, eye, pocket)) return false
+    const next = mirrorBudget(scene.userData.tier, touch).vanity
+    if (!visibleGlass(frustum, next, required, span)) return false
+    if (next !== size) {
+      size = next
+      target.samples = touch || size <= 320 ? 0 : 2
+      target.setSize(size, size)
+      surface.visible = false
+      invalidate()
+    }
+    return true
+  }
   return {
-    surface,
-    visible: (eye, frustum) => frustum.intersectsBox(bounds) && mirrorInSight(eye, pocket) &&
-      visibleGlass(frustum, size, required),
+    surface, visible,
     invalidate,
     release() {
       surface.visible = false

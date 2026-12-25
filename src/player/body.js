@@ -10,7 +10,7 @@ const sole = 0.083
 // Pearl Garage's walker faces local -X. Convert to the camera's -Z
 // convention only at the hips, keeping every joint in the original frame.
 export function createPlayerBody(scene) {
-  const { root, spine, look, left, right } = makeWalker()
+  const { root, spine, look, prepareHead, left, right } = makeWalker()
   const limbs = [left, right]
   scene.add(root)
   const end = new T.Vector3()
@@ -182,7 +182,7 @@ export function createPlayerBody(scene) {
     }
   }
 
-  return function update(camera, state, time, dt, room = scene, awayFromMirror = false) {
+  function update(camera, state, time, dt, room = scene, awayFromMirror = false) {
     // Move the same rig between floors. A teleport is not a stride.
     if (root.parent !== room) {
       room.add(root)
@@ -264,4 +264,6 @@ export function createPlayerBody(scene) {
     }
     return root
   }
+  update.prepareHead = prepareHead
+  return update
 }

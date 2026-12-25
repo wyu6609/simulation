@@ -14,13 +14,12 @@ test('both French doors open around their hinges, with bins and photographs atta
   assert.ok(shelves.getObjectByName('Modeled groceries'))
   assert.ok(shelves.getObjectByName('Glass shelves and crisper'))
   assert.equal(shelves.visible, false)
-  assert.equal(light.intensity, 0)
-  assert.equal(light.visible, false)
+  assert.equal(light.value, 0)
   assert.equal(unit.nearby(front).label, 'Open refrigerator')
   assert.ok(unit.toggle(front))
   unit.update(0.275, front)
   assert.ok(unit.progress > 0 && unit.progress < 1)
-  assert.ok(shelves.visible && light.visible && light.intensity > 0)
+  assert.ok(shelves.visible && light.value > 0)
   assert.ok(doors[0].rotation.y > 0 && doors[1].rotation.y < 0)
   assert.ok(unit.obstacles.every(o => o.d > 0.3))
   unit.update(1, front)
@@ -31,8 +30,7 @@ test('both French doors open around their hinges, with bins and photographs atta
   unit.update(1, front)
   assert.equal(unit.progress, 0)
   assert.equal(shelves.visible, false)
-  assert.equal(light.intensity, 0)
-  assert.equal(light.visible, false)
+  assert.equal(light.value, 0)
 })
 
 test('doors close automatically on leaving and never open through the viewer', () => {
@@ -92,4 +90,52 @@ test('closed doors skip rack contents and glazing, reopening restores the full b
       else assert.ok(drawRange.count > 0 && drawRange.count < index.count / 4)
     }
   }
+})
+
+test('lamp power is local to the appliance and reuses the same shaders and batches across door cycles', () => {
+  const scene = new THREE.Scene()
+  const unit = createRefrigerator(scene)
+  const panel = unit.doors[0].children[0]
+  const material = panel.material
+  assert.equal(unit.root.getObjectByName('Modeled groceries'), undefined)
+  assert.equal(unit.light.value, 0)
+  unit.toggle(front)
+  unit.update(0.1, front)
+  assert.ok(unit.light.value > 0 && unit.light.value < 0.22)
+  const groceries = unit.shelves.getObjectByName('Modeled groceries')
+  const glazing = unit.shelves.getObjectByName('Glass shelves and crisper')
+  assert.equal(glazing.material, unit.doors[0].children[1].material)
+  for (const [mesh, type] of [[panel, 'standard'], [groceries, 'lambert'], [glazing, 'phong']]) {
+    const shader = { ...THREE.ShaderLib[type], uniforms: {} }
+    mesh.material.onBeforeCompile(shader)
+    assert.equal(shader.uniforms.fridgePower, unit.light)
+    assert.match(shader.fragmentShader, /getSpotAttenuation/)
+    if (mesh === panel) assert.ok(shader.uniforms.fibres)
+  }
+  for (const open of [true, false, true]) {
+    if (open !== unit.open) unit.toggle(front)
+    unit.update(1, front)
+    assert.equal(unit.light.value, open ? 0.22 : 0)
+    assert.equal(scene.getObjectByProperty('isLight', true), undefined)
+    assert.equal(panel.material, material)
+    assert.equal(unit.shelves.getObjectByName('Modeled groceries'), groceries)
+  }
+})
+
+test('reusable primitive templates produce valid indices and normals on every batch', () => {
+  const unit = createRefrigerator(new THREE.Scene())
+  unit.toggle(front)
+  unit.update(1, front)
+  unit.root.traverse(mesh => {
+    if (!mesh.isMesh) return
+    const { index, attributes: { position, normal } } = mesh.geometry
+    assert.equal(index.count % 3, 0)
+    assert.ok(index.array.every(i => i < position.count))
+    assert.ok(position.array.every(Number.isFinite))
+    assert.equal(normal.count, position.count)
+    const n = new THREE.Vector3()
+    for (let i = 0; i < normal.count; i++) {
+      assert.ok(Math.abs(n.fromBufferAttribute(normal, i).lengthSq() - 1) < 1e-5)
+    }
+  })
 })

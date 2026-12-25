@@ -151,8 +151,7 @@ export function makeWalker() {
   head.name = 'Player head'
   head.layers.set(1)
   let face
-  function look(pitch, time) {
-    // Build the detailed face on first standing up, off the initial loading path.
+  function prepareHead() {
     if (!face) {
       face = makeDriverHead()
       face.position.set(-0.085, 0.089, 0)
@@ -160,6 +159,9 @@ export function makeWalker() {
       face.traverse((part) => part.layers.set(1))
       head.add(face)
     }
+  }
+  function look(pitch, time) {
+    prepareHead()
     // Counter the walker's shoulder swing to keep the gaze level. In this
     // skeleton a positive rotation around Z lowers the nose.
     head.rotation.set(
@@ -358,5 +360,5 @@ export function makeWalker() {
       lower: elbow.children[1],
     }
   }
-  return { root, spine, look, left: side(1), right: side(-1) }
+  return { root, spine, look, prepareHead, left: side(1), right: side(-1) }
 }

@@ -127,3 +127,29 @@ test('the swinging mirror projects both edges to the render target at oblique an
     }
   }
 })
+
+test('the cabinet skips handle-only views and refreshes resized glass on the very next frame', () => {
+  const scene = new THREE.Scene()
+  const cabinet = createCabinetDoor(scene, true, createMirror(scene, true))
+  const eye = new THREE.Vector3(6.37, 1.62, 6.04)
+  const pane = scene.getObjectByName('Cabinet mirror')
+  const frustum = new THREE.Frustum()
+  // The handle extends past z=5.34 but the closed glass is at z=5.325.
+  frustum.planes[0].setComponents(0, 0, 1, -5.34)
+  const renderer = {
+    shadowMap: { needsUpdate: false },
+    getRenderTarget: () => null, setRenderTarget() {}, render() {},
+  }
+  const draw = now => cabinet.render(renderer, eye, frustum, () => {}, now)
+  assert.ok(!draw(0))
+  assert.equal(pane.material.map, null)
+  frustum.planes[0].constant = -5.32
+  let now = 1
+  for (const [tier, width] of [[0, 96], [1, 128], [2, 160], [0, 96]]) {
+    scene.userData.tier = tier
+    assert.ok(draw(now++))
+    assert.equal(pane.material.map.image.width, width)
+    assert.equal(pane.material.map.image.height, 2 * width)
+    assert.ok(!draw(now++))
+  }
+})

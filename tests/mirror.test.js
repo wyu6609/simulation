@@ -51,7 +51,7 @@ function fixture(touch) {
     assert.equal(target, previous)
     return rendered
   }
-  return { glass, pocket, lights, mirror, eye, facing, renderer, draw }
+  return { scene, glass, pocket, lights, mirror, eye, facing, renderer, draw }
 }
 
 test('parked reflections refresh at 15 Hz on touch and 30 Hz on desktop', () => {
@@ -233,4 +233,55 @@ test('a fast turn refreshes newly exposed vanity texels before the normal mobile
   assert.ok(!draw(0.005, 10))
   assert.ok(draw(0.47, 20))
   assert.ok(!draw(-0.41, 30))
+})
+
+test('safe mode paces reflections without delaying scene changes or newly exposed pixels', () => {
+  const { scene, eye, draw, mirror, lights } = fixture(true)
+  scene.userData.tier = 0
+  for (let i = 0; i < 60; i++) {
+    if (i >= 30) eye.z += 0.001
+    assert.equal(draw(i * 1000 / 60), i % (i < 30 ? 6 : 3) === 0)
+  }
+  lights.revision++
+  assert.ok(draw(990))
+  const camera = new THREE.PerspectiveCamera(64, 390 / 844)
+  camera.position.copy(eye)
+  function turn(yaw, now) {
+    camera.rotation.y = -Math.PI / 2 + yaw
+    camera.updateMatrixWorld()
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    assert.ok(mirror.visible(eye, frustum))
+    return draw(now)
+  }
+  assert.ok(turn(0, 991), 'tier change replaces the full-size backing store')
+  assert.equal(mirror.surface.material.map.image.width, 256)
+  assert.ok(!turn(0.005, 992))
+  assert.ok(turn(0.51, 993))
+  scene.userData.tier = 2
+  assert.ok(turn(0.51, 994))
+  assert.equal(mirror.surface.material.map.image.width, 384)
+})
+
+test('the pocket panel crops the reflected viewport and reopening restores the whole mirror', () => {
+  const { eye, renderer, mirror, pocket, draw } = fixture(true)
+  eye.set(4, 1.62, 5.9)
+  const camera = new THREE.PerspectiveCamera(65, 1.5)
+  camera.position.copy(eye)
+  camera.rotation.y = -Math.PI / 2
+  camera.updateMatrixWorld()
+  const frustum = new THREE.Frustum().setFromProjectionMatrix(
+    new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+  let target
+  const render = renderer.render
+  renderer.render = () => { target = renderer.getRenderTarget(); render() }
+  pocket.edge = 5.92
+  assert.ok(mirror.visible(eye, frustum))
+  assert.ok(draw(0))
+  assert.ok(target.viewport.x > target.width * 0.3 && target.viewport.x < target.width * 0.45)
+  assert.equal(target.viewport.x + target.viewport.z, target.width)
+  pocket.edge = 6.4075
+  assert.ok(mirror.visible(eye, frustum))
+  assert.ok(draw(1))
+  assert.equal(target.viewport.z, target.width)
 })

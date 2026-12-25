@@ -11,23 +11,25 @@ const opening = [
 const projected = opening.map(() => new THREE.Vector4())
 const vp = new THREE.Matrix4()
 const edge = new THREE.Vector4()
+const span = new THREE.Vector4()
+function extend(p) {
+  const x = p.x / p.w, y = p.y / p.w
+  span.x = Math.min(span.x, x)
+  span.y = Math.max(span.y, x)
+  span.z = Math.min(span.z, y)
+  span.w = Math.max(span.w, y)
+}
 export function windowRect(camera, width, height, rect) {
   vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
   for (let i = 0; i < 4; i++) projected[i].copy(opening[i]).applyMatrix4(vp)
-  let left = 1, right = -1, bottom = 1, top = -1
-  function extend(p) {
-    const x = p.x / p.w, y = p.y / p.w
-    left = Math.min(left, x)
-    right = Math.max(right, x)
-    bottom = Math.min(bottom, y)
-    top = Math.max(top, y)
-  }
+  span.set(1,-1,1,-1)
   const near = camera.near
   for (let i = 0; i < 4; i++) {
     const a = projected[i], b = projected[(i + 1) % 4]
     if (a.w >= near) extend(a)
     if ((a.w >= near) !== (b.w >= near)) extend(edge.lerpVectors(a, b, (near - a.w) / (b.w - a.w)))
   }
+  const { x:left, y:right, z:bottom, w:top } = span
   if (right <= left || top <= bottom || right <= -1 || left >= 1 || top <= -1 || bottom >= 1) {
     return rect.set(0, 0, 0, 0)
   }
@@ -44,7 +46,7 @@ export function createWindowPass(renderer, scene, exterior) {
   const far = new THREE.PerspectiveCamera(58, 1, 6, 16000)
   const rect = new THREE.Vector4()
   const size = new THREE.Vector2()
-  let cache
+  let cache, hudson
   function renderWindow(camera) {
     renderer.getDrawingBufferSize(size)
     windowRect(camera, size.x, size.y, rect)
@@ -60,7 +62,7 @@ export function createWindowPass(renderer, scene, exterior) {
     const backdrop = scene.background
     try {
       renderer.shadowMap.needsUpdate = false
-      const hudson = exterior.getObjectByName('Hudson')
+      hudson ??= exterior.getObjectByName('Hudson')
       if (hudson?.userData.lowPower || hudson?.userData.tier===2) cache ??= windowCache(hudson)
       else if (cache) {
         cache.dispose()

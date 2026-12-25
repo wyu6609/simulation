@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { aimMirror } from './mirror.js'
+import { aimMirror, mirrorBudget } from './mirror.js'
 
 const hingeX = 7.216, hingeZ = 5.315, height = 1.645
 const width = 0.476, halfGlass = width / 2 - 0.01
@@ -38,7 +38,6 @@ export function createCabinetDoor(scene, touch, mirror) {
   const camera = new THREE.PerspectiveCamera()
   camera.layers.enable(1)
   const center = new THREE.Vector3()
-  const bounds = new THREE.Box3()
   const aim = new THREE.Ray()
   const point = new THREE.Vector3()
   const inverse = new THREE.Matrix4()
@@ -76,28 +75,41 @@ export function createCabinetDoor(scene, touch, mirror) {
   function render(renderer, eye, frustum, prepare, now) {
     // The solid door follows the bathroom shelves through the doorway.
     // Only skip the reflection when the glass is offscreen or edge-on.
-    if (!door.visible || !frustum.intersectsBox(bounds.copy(doorBounds).applyMatrix4(door.matrixWorld))) {
+    if (!door.visible) {
       pane.visible = false
       return false
     }
     const angle = door.rotation.y
-    const distance = (eye.x - hingeX) * Math.sin(angle) + (eye.z - hingeZ) * Math.cos(angle)
+    const c = Math.cos(angle), s = Math.sin(angle)
+    const distance = (eye.x - hingeX) * s + (eye.z - hingeZ) * c
     if (distance < 0.033) {
       pane.visible = false
       return false
     }
-    const newFace = !pane.visible || renderer.shadowMap.needsUpdate
+    // The handle and back panel can enter view while the glass itself
+    // is still completely behind a frustum plane. Bound its moving rim.
+    center.setFromMatrixPosition(pane.matrixWorld)
+    if (frustum.planes) {
+      for (const plane of frustum.planes) {
+        const n = plane.normal
+        const radius = halfGlass * Math.abs(c * n.x - s * n.z) + 0.4815 * Math.abs(n.y)
+        if (plane.distanceToPoint(center) < -radius - .001) {
+          pane.visible = false
+          return false
+        }
+      }
+    }
+    const size = mirrorBudget(scene.userData.tier, touch).cabinet
+    const newFace = !pane.visible || target?.width !== size || renderer.shadowMap.needsUpdate
     if (!mirror.reserveCabinetPass(now, newFace, progress > 0 && progress < 1)) return false
-    pane.getWorldPosition(center)
     aimMirror(camera, eye, center.x, center.y, center.z, angle, halfGlass, 0.4815)
     if (!target) {
-      const size = touch ? 160 : 256
       target = new THREE.WebGLRenderTarget(size, size * 2)
       target.texture.repeat.x = -1
       target.texture.offset.x = 1
       pane.material.map = target.texture
       pane.material.needsUpdate = true
-    }
+    } else if (target.width !== size) target.setSize(size, size * 2)
     // Avoid a reflected view of a previous frame of the perpendicular mirror.
     const previous = renderer.getRenderTarget()
     const vanityVisible = mirror.surface.visible

@@ -5,6 +5,7 @@ import { createServer } from 'vite'
 import { resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 
+const walking = process.env.PROFILE_WALK==='1'
 const trips = process.env.PROFILE_TRIPS==='1'
 const basement = process.env.PROFILE_GARAGE==='1'
 const portrait = process.env.PROFILE_COMPANION === '1'
@@ -43,10 +44,10 @@ const server = await createServer({
         renderer.info.autoReset = false
         let now = performance.now()
         window.measure = {
-          game, scene, renderer, basement: typeof garage === 'undefined' ? null : garage,
+          game, scene, renderer, fridge:refrigerator, basement: typeof garage === 'undefined' ? null : garage,
           effects: typeof effects === 'undefined' ? null : effects, Object3D: THREE.Object3D,
           outside: typeof outdoorScene === 'undefined' ? null : outdoorScene,
-          step(ms) { renderer.info.reset(); draw(now += ms) }
+          step(ms) { renderer.info.reset(); ${walking ? 'frames.wake(now);' : ''} draw(now += ms) }
         }
       `)
     },
@@ -92,6 +93,7 @@ const views = basement ? {
 }
 try {
   for (const device of ['phone', 'desktop']) {
+    if (process.env.PROFILE_DEVICE && process.env.PROFILE_DEVICE!==device) continue
     const phone = device === 'phone'
     const page = await browser.newPage({
       isMobile: phone, hasTouch: phone, deviceScaleFactor: phone ? 3 : 1,
@@ -124,6 +126,63 @@ try {
     if (basement) await page.waitForFunction(()=>window.measure.basement.active)
     // Exclude the independently timed iframe handoff from pixel comparisons.
     if (process.env.PROFILE_SHOTS) await page.addStyleTag({ content: '#monitor { visibility: hidden !important }' })
+    if (walking) {
+      const throttle = Number(process.env.PROFILE_CPU || 1)
+      const devtools = await page.context().newCDPSession(page)
+      await devtools.send('Emulation.setCPUThrottlingRate',{ rate: throttle })
+      await page.waitForTimeout(1100)
+      await page.keyboard.press('f')
+      const stats = await page.evaluate(async () => {
+        const {renderer,game,step,scene,outside,fridge} = window.measure
+        const {player} = game.state
+        const render = renderer.render
+        const frames = []
+        let mirrors, landscape
+        renderer.render = function (world,view) {
+          if (world===scene && view.layers.isEnabled(1)) mirrors++
+          if (world===outside) landscape++
+          return render.call(renderer,world,view)
+        }
+        const legs = [
+          ['kitchen', [ .76,2.02,1.63,-.26],[-1.89,3.82,2.8,-.11],84],
+          ['fridge', [-1.89,3.82,2.8,-.11],[-2.824,5.59,Math.PI,-.15],58],
+          ['open',[-2.824,5.59,Math.PI,-.15],[-2.824,5.59,Math.PI,-.15],15],
+          ['leave', [-2.824,5.59,Math.PI,-.15],[-1.95,3.45,6.08,-.15],72],
+          ['window',[-1.95,3.45,-.203,-.15],[-1.54,.52,.25,-.66],84],
+          ['vanity',[3.6,5.97,-1.61,-.03],[6.45,5.89,-1.51,-.02],84],
+          ['pan',[6.45,5.89,-1.51,-.02],[6.34,6.13,-.66,.02],36],
+        ]
+        for (let run=0;run<2;run++) for (const [name,a,b,n] of legs) {
+          const rows = []
+          for (let i=0;i<n;i++) {
+            await new Promise(requestAnimationFrame)
+            const u=i/(n-1)
+            player.x=a[0]+u*(b[0]-a[0])
+            player.z=a[1]+u*(b[1]-a[1])
+            player.yaw=a[2]+u*(b[2]-a[2])
+            player.pitch=a[3]+u*(b[3]-a[3])
+            if (name==='open' && !i && !fridge.toggle(player)) throw Error('Cabinet unreachable')
+            mirrors = landscape = 0
+            const programs=renderer.info.programs.length
+            const start=performance.now()
+            step(1000/60)
+            const ms=performance.now()-start
+            rows.push({ms,mirrors,landscape,programs:renderer.info.programs.length-programs,
+              calls:renderer.info.render.calls,tris:renderer.info.render.triangles})
+          }
+          const sorted = rows.map(r=>r.ms).sort((a,b)=>a-b)
+          const sum = key=>rows.reduce((total,r)=>total+r[key],0)
+          frames.push({run,name,p95:+sorted[Math.ceil(n*.95)-1].toFixed(2),max:+sorted.at(-1).toFixed(2),
+            over:sorted.filter(v=>v>16.67).length,programs:sum('programs'),
+            mirrors:sum('mirrors'),landscape:sum('landscape'),calls:Math.round(sum('calls')/n),tris:Math.round(sum('tris')/n)})
+        }
+        return frames
+      })
+      for (const row of stats) console.log(JSON.stringify({device,...row}))
+      if (errors.length) throw Error(errors.join('\n'))
+      await page.close()
+      continue
+    }
     if (trips) {
       await page.evaluate(()=>{
         const {renderer,basement,scene,outside} = window.measure
