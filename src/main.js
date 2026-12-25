@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { createSkyline, loadSkyline } from './skyline.js'
+import { createSkyline } from './skyline.js'
+import { createWindowPass } from './sky/view.js'
 import { createWeather } from './weather.js'
 import { createClock } from './clock.js'
 import { createPrecipitation } from './precipitation.js'
@@ -29,9 +30,14 @@ import { createVisibility } from './visibility.js'
 const view = document.querySelector('#view')
 const loading = document.querySelector('#loading')
 
-function createEnvironment(scene, touch, clock, layers) {
-  const sky = createSkyline(scene, layers)
-  const precipitate = createPrecipitation(scene, touch)
+function createEnvironment(scene, exterior, touch, clock, renderer) {
+  const sky = createSkyline(exterior, renderer, touch)
+  // Particles can pass right outside the glass, inside the distant camera's
+  // near clip. Keep them in the room pass but cull with the same windows.
+  const weatherLayer = new THREE.Group()
+  weatherLayer.name = 'Window weather'
+  scene.add(weatherLayer)
+  const precipitate = createPrecipitation(weatherLayer, touch)
   const getWeather = createWeather()
   clock.onMinute((time) => {
     document.querySelector('#localTime').textContent = 'Jersey City · ' + time
@@ -65,7 +71,7 @@ async function start() {
   const touch = window.matchMedia('(any-pointer: coarse)').matches
   const renderer = new THREE.WebGLRenderer({
     canvas: view,
-    antialias: false,
+    antialias: !touch,
     powerPreference: touch ? 'default' : 'high-performance',
   })
   const camera = new THREE.PerspectiveCamera(58, 1, 0.018, 3000)
@@ -74,11 +80,13 @@ async function start() {
   scene.background = new THREE.Color(0xf7a68c)
   const clock = createClock()
   const portfolio = loadPortfolio()
-  const [textures, layers] = await Promise.all([displays(clock), loadSkyline()])
+  const textures = await displays(clock)
+  const outdoorScene = new THREE.Scene()
+  const renderWindow = createWindowPass(renderer, scene, outdoorScene)
   const exterior = new THREE.Group()
   exterior.name = 'Hudson'
-  scene.add(exterior)
-  const environment = createEnvironment(exterior, touch, clock, layers)
+  outdoorScene.add(exterior)
+  const environment = createEnvironment(scene, exterior, touch, clock, renderer)
   const pocket = createPocket()
   const bedroomPocket = createBedroomPocket()
   sound.setListener(camera, pocket, bedroomPocket)
@@ -97,7 +105,6 @@ async function start() {
   const pets = createCats(scene, Math.random, pocket, bedroomPocket)
   const companion = createCompanion(scene)
   const visibility = createVisibility(scene, desk, exterior, pocket, pets.cats, bedroomPocket)
-  const bathroomCabinet = scene.getObjectByName('Medicine cabinet')
   const typist = scene.getObjectByName('Companion')
   const player = createPlayerBody(scene)
   const light = lightApartment(scene, renderer, touch, fixtures)
@@ -180,8 +187,7 @@ async function start() {
     textures.update(time)
     // The island is also visible through the bathroom doorway in the mirror.
     const inMirror = mirror.visible(camera.position, frustum)
-    const windowVisible = exterior.visible || (!pocket.closed && (inMirror || bathroomCabinet.visible))
-    const outside = environment(time, dt, false, windowVisible)
+    const outside = environment(time, dt, false, exterior.visible)
     light(outside)
     sound.update(game.state, outside, now * 0.001)
     if (typist.visible || (inMirror && !pocket.closed)) companion(time, dt)
@@ -189,7 +195,8 @@ async function start() {
     if (mirror.render(renderer, camera.position, inMirror, visibility.apply, now, camera.quaternion) || cabinetPass) {
       visibility.apply(camera)
     }
-    renderer.render(scene, camera)
+    if (exterior.visible) renderWindow(camera)
+    else renderer.render(scene, camera)
     computer.project(width, height)
   }
   draw(performance.now())

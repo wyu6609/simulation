@@ -7,6 +7,15 @@ import { realpathSync } from 'node:fs'
 
 const gpu = process.env.PROFILE_GPU === '1'
 
+// Supply a deterministic date and an optional WMO code so day, twilight,
+// rain, snow and fog can be compared without changing live settings.
+const clock = process.env.PROFILE_TIME || '2026-04-01T16:00:00Z'
+const code = Number(process.env.PROFILE_WEATHER || 0)
+const forecast = {
+  weather_code: code, cloud_cover: code ? 98 : 15, temperature_2m: code === 75 ? 29 : 60,
+  wind_speed_10m: code ? 9 : 0, wind_direction_10m: 20,
+}
+
 const root = resolve(process.argv[2] || '.')
 const server = await createServer({
   root, logLevel: 'error',
@@ -27,6 +36,7 @@ const server = await createServer({
         let now = performance.now()
         window.measure = {
           game, scene, renderer,
+          outside: typeof outdoorScene === 'undefined' ? null : outdoorScene,
           step(ms) { renderer.info.reset(); draw(now += ms) }
         }
       `)
@@ -60,23 +70,24 @@ try {
     page.on('pageerror', e => errors.push(String(e)))
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
     await page.route('https://api.open-meteo.com/**', route => route.fulfill({
-      json: { current: { weather_code: 0, cloud_cover: 15, temperature_2m: 60 } },
+      json: { current: forecast },
     }))
     await page.route('https://www.yuwilliam.com/**', route => route.fulfill({
       contentType: 'text/html', body: '<!doctype html><title>Profile</title>',
     }))
-    await page.clock.setFixedTime(new Date('2026-04-01T16:00:00Z'))
-    await page.addInitScript(() => {
+    await page.clock.setFixedTime(new Date(clock))
+    await page.addInitScript(current => {
       let seed = 83410
       Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
       localStorage.setItem('simulation:sound', 'off')
-    })
+      localStorage.setItem('simulation:newport-weather:v1', JSON.stringify({ current, at: Date.now() }))
+    }, forecast)
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => window.measure, null, { timeout: 45000 })
     for (const [name, pose] of Object.entries(views)) {
       if (name === 'lounge') await page.keyboard.press('f')
       const report = await page.evaluate(async ({ pose, detail, gpu }) => {
-        const { game, renderer, scene, step } = window.measure
+        const { game, renderer, scene, outside, step } = window.measure
         if (pose) {
           const [x, z, yaw, pitch] = pose
           Object.assign(game.state.player, { x, z, yaw, pitch, y: 1.62 })
@@ -84,7 +95,7 @@ try {
         for (let i = 0; i < 3; i++) step(1000 / 60)
         const draws = []
         const restore = []
-        if (detail) scene.traverse(o => {
+        const record = o => {
           if (!o.geometry) return
           const previous = o.onBeforeRender
           restore.push(() => { o.onBeforeRender = previous })
@@ -92,10 +103,17 @@ try {
             previous.apply(this, args)
             const g = o.geometry
             const tris = Math.min(g.drawRange.count, (g.index || g.attributes.position).count - g.drawRange.start) / 3 * (o.count ?? 1)
-            draws.push([o.name || o.parent?.name || o.material.type, tris])
+            if (o.isMesh) {
+              const instances = g.isInstancedBufferGeometry ? g.instanceCount : 1
+              draws.push([o.name || o.parent?.name || o.material.type, tris * instances])
+            }
             o.onBeforeRender = previous
           }
-        })
+        }
+        if (detail) {
+          scene.traverse(record)
+          outside?.traverse(record)
+        }
         const samples = []
         for (let i = 0; i < 6; i++) {
           step(1000 / 60)

@@ -3,6 +3,7 @@ import { hammocks } from './hammocks.js'
 import { islandCat, islandSeat, typingActivity } from './island.js'
 import { createRoamer } from './roaming.js'
 import { installCatPicking } from './catPicking.js'
+import { catDetail, catIndices } from './catLod.js'
 
 const { sin, cos, PI } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
@@ -63,7 +64,7 @@ const coats = [
 
 // Model in centimetres. Each part uses a single rigid bone, so the face,
 // limbs, moving tail and pet reaction together take just one draw call.
-function buildRig(material) {
+function buildRig(material, indicesFor) {
   const bones = [],
     vertices = [],
     colors = [],
@@ -71,6 +72,7 @@ function buildRig(material) {
     indices = [],
     weights = [],
     triangles = [],
+    spheres = [],
     parts = []
   const color = new THREE.Color()
   function joint(parent) {
@@ -81,10 +83,15 @@ function buildRig(material) {
     return j
   }
 
-  function add(bone, paint, shape) {
+  function add(bone, paint, shape, keepRows = false) {
     const { position: pos, normal } = shape.attributes
     const offset = vertices.length / 3
     const count = shape.index?.count ?? pos.count
+    if (shape instanceof THREE.SphereGeometry) {
+      const { widthSegments: width, heightSegments } = shape.parameters
+      const height = Math.floor(heightSegments)
+      spheres.push({ start: triangles.length, count, offset, width, height, keepRows })
+    }
     parts.push({
       bone: bone.userData.index, start: triangles.length, count,
       bounds: new THREE.Box3().setFromBufferAttribute(pos),
@@ -123,7 +130,8 @@ function buildRig(material) {
 
   function finish(parent) {
     const geo = new THREE.BufferGeometry()
-    geo.setIndex(triangles)
+    const { full, distant } = indicesFor(triangles, spheres)
+    geo.setIndex(full)
     geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
     geo.setAttribute('color', new THREE.Uint16BufferAttribute(colors, 3, true))
     // One rigid influence per vertex. A normalized byte represents 0 and 1
@@ -139,7 +147,7 @@ function buildRig(material) {
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 18, 0), 56)
     installCatPicking(mesh, parts)
     parent.add(mesh)
-    return bones
+    return { bones, setDetail: catDetail(mesh, distant) }
   }
   return { joint, add, oval, line, finish }
 }
@@ -180,7 +188,7 @@ function sculpt(rig, id) {
   }
   const back = new THREE.SphereGeometry(1, 40, 28)
   add(torso, coat, back.scale(ninja ? 11.2 : loki ? 10.7 : 9.6,
-    ninja ? 17.4 : 16.9, ninja || loki ? 9.3 : 8.8).rotateX(PI / 2).translate(0, 0, -1.8))
+    ninja ? 17.4 : 16.9, ninja || loki ? 9.3 : 8.8).rotateX(PI / 2).translate(0, 0, -1.8), true)
   oval(torso, (x, y, z) => mixFur(x, y, z,
     loki ? Math.min(z - 12.5, 3.2 - Math.abs(x), 2.8 - Math.abs(y + 1.1)) :
       z - (ninja ? 6.8 : 10.1) - (ninja ? 0.22 : 0.45) * Math.abs(x) - 0.18 * y),
@@ -483,7 +491,7 @@ function shadowMaterial() {
   return new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
 }
 
-function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve) {
+function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, indicesFor) {
   const root = new THREE.Group()
   const others = []
   const { name, size, width, tilt: headTilt, ear: earAngle } = coats[id]
@@ -492,10 +500,10 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve) 
   const watching = id === 0,
     onIsland = id === 1,
     bellyUp = id === 3
-  const rig = buildRig(material)
+  const rig = buildRig(material, indicesFor)
   const parts = sculpt(rig, id)
   const { torso, head, ears, lids, legs, tail, heart, mouth, tongue } = parts
-  const bones = rig.finish(root)
+  const { bones, setDetail } = rig.finish(root)
   head.scale.x = width
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.64), id === 2 ? contact : contact.clone())
   shadow.rotation.x = -PI / 2
@@ -535,12 +543,14 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve) 
     gaze = watching ? 0.82 : 0,
     elevation = watching ? -0.3 : 0
   function pet() {
+    setDetail()
     // Continue from the current pose on a repeat tap.
     startLove = love
     sincePet = 0
   }
   function carry() {
     if (held || returning || !grounded) return false
+    setDetail()
     held = true
     carriedTime = 0
     sincePet = Infinity
@@ -637,6 +647,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve) 
     tongue.position.set(0, -3.14 - 0.64 * open, 9.54 + 0.76 * lick)
     tongue.scale.setScalar(Math.max(0.001, lick, 0.39 * open))
     if (blend?.(dt)) blend = null
+    setDetail(held || love > 0 ? null : eye)
   }
   function animate(time, dt, eye, t, pose) {
     const atHome = !lowering && !returning
@@ -806,7 +817,8 @@ export function createCats(scene, random = Math.random, pocket, bedroomPocket) {
       `)
   }
   const contact = shadowMaterial()
-  const cats = coats.map((_, id) => makeCat(id, material, contact, random, pocket, bedroomPocket, reserve))
+  const indicesFor = catIndices()
+  const cats = coats.map((_, id) => makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, indicesFor))
   // Active return routes keep their array. Protect both the cat taking
   // off and her landing spot until she has all four paws on the ground.
   function reserve(id, previous, next) {

@@ -112,6 +112,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const chassisBounds = chassis && new THREE.Box3().setFromObject(chassis)
   const hidden = []
   const buildings = exterior.userData.buildings || []
+  const weatherLayer = scene.getObjectByName('Window weather')
   const bedroom = scene.getObjectByName('Bedroom')
   const bathroom = scene.getObjectByName('Bathroom')
   const tub = scene.getObjectByName('Tub slider')
@@ -212,6 +213,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     if (companion) companion.visible = lounge && frustum.intersectsBox(seat) && (!reflected || inReflection(camera.position, seat))
     exterior.visible = (lounge || inBedroom) && frustum.intersectsBox(glass) &&
       (!reflected || inReflection(camera.position, loungeWindow))
+    if (weatherLayer) weatherLayer.visible = exterior.visible
     if (exterior.visible) {
       for (const block of buildings) {
         const bounds = block.boundingBox

@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as THREE from 'three'
+import { createCats } from '../src/cats.js'
+
+const pets = () => createCats(new THREE.Scene(), () => 0.8).cats
+const rig = cat => cat.root.getObjectByProperty('isSkinnedMesh', true)
+const eye = (cat, metres) => cat.root.position.clone().add(new THREE.Vector3(0, 0, metres))
+
+test('distant cats draw fewer triangles using the same coats, bones and stripe rows', () => {
+  const buffers = new Set()
+  for (const cat of pets()) {
+    const mesh = rig(cat)
+    const full = mesh.geometry
+    cat.update(0.1, 0.1, eye(cat, 5))
+    const far = mesh.geometry
+    assert.equal(rig(cat), mesh)
+    assert.equal(far.attributes, full.attributes)
+    assert.ok(far.index.count < 0.4 * full.index.count)
+    buffers.add(full.index)
+    buffers.add(far.index)
+    const { position, skinIndex } = far.attributes
+    const rows = new Set()
+    for (let i = 0; i < far.index.count; i += 3) {
+      const bone = skinIndex.getX(far.index.getX(i))
+      for (let j = i; j < i + 3; j++) {
+        const vertex = far.index.getX(j)
+        assert.ok(vertex < position.count)
+        assert.equal(skinIndex.getX(vertex), bone, 'never bridge separate joints')
+        if (bone === 0) rows.add(position.getZ(vertex))
+      }
+    }
+    // The rotated back's longitudinal rows carry the tabby stripes.
+    for (const i of full.index.array) {
+      if (skinIndex.getX(i) === 0 && position.getZ(i) < 0) assert.ok(rows.has(position.getZ(i)))
+    }
+  }
+  assert.equal(buffers.size, 2, 'the four rigs share their near and far indices')
+})
+
+test('small changes in distance keep the same detail, and pets and pickups restore it immediately', () => {
+  for (const cat of pets()) {
+    const mesh = rig(cat)
+    const full = mesh.geometry
+    cat.update(0.1, 0.1, eye(cat, 2.7))
+    assert.equal(mesh.geometry, full)
+    cat.update(0.2, 0.1, eye(cat, 3.1))
+    const far = mesh.geometry
+    assert.notEqual(far, full)
+    cat.update(0.3, 0.1, eye(cat, 2.7))
+    assert.equal(mesh.geometry, far)
+    cat.update(0.4, 0.1, eye(cat, 2))
+    assert.equal(mesh.geometry, full)
+    cat.update(0.5, 0.1, eye(cat, 4))
+    cat.pet()
+    assert.equal(mesh.geometry, full)
+    cat.update(0.8, 0.3, eye(cat, 4))
+    assert.ok(cat.reacting && mesh.geometry === full)
+    cat.update(3, 2.2, eye(cat, 4))
+    assert.equal(mesh.geometry, far)
+    assert.ok(cat.carry())
+    assert.equal(mesh.geometry, full)
+    cat.update(3.5, 0.5, eye(cat, 5))
+    assert.equal(mesh.geometry, full)
+  }
+})
+
+test('picking a distant cat returns the full-resolution face without changing its render geometry', () => {
+  for (const cat of pets()) {
+    const mesh = rig(cat)
+    const full = mesh.geometry
+    const origin = eye(cat, 3.3)
+    cat.update(0.1, 0.1, origin)
+    cat.root.updateMatrixWorld(true)
+    const far = mesh.geometry
+    const head = mesh.skeleton.bones[1].getWorldPosition(new THREE.Vector3())
+    const ray = new THREE.Raycaster(origin, head.sub(origin).normalize(), 0, 3.75)
+    const hits = []
+    mesh.raycast(ray, hits)
+    assert.ok(hits.length > 0)
+    assert.equal(mesh.geometry, far)
+    mesh.geometry = full
+    const expected = []
+    THREE.SkinnedMesh.prototype.raycast.call(mesh, ray, expected)
+    assert.deepEqual(hits, expected)
+  }
+})

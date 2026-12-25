@@ -1,0 +1,115 @@
+import * as THREE from 'three'
+
+// A reflected eye just below the waterline sees the piers and every
+// illuminated window. There's no need to redraw the static city for each
+// ripple. Re-expose only as the weather or solar weights actually change.
+export function riverCapture(city, sky, river, mobile) {
+  const width = mobile ? 1024 : 2048, height = Math.round(width / 6)
+  const target = new THREE.WebGLRenderTarget(width, height, {
+    minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true,
+  })
+  target.texture.colorSpace = THREE.SRGBColorSpace
+  const camera = new THREE.PerspectiveCamera()
+  const near = 300
+  camera.position.set(0, 2 * river - 1.62, 0)
+  camera.projectionMatrix.makePerspective(-near*1.7, near*1.7, near*.53, near*.02, near, 8200)
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+  const matrix = new THREE.Matrix4()
+  camera.updateMatrixWorld()
+  matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+  const last = new THREE.Vector4(-1, -1, -1, -1)
+  const clear = new THREE.Color()
+  function refresh(renderer) {
+    const { x, z } = sky.phase.value
+    const fog = sky.fog.value, gloom = sky.gloom.value
+    if (Math.max(Math.abs(last.x - x), Math.abs(last.y - z), Math.abs(last.z - fog),
+      Math.abs(last.w - gloom)) < .034) return
+    const previous = renderer.getRenderTarget()
+    const alpha = renderer.getClearAlpha()
+    const shadow = renderer.shadowMap.needsUpdate
+    renderer.getClearColor(clear)
+    try {
+      sky.resolution.value.set(width, height)
+      renderer.shadowMap.needsUpdate = false
+      renderer.setClearColor(0, 0)
+      renderer.setRenderTarget(target)
+      renderer.render(city, camera)
+      last.set(x, z, fog, gloom)
+    } finally {
+      renderer.setRenderTarget(previous)
+      renderer.setClearColor(clear, alpha)
+      renderer.shadowMap.needsUpdate = shadow
+      renderer.getDrawingBufferSize(sky.resolution.value)
+    }
+  }
+  return { texture: target.texture, matrix, refresh }
+}
+
+export function hudson(capture, sky, river) {
+  const material = new THREE.ShaderMaterial({
+    uniforms: { ...sky, reflected: { value: capture.texture }, projector: { value: capture.matrix } },
+    vertexShader: `
+      varying vec3 point;
+      void main() {
+        point = (modelMatrix * vec4(position,1.)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(point,1.);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 point;
+      uniform sampler2D reflected, noiseMap;
+      uniform mat4 projector;
+      uniform vec3 phase, mist;
+      uniform float time, drift, windSpeed, rain, fog, gloom, bearing;
+      void main() {
+        vec3 ray = normalize(point - cameraPosition);
+        float rough = min(1.,windSpeed*.075 + .55*rain);
+        // Overlapping gravity waves and short wind-streaked capillaries.
+        vec2 p = vec2(point.x,point.z*1.6);
+        vec2 flow = vec2(drift*2.,time*.00092);
+        vec2 swell = texture2D(noiseMap, p*.00022 - flow*.53).rg - .5;
+        vec2 chop = texture2D(noiseMap, p*.00096 + flow).gr - .5;
+        vec2 detail = texture2D(noiseMap, p*vec2(.0024,.0046) - flow*2. + swell*.02).rg - .5;
+        vec2 slope = (swell*.23 + chop*.68 + detail*.88) * (.71+rough*.9);
+        slope.y += .08*sin(dot(p,vec2(.046,.13))+time*.82);
+        vec4 clip = projector * vec4(point,1.);
+        vec2 uv = .5 + .5*clip.xy/max(.01,clip.w);
+        float edge = 1. - smoothstep(.41,.5,abs(uv.x-.5));
+        float nearWater = smoothstep(.08,.7,-ray.y);
+        vec2 sampleUV = uv + slope * vec2(.007,.165+nearWater*.45);
+        // Sample with explicit LOD so choppy derivatives cannot blur an
+        // entire tower. A second tap stretches highlights down the river.
+        vec4 city = textureLod(reflected, clamp(sampleUV,0.,1.), .52+rough+nearWater);
+        vec4 trail = textureLod(reflected, vec2(sampleUV.x,.15+.31*abs(slope.y)), 1.5+rough);
+        vec3 base = vec3(.028,.109,.196)*phase.x + vec3(.018,.033,.096)*phase.y
+                  + vec3(.002,.009,.032)*phase.z;
+        vec3 horizon = mix(vec3(.47,.68,.85),vec3(.72,.47,.5),phase.y);
+        horizon = mix(horizon,vec3(.047,.077,.17),phase.z);
+        float fresnel = pow(max(0.,1.+ray.y+.16*slope.y),4.);
+        vec3 water = mix(base,horizon,.19*fresnel);
+        float visible = edge * (1.-smoothstep(.88,1.,sampleUV.y)) * (1.-.9*fog);
+        water = mix(water,city.rgb,visible*city.a*(.32+.5*fresnel));
+        float shine = max(0.,max(trail.r,trail.b)-.11);
+        water += trail.rgb * shine * edge * (1.-nearWater) * (.46+1.1*phase.z)
+               * smoothstep(-.13,.37,slope.y)*(1.-gloom*.84);
+        water *= max(.36,1.+.56*slope.y+.24*detail.y);
+        // Raised rain roughness scatters shore light over many short crests.
+        water += (.007+.02*rain)*smoothstep(.35,.60,detail.x+chop.y*.45);
+        water += .015*vec3(.25,.74,1.)*phase.z*(1.-nearWater);
+        float sun = abs(ray.x - sin(bearing) + slope.x*.13);
+        water += vec3(1.,.81,.57)*exp(-sun*18.)*smoothstep(.18,.5,slope.y)
+               * (.05+.65*phase.y)*(1.-gloom);
+        vec3 haze = sRGBTransferEOTF(vec4(mist,1.)).rgb;
+        water = mix(water,haze, (.066*gloom+fog*.77)*(1.-nearWater*.8));
+        gl_FragColor = vec4(water,1.);
+        #include <colorspace_fragment>
+      }
+    `,
+  })
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(15800, 1800), material)
+  water.name = 'Hudson River'
+  water.position.set(0,river,-350)
+  water.rotation.x = -Math.PI / 2
+  water.renderOrder = 1
+  return water
+}

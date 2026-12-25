@@ -1,0 +1,80 @@
+import * as THREE from 'three'
+import { bedroom } from '../bedroomLayout.js'
+
+// Project the full wall of glass to a conservative scissor rectangle. Clip
+// against the eye plane before dividing, including at grazing angles.
+const opening = [
+  [-3.5, -.04], [bedroom.right + .05, -.04],
+  [bedroom.right + .05, 2.95], [-3.5, 2.95],
+].map(([x, y]) => new THREE.Vector4(x, y, 0, 1))
+const projected = opening.map(() => new THREE.Vector4())
+const vp = new THREE.Matrix4()
+const edge = new THREE.Vector4()
+export function windowRect(camera, width, height, rect) {
+  vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+  for (let i = 0; i < 4; i++) projected[i].copy(opening[i]).applyMatrix4(vp)
+  let left = 1, right = -1, bottom = 1, top = -1
+  function extend(p) {
+    const x = p.x / p.w, y = p.y / p.w
+    left = Math.min(left, x)
+    right = Math.max(right, x)
+    bottom = Math.min(bottom, y)
+    top = Math.max(top, y)
+  }
+  const near = camera.near
+  for (let i = 0; i < 4; i++) {
+    const a = projected[i], b = projected[(i + 1) % 4]
+    if (a.w >= near) extend(a)
+    if ((a.w >= near) !== (b.w >= near)) extend(edge.lerpVectors(a, b, (near - a.w) / (b.w - a.w)))
+  }
+  if (right <= left || top <= bottom || right <= -1 || left >= 1 || top <= -1 || bottom >= 1) {
+    return rect.set(0, 0, 0, 0)
+  }
+  const x = Math.max(0, Math.floor((1 + left) * width / 2) - 2)
+  const y = Math.max(0, Math.floor((1 + bottom) * height / 2) - 2)
+  const x1 = Math.min(width, Math.ceil((1 + right) * width / 2) + 2)
+  const y1 = Math.min(height, Math.ceil((1 + top) * height / 2) + 2)
+  return rect.set(x, y, Math.max(0, x1 - x), Math.max(0, y1 - y))
+}
+
+// Separate depth ranges keep piers and rooftops sharp a kilometre away
+// without compromising the near clip needed for the player's hands.
+export function createWindowPass(renderer, scene, exterior) {
+  const far = new THREE.PerspectiveCamera(58, 1, 6, 16000)
+  const rect = new THREE.Vector4()
+  const size = new THREE.Vector2()
+  return camera => {
+    renderer.getDrawingBufferSize(size)
+    windowRect(camera, size.x, size.y, rect)
+    if (!rect.z || !rect.w) return renderer.render(scene, camera)
+    far.position.copy(camera.position)
+    far.quaternion.copy(camera.quaternion)
+    if (far.aspect !== camera.aspect || far.fov !== camera.fov) {
+      far.aspect = camera.aspect
+      far.fov = camera.fov
+      far.updateProjectionMatrix()
+    }
+    const bake = renderer.shadowMap.needsUpdate
+    const backdrop = scene.background
+    try {
+      renderer.setScissor(rect)
+      renderer.setScissorTest(true)
+      renderer.shadowMap.needsUpdate = false
+      renderer.render(exterior, far)
+    } finally {
+      renderer.setScissorTest(false)
+      renderer.shadowMap.needsUpdate = bake
+    }
+    // Clear the full depth buffer. Pixels outside the scissor are always
+    // covered by the opaque apartment shell or its window trim.
+    renderer.clearDepth()
+    renderer.autoClear = false
+    scene.background = null
+    try {
+      renderer.render(scene, camera)
+    } finally {
+      scene.background = backdrop
+      renderer.autoClear = true
+    }
+  }
+}

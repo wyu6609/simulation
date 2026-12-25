@@ -1,24 +1,16 @@
 import * as THREE from 'three'
-import { cityShader, skyMaterial, cityBand, paletteMaterial } from './atmosphere.js'
+import { createManhattan } from './sky/manhattan.js'
+import { createWaterfront } from './sky/waterfront.js'
+import { createSky, weatherNoise } from './sky/sky.js'
+import { riverCapture, hudson } from './sky/river.js'
 import { createAirTraffic } from './airTraffic.js'
 import { createBoatTraffic } from './boats.js'
-import cloudsUrl from './sky/clouds.png'
-import distantUrl from './sky/distant.png'
-import manhattanUrl from './sky/manhattan.png'
-import waterfrontUrl from './sky/waterfront.png'
 
-// Heights relative to the living-room floor. Cylinders give the distant islands
-// a continuous silhouette, even when looking along the glass from the bedroom.
 // Keep the player and apartment in local metres. The waterfront starts
 // two metres above the river, with 37 residential levels below this one.
 const RIVER = -(2 + 37 * 3.2)
 const SUN = 0.308
-const TAU = 2 * Math.PI
-const ISLAND = 1230
 const BUILDING_SCALE = 1.25
-// The original city artwork spans 4096 x 256 pixels before transparent
-// rows are cropped. Project it at the same scale in the river and the sky.
-const BAND_HEIGHT_PER_RADIUS = (TAU / 16) * BUILDING_SCALE
 
 function bitmap(width, height) {
   const canvas = document.createElement('canvas')
@@ -39,99 +31,6 @@ function pixels(source) {
 function rectangle(ctx, color, x, y, w, h) {
   ctx.fillStyle = color
   ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h))
-}
-
-// Fetch in parallel with the two monitor displays. The rarely needed
-// procedural fallback keeps a missing image from disabling the apartment.
-export async function loadSkyline() {
-  const urls = [cloudsUrl, distantUrl, manhattanUrl, waterfrontUrl]
-  try {
-    return await Promise.all(urls.map(async url => {
-      const image = new Image()
-      image.src = url
-      await image.decode()
-      return image
-    }))
-  } catch {
-    const { paintSkyline } = await import('./sky/paint.js')
-    return paintSkyline()
-  }
-}
-
-function hudson(reflection, sky) {
-  const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(3600, 3600),
-    paletteMaterial({
-      uniforms: {
-        city: { value: reflection },
-        crop: { value: 256 / reflection.image.height },
-        ...sky,
-        radius: { value: ISLAND },
-        bandHeight: { value: ISLAND * BAND_HEIGHT_PER_RADIUS },
-      },
-      vertexShader: `
-        varying vec3 point;
-        void main() {
-          point = (modelMatrix * vec4(position, 1.)).xyz;
-          gl_Position = projectionMatrix * viewMatrix * vec4(point, 1.);
-        }
-      `,
-      fragmentShader: `
-        varying vec3 point;
-        uniform sampler2D city;
-        uniform float radius;
-        uniform float bandHeight;
-        uniform float crop;
-        ${cityShader}
-        float hash(vec2 p) {
-          vec3 p3 = fract(p.xyx * .1031);
-          p3 += dot(p3, p3.yzx + 33.33);
-          return fract((p3.x + p3.y) * p3.z);
-        }
-        void main() {
-          vec3 ray = point - cameraPosition;
-          float dist = max(length(ray.xz), .1);
-          float angle = atan(ray.x,-ray.z);
-          float slope = -ray.y/dist;
-          float line = floor(440. * atan(slope));
-          float flux = hash(vec2(line, 5.));
-          // Slide the pixel ripples sideways without popping whole reflection
-          // samples between unrelated heights on consecutive frames.
-          float current = angle*63. + flux*7. + time*(flux-.5);
-          float cell = floor(current);
-          float wave = mix(hash(vec2(cell, line)), hash(vec2(cell+1., line)),
-                           smoothstep(.72, 1., fract(current)));
-          float light = smoothstep(.02, .4, slope);
-          vec3 farWater = tint(vec3(.56,.83,.96),vec3(.96,.58,.56),vec3(.15,.20,.40));
-          vec3 nearWater = tint(vec3(.13,.46,.69),vec3(.28,.34,.60),vec3(.045,.08,.21));
-          vec3 water = mix(farWater, nearWater, light);
-          vec2 uv = vec2(.5 + angle/6.2831853 + (wave-.5)*.004,
-            (slope * radius + ray.y) / bandHeight + (wave-.5)*.064);
-          vec4 building = texture2D(city, clamp(uv * vec2(1., crop), 0., 1.));
-          vec3 reflected = facade(building.rgb, angle, .5);
-          water = mix(water, reflected, (.59 - phase.z*.04) * building.a);
-          // Break the reflected apartment lights into short, warm streaks.
-          float shore = 1. - smoothstep(.065,.28,slope);
-          float lamps = hash(vec2(floor(angle*55.+.62*wave), 3.));
-          water += vec3(1.,.55,.21)*smoothstep(.7,.98,lamps)*smoothstep(.62,.96,wave)
-            * shore * (.52*phase.z+.26*phase.y) * (1.-fog);
-          float path = abs(angle - bearing) + abs(wave-.5)*.24;
-          water += (wave - .5) * .14;
-          vec3 sparkle = tint(vec3(.94,1.,1.),vec3(1.,.94,.69),vec3(.64,.79,1.));
-          vec3 halo = tint(vec3(.7,.95,1.),vec3(1.,.69,.37),vec3(.32,.42,.76));
-          float clear = (1.-gloom) * (1.-.65*phase.x);
-          water = mix(water, halo, clear*.75*(1.-smoothstep(.02,.32,path)));
-          if (path < .07 + .024*sin(time*2.+flux*11.)) water = mix(water,sparkle,clear);
-          water = mix(water, mist, .48*fog * (1. - light) + .13*gloom);
-          gl_FragColor = paletteOutput(water);
-        }
-      `,
-    }),
-  )
-  water.position.y = RIVER
-  water.renderOrder = 1
-  water.rotation.x = -Math.PI / 2
-  return water
 }
 
 // Add window rows as the towers grow so panes keep their proportions.
@@ -197,7 +96,16 @@ function highRise(random, { name, x, depth, width, length, yaw, style }) {
     colors.set([side, side, 0.24 + 0.76 * side], i * 3)
   }
   walls.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-  const tower = new THREE.Mesh(walls, new THREE.MeshBasicMaterial({ map: pixels(ctx), vertexColors: true }))
+  const glazing = new THREE.MeshBasicMaterial({ map: pixels(ctx), vertexColors: true })
+  // Warm rooms keep their own light as the surrounding glass darkens.
+  glazing.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      vec3 pane = texture2D(map, vMapUv).rgb;
+      float lit = smoothstep(.08,.26,pane.r-pane.b);
+      diffuseColor.rgb = pane * mix(diffuseColor.rgb, vec3(1.05,.92,.78), lit);
+    `)
+  }
+  const tower = new THREE.Mesh(walls, glazing)
   tower.position.y = height / 2
   group.add(tower)
   const parts = []
@@ -403,8 +311,12 @@ function shore(random, buildings) {
   return group
 }
 
-export function createSkyline(scene, [cloudsImage, ...islands]) {
+export function createSkyline(scene, renderer, mobile) {
   const sky = {
+    resolution: { value: new THREE.Vector2() },
+    noiseMap: { value: weatherNoise() },
+    rain: { value: 0 },
+    windSpeed: { value: 0 },
     phase: { value: new THREE.Vector3() },
     time: { value: 0 },
     bearing: { value: SUN },
@@ -414,30 +326,14 @@ export function createSkyline(scene, [cloudsImage, ...islands]) {
     gloom: { value: 0 },
     mist: { value: new THREE.Vector3() },
   }
-  // Preserve the waterfront sequence after baking the first four layers.
+  // Keep the neighboring apartment lights stable across refreshes.
   let seed = 292305094
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
-  const cloudsMap = pixels(cloudsImage)
-  cloudsMap.wrapS = THREE.RepeatWrapping
-  // Both windows face -Z. Keep the original angular grid and the same
-  // texture coordinates, plus a segment beyond each end for grazing views.
-  const arc = new THREE.SphereGeometry(2200, 50, 38, Math.PI - TAU / 96, TAU * 50 / 96, 0, (TAU * 848) / 3072)
-  const uv = arc.attributes.uv
-  for (let i = 0; i < uv.count; i++) uv.setX(i, (23 + 50 * uv.getX(i)) / 96)
-  const dome = new THREE.Mesh(arc, skyMaterial(cloudsMap, sky))
-  dome.scale.x = -1
-  // Populate depth with the room first. Expensive sky and water fragments
-  // can then be rejected behind the monitor, furniture and window frames.
-  dome.renderOrder = 5
-  scene.add(dome)
-  const layers = [1725, ISLAND, 980].map((radius, layer) => {
-    const height = radius * BAND_HEIGHT_PER_RADIUS
-    const map = pixels(islands[layer])
-    const band = cityBand(map, sky, layer, radius, height)
-    band.position.y += RIVER
-    scene.add(band)
-    return map
-  })
+  const city = new THREE.Group()
+  city.name = 'Manhattan shoreline'
+  city.add(createManhattan(sky, RIVER, mobile), createWaterfront(sky, RIVER, mobile))
+  const capture = riverCapture(city, sky, RIVER, mobile)
+  scene.add(createSky(sky), city, hudson(capture, sky, RIVER))
   const boats = createBoatTraffic(scene, RIVER)
   const flights = createAirTraffic(scene, RIVER)
   const surroundings = new THREE.Group()
@@ -461,24 +357,31 @@ export function createSkyline(scene, [cloudsImage, ...islands]) {
   surroundings.add(shore(random, buildings))
   // Shoreline transforms stay fixed as sunlight changes. Keep the ferry
   // lanes and aircraft outside this tree so their transforms remain live.
+  city.updateMatrixWorld(true)
+  city.traverse(obj => {
+    obj.matrixAutoUpdate = false
+    obj.matrixWorldAutoUpdate = false
+  })
   surroundings.updateMatrixWorld(true)
   surroundings.traverse(object => {
     object.matrixAutoUpdate = false
     object.matrixWorldAutoUpdate = false
   })
-  scene.add(hudson(layers[1], sky), surroundings)
+  scene.add(surroundings)
   const ambient = new THREE.Color()
   const materials = []
   surroundings.traverse((obj) => {
     if (obj.isMesh) materials.push([obj.material, obj.material.color.clone()])
   })
   return function update(time, dt, weather, visible = true) {
-    const { day, dusk, night, clouds, fog, wind, rain, snow } = weather
+    const { day, dusk, night, clouds, fog, wind, windSpeed, rain, snow } = weather
     // Time and wind must advance offscreen. Flight and ferry poses are
     // absolute, so they only need evaluating on visible frames.
-    sky.drift.value += (wind * 0.00019 + 0.00004) * dt
+    sky.drift.value += (wind * 0.00013 + 0.00008) * dt
     if (!visible) return
     const gloom = Math.max(fog, rain, snow, THREE.MathUtils.smoothstep(clouds, 0.45, 1))
+    sky.rain.value = rain
+    sky.windSpeed.value = windSpeed
     sky.phase.value.set(day, dusk, night)
     sky.time.value = time
     flights(time, weather)
@@ -490,7 +393,13 @@ export function createSkyline(scene, [cloudsImage, ...islands]) {
       0.81 * day + 0.69 * dusk + 0.26 * night,
       0.88 * day + 0.68 * dusk + 0.42 * night,
     )
-    ambient.setRGB(1 - 0.52 * night - 0.12 * gloom, 1 - 0.42 * night + 0.33 * day, 1 - 0.13 * night + 0.48 * day)
+    renderer.getDrawingBufferSize(sky.resolution.value)
+    capture.refresh(renderer)
+    ambient.setRGB(
+      (day + .39 * dusk + .10 * night) * (1 - .23 * gloom),
+      1.12 * day + .42 * dusk + .15 * night,
+      1.15 * day + .61 * dusk + .28 * night,
+    )
     for (const [material, color] of materials) material.color.copy(color).multiply(ambient)
     boats(time, weather)
   }

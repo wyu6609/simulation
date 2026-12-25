@@ -119,13 +119,17 @@ function buildVessel(name, model, length, beam, wakeLength, uniforms) {
     fragmentShader: `
       varying vec4 paint;
       varying vec3 foam;
-      uniform float time;
+      uniform float time, night;
       void main() {
         gl_FragColor = paint;
         if (foam.z > .5) {
           float t = foam.z - 1.;
           float crest = sin(foam.x*1.1+time*4.+sin(foam.y*1.9)) * sin(foam.x*.46+foam.y*2.+time*2.);
           gl_FragColor.a *= (1.-t) * (.78+.58*crest);
+          // Warm cabin light breaks on the bubbles near the transom.
+          // Stay inside the existing wake so trails turn and fade with it.
+          float trail = night * (1.-smoothstep(0.,.63,t)) * smoothstep(-.52,.75,crest);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.,.47,.12), trail);
         }
         #include <colorspace_fragment>
       }

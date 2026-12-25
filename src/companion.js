@@ -2,6 +2,7 @@
 // https://github.com/wyu6609/pearl-garage/tree/main/src/model
 // passengerHead.js, passengerBody.js and passenger.js.
 import * as T from 'three'
+import { attachDetail, distantGrid, finishSurface } from './companionLod.js'
 import { islandSeat, laptop, islandCat, islandGlance, typingPause, typingActivity } from './island.js'
 const { clamp } = T.MathUtils
 const vec = (...args) => new T.Vector3(...args)
@@ -29,13 +30,17 @@ const camel = 0xbc8150
 
 // Body sections in millimetres, one indexed mesh per joint. The origin of
 // each moving part is its anatomical hinge, not the centre of its geometry.
-function shape(material, draw) {
+function shape(material, draw, fit) {
   const vertices = [],
     colors = [],
-    indices = []
+    indices = [],
+    distant = []
   const tint = new T.Color()
   function patch(color, n, m, sample) {
     const offset = vertices.length / 3
+    // Preserve every horizontal stripe, seam and limb joint. Only the
+    // narrow cord and bracelet tubes can skip longitudinal rings.
+    distantGrid(distant, offset, n, m, n === 48 ? 3 : 2, n === 6 ? 2 : 1)
     for (let j = 0; j <= m; j++) {
       tint.setHex(typeof color === 'function' ? color(j) : color)
       for (let i = 0; i <= n; i++) {
@@ -74,8 +79,8 @@ function shape(material, draw) {
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
+  fit?.(geometry.attributes.position)
+  finishSurface(geometry, indices, distant)
   return new T.Mesh(geometry, material)
 }
 
@@ -89,13 +94,10 @@ function torsoSection(x, y, z) {
   return [x * (0.964 - 0.034 * upper), y - (0.555 - neckHeight) * upper - 0.033 * collar * slope, z * width]
 }
 
-function fitTorso(mesh) {
-  const { position } = mesh.geometry.attributes
+function fitTorso(position) {
   for (let i = 0; i < position.count; i++) {
     position.setXYZ(i, ...torsoSection(position.getX(i), position.getY(i), position.getZ(i)))
   }
-  mesh.geometry.computeVertexNormals()
-  return mesh
 }
 
 // Build the stripes into the same fabric surface as the folds. Extra rings
@@ -481,7 +483,7 @@ function makePassengerBody(face) {
     side: T.DoubleSide,
     roughness: 0.78,
   })
-  spine.add(fitTorso(shape(matte, crewNeck)))
+  spine.add(shape(matte, crewNeck, fitTorso))
   const arm = shape(matte, (loft) =>
     loft([
       [38, 0, 0],
@@ -577,8 +579,12 @@ function makePassengerHead() {
   const skin = 0xeab599
   const batches = new Map()
   function sheet(nx, ny, point, color, finish = 'matte') {
-    if (!batches.has(finish)) batches.set(finish, { points: [], colors: [], ids: [] })
-    const { points, colors, ids } = batches.get(finish)
+    if (!batches.has(finish)) batches.set(finish, { points: [], colors: [], ids: [], distant: [] })
+    const { points, colors, ids, distant } = batches.get(finish)
+    // Keep the eye and mouth contours. The broad cheek surface and loose
+    // locks can also skip alternating rows once smaller than a pixel.
+    const skipRows = nx === 88 || (finish === 'hair' && nx > 1 && nx <= 10)
+    distantGrid(distant, points.length / 3, nx, ny, finish === 'eyes' ? 1 : 2, skipRows ? 2 : 1)
     for (let j = 0; j <= ny; j++) {
       for (let i = 0; i <= nx; i++) {
         const k = points.length / 3
@@ -1108,13 +1114,12 @@ function makePassengerHead() {
     hair: { roughness: 0.57, metalness: 0.1 },
     gold: { roughness: 0.31, metalness: 0.5 },
   }
-  for (const [finish, { points, colors, ids }] of batches) {
+  for (const [finish, { points, colors, ids, distant }] of batches) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(points, 3))
     geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-    geo.setIndex(ids)
     geo.scale(0.001, 0.001, 0.001)
-    geo.computeVertexNormals()
+    finishSurface(geo, ids, distant)
     const mat = new T.MeshStandardMaterial({
       vertexColors: true,
       side: T.DoubleSide,
@@ -1239,6 +1244,7 @@ export function createCompanion(scene) {
   root.name = 'Companion'
   root.position.copy(islandSeat)
   root.rotation.y = islandSeat.yaw
+  root.traverse(attachDetail)
   scene.add(root)
 
   const solve = solver()

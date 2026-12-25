@@ -1,0 +1,66 @@
+import * as THREE from 'three'
+
+// Keep the same vertex samples, colours and bone influences. Join every
+// other meridian and latitude, preserving the seam, poles and winding.
+// Keep all the back's latitudes so narrow tabby stripes don't disappear.
+function distantIndex(triangles, spheres) {
+  const ids = []
+  let next = 0
+  for (const { start, count, offset, width, height, keepRows } of spheres) {
+    while (next < start) ids.push(triangles[next++])
+    next += count
+    const dx = width > 8 ? 2 : 1
+    const dy = keepRows ? 1 : 2
+    for (let y = 0; y < height; y += dy) {
+      const bottom = Math.min(height, y + dy)
+      const row = offset + y * (width + 1)
+      const below = offset + bottom * (width + 1)
+      for (let x = 0; x < width; x += dx) {
+        const right = Math.min(width, x + dx)
+        if (y !== 0) ids.push(row + right, row + x, below + right)
+        if (bottom !== height) ids.push(row + x, below + x, below + right)
+      }
+    }
+  }
+  while (next < triangles.length) ids.push(triangles[next++])
+  return new THREE.Uint16BufferAttribute(ids, 1)
+}
+
+// The four coats have different vertex data but the same topology. Share
+// the immutable element buffers within this scene when the layouts agree.
+export function catIndices() {
+  let full, distant
+  return (triangles, spheres) => {
+    if (!full || triangles.length !== full.count || triangles.some((v, i) => v !== full.array[i])) {
+      full = new THREE.Uint16BufferAttribute(triangles, 1)
+      distant = distantIndex(triangles, spheres)
+    }
+    return { full, distant }
+  }
+}
+
+export function catDetail(mesh, distant) {
+  const near = mesh.geometry
+  const far = new THREE.BufferGeometry()
+  far.attributes = near.attributes
+  far.setIndex(distant)
+  // Interaction uses the original surface, including whiskers and narrow
+  // paws, even at the outer edge of the player's reach.
+  const pick = mesh.raycast
+  mesh.raycast = function (raycaster, hits) {
+    if (this !== mesh || mesh.geometry !== far) return pick.call(this, raycaster, hits)
+    mesh.geometry = near
+    try {
+      pick.call(mesh, raycaster, hits)
+    } finally {
+      mesh.geometry = far
+    }
+  }
+  return eye => {
+    // Hysteresis prevents bobbing and small camera moves switching meshes.
+    const limit = mesh.geometry === far ? 2.5 : 2.9
+    if (mesh.geometry === near || mesh.geometry === far) {
+      mesh.geometry = eye && mesh.parent.position.distanceToSquared(eye) > limit * limit ? far : near
+    }
+  }
+}

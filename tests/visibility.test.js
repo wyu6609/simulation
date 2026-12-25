@@ -17,6 +17,9 @@ function room(pocket, cats, bedroomPocket) {
   createInterior(scene, undefined, pocket, undefined, bedroomPocket)
   createShoeCloset(scene, layout.landingLeft, layout.closetZ)
   createLaundryCloset(scene, layout.landingRight, layout.laundryZ)
+  const weather = new T.Group()
+  weather.name = 'Window weather'
+  scene.add(weather)
   const exterior = new T.Group()
   const { apply } = createVisibility(scene, { solids: [] }, exterior, pocket, cats, bedroomPocket)
   const camera = new T.PerspectiveCamera(64, 390 / 844, 0.018, 3000)
@@ -364,4 +367,16 @@ test('a roaming cat behind the bathroom wall returns when it walks through the d
   camera.updateProjectionMatrix()
   look(0, 2, Math.PI)
   assert.equal(cat.root.visible, true)
+})
+
+test('rain and snow only render in views that include the windows', () => {
+  const { look, shown } = room(createPocket())
+  look(.76, 2.02, 0)
+  assert.ok(shown('Window weather'))
+  look(-2.824, 5.59, Math.PI)
+  assert.ok(!shown('Window weather'))
+  look(6.12, 5.87, -Math.PI/2)
+  assert.ok(!shown('Window weather'))
+  look(6.2, 2, 0)
+  assert.ok(shown('Window weather'))
 })
