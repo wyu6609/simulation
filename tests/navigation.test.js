@@ -245,16 +245,16 @@ test('the foyer keeps two metres clear where the two closets overlap', () => {
   assert.ok(player.x + radius - left >= 2)
 })
 
-test('the sneaker closet remains in reach outside the door sweep', () => {
+test('the shoe closet remains in reach outside the door sweep', () => {
   const { landingLeft, closetZ: z } = layout
   const player = { x: layout.exitX, z, yaw: Math.PI / 2 }
   movePlayer(player, -3, 0, obstacles)
-  at(player, landingLeft + 0.25 + radius, z, 'sneaker closet')
+  at(player, landingLeft + 0.25 + radius, z, 'shoe closet')
   const tap = new THREE.Ray(new THREE.Vector3(player.x, 1.62, z), new THREE.Vector3(-1, 0, 0))
   assert.ok(facingCloset(player) && facingCloset(player, tap))
 })
 
-test('the feeding station fits beside the sneaker closet and leaves a clear path to the exit', () => {
+test('the feeding station fits beside the shoe closet and leaves a clear path to the exit', () => {
   const station = apartment.getObjectByName('Cat feeding station')
   const bounds = new THREE.Box3().setFromObject(station)
   assert.ok(!bounds.isEmpty())

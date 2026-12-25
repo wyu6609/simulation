@@ -13,13 +13,13 @@ test('the closet conceals the shoe collection while shut and reverses without sn
   const contents = scene.getObjectByName('Shoe collection')
   const start = doors.instanceMatrix.array.slice()
   assert.ok(!closet.open && !contents.visible)
-  assert.equal(contents.children.length, 0, 'no sneaker mesh is built on startup')
+  assert.equal(contents.children.length, 0, 'build the organizer only on opening')
   closet.setOpen(true)
   assert.ok(closet.open)
   closet.update(0.22)
   assert.ok(contents.visible)
-  const pairs = contents.getObjectByName('Sneaker pairs')
-  assert.ok(pairs)
+  const organizer = contents.getObjectByName('Hanging shoe organizer')
+  assert.ok(organizer)
   const partial = doors.instanceMatrix.array.slice()
   assert.notDeepEqual(partial, start)
   closet.setOpen(false)
@@ -36,7 +36,7 @@ test('the closet conceals the shoe collection while shut and reverses without sn
   closet.setOpen(true)
   closet.update(1)
   assert.ok(contents.visible)
-  assert.ok(contents.getObjectByName('Sneaker pairs') === pairs, 'reuse the collection on re-entry')
+  assert.ok(contents.getObjectByName('Hanging shoe organizer') === organizer, 'reuse the organizer on re-entry')
 })
 
 test('all folds and pulls stay inside the jambs and out of the hallway path', () => {
@@ -68,38 +68,28 @@ test('all folds and pulls stay inside the jambs and out of the hallway path', ()
   }
 })
 
-test('five reach-in shelves hold 24 pairs of sneakers with one free spot', () => {
+test('five pairs hang in a room-lit organizer clear of the floor and side walls', () => {
   const scene = new THREE.Scene()
   const closet = createShoeCloset(scene, x, z)
   closet.setOpen(true)
   closet.update(1)
   scene.updateMatrixWorld()
-  const collection = scene.getObjectByName('Shoe collection')
-  const pairs = collection.getObjectByName('Sneaker pairs')
-  assert.ok(pairs.isMesh && pairs.material.vertexColors)
-  assert.ok(layout.closetDepth <= 0.6)
-  const ray = new THREE.Raycaster()
-  for (let row = 0; row < 5; row++) {
-    const height = 0.15 + row * 0.30 + 0.05
-    ray.ray.origin.set(layout.exitX, height, z)
-    for (let column = -2; column <= 2; column++) {
-      for (const foot of [-1, 1]) {
-        ray.ray.direction.set(x - 0.2 - layout.exitX, 0, column * 0.31 + foot * 0.06).normalize()
-        const hit = ray.intersectObject(scene)[0]
-        if (!row && !column) {
-          assert.ok(hit?.object !== pairs, 'free spot at the bottom center')
-        } else {
-          assert.ok(hit?.object === pairs, 'both sneakers visible through the open doors')
-          assert.ok(hit.point.x < x && hit.point.x > x - layout.closetDepth, 'feet stay inside the closet')
-        }
-      }
-    }
+  const contents = scene.getObjectByName('Hanging shoe organizer')
+  assert.ok(contents.material.isMeshLambertMaterial)
+  assert.equal(contents.material.emissive.getHex(), 0)
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(-1, 0, 0))
+  function depth(offset, height) {
+    ray.ray.origin.set(x + 0.8, height, z + offset)
+    return x - ray.intersectObject(contents)[0].point.x
   }
-  ray.ray.origin.set(layout.exitX, 1.72, z)
-  for (const offset of [-0.55, -0.26, 0.49]) {
-    ray.ray.direction.set(x - 0.12 - layout.exitX, 0, offset).normalize()
-    const hit = ray.intersectObject(scene)[0]
-    assert.equal(hit.object.name, 'Walnut sneaker shelves')
-    assert.ok(hit.point.x > x - 0.2, 'shoeboxes occupy the high shelf in front of the back panel')
+  for (const [height, center] of [[0.61, 0.195], [0.61, -0.195], [1.11, 0.195], [1.445, 0.195], [1.445, -0.195]]) {
+    for (const foot of [-1, 1]) assert.ok(depth(center + foot * 0.074, height) < 0.31)
+  }
+  assert.ok(depth(-0.195, 1.11) > 0.4, 'one cubby stays empty')
+  assert.ok(depth(0, 0.32) > 0.44, 'no feet or shelves on the floor')
+  for (const side of [-1, 1]) {
+    assert.ok(depth(side * 0.56, 1.11) > 0.44, 'open space beside the organizer')
+    assert.ok(depth(side * 0.56, 2.015) < 0.25, 'rail spans the closet')
+    assert.ok(depth(side * 0.293, 1.88) < 0.23, 'straps run down from the rail')
   }
 })

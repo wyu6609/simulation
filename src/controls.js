@@ -92,7 +92,7 @@ export function setupControls({
       activate: () => unit.setOpen(!open),
     }))
   }
-  const shoePrompts = closetPrompts(closet, 'sneaker closet')
+  const shoePrompts = closetPrompts(closet, 'shoe closet')
   const laundryPrompts = closetPrompts(laundry, 'laundry closet')
   function closetAction(ray) {
     if (facingLaundry(player, ray)) return laundryPrompts[Number(laundry.open)]

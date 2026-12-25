@@ -13,7 +13,7 @@ test('the recessed laundry clears the bathroom and leaves 1.12 metres of wall by
   assert.ok(start > layout.bathBack + 0.12, 'laundry starts beyond the bathroom return')
   assert.ok(Math.abs(layout.exitWall - end - 1.12) < 1e-5)
   assert.ok(start < layout.closetZ - 0.9 && end > layout.closetZ - 0.9 && end < layout.closetZ + 0.9,
-    'part of the laundry opening still faces the sneaker shelves')
+    'part of the laundry opening still faces the hanging organizer')
   assert.ok(!atFrontDoor({ ...eye, z: end, yaw: Math.PI }), 'the whole laundry opening is outside exit range')
 })
 

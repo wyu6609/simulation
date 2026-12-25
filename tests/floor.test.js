@@ -32,7 +32,7 @@ test('walnut boards cover both rooms with one upward-facing surface and mipmappe
   down.ray.origin.set(layout.exitX, 1, layout.exitWall - 0.25)
   assert.equal(down.intersectObject(floor).length, 1, 'walnut runs up to the front door')
   down.ray.origin.set(layout.landingLeft - layout.closetDepth / 2, 1, layout.closetZ)
-  assert.equal(down.intersectObject(floor).length, 1, 'boards continue into the sneaker closet')
+  assert.equal(down.intersectObject(floor).length, 1, 'boards continue into the shoe closet')
   down.ray.origin.set(bedroom.right - 0.45, 1, bedroom.back + 0.5)
   assert.equal(down.intersectObject(floor).length, 0, 'the extension ends at the bedroom wall')
 })
