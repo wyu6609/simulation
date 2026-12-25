@@ -73,15 +73,25 @@ export function panelProjection(geometry, eye) {
   }
 }
 
-export function createComputer(screen, camera, view, sound) {
-  const monitor = document.getElementById('monitor')
+// Start navigating the single frame while the apartment loads. Its load
+// event can precede the first draw on a slow device or a cached return.
+export function loadPortfolio() {
   const frame = document.getElementById('desktopSite')
-  const cursor = document.getElementById('screenCursor')
-  const zoom = document.getElementById('zoom')
-  const game = document.getElementById('game')
   const outer = document.getElementById('portfolio')
   const preview = import.meta.env.DEV && import.meta.env.VITE_DESK_SITE
   const siteOrigin = new URL(preview || outer.href).origin
+  frame.inert = true
+  if (preview) frame.allow = 'fullscreen; geolocation ' + siteOrigin
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
+  frame.src = preview || outer.href
+  return { frame, siteOrigin, loaded }
+}
+
+export function createComputer(screen, camera, view, sound, { frame, siteOrigin, loaded }) {
+  const monitor = document.getElementById('monitor')
+  const cursor = document.getElementById('screenCursor')
+  const zoom = document.getElementById('zoom')
+  const game = document.getElementById('game')
   // The live portfolio is cross-origin. Accept clicks only from this display.
   window.addEventListener('message', (event) => {
     if (event.origin !== siteOrigin || event.source !== frame.contentWindow || event.data !== 'simulation:click') return
@@ -107,12 +117,10 @@ export function createComputer(screen, camera, view, sound) {
 
   // The native page is never reconstructed or duplicated during navigation.
   // Hiding this exact iframe while standing preserves its current URL and scroll.
-  frame.addEventListener('load', () => {
+  loaded.then(() => {
     ready = true
     if (seated && opened) reveal()
   })
-  if (preview) frame.allow = 'fullscreen; geolocation ' + siteOrigin
-  frame.src = preview || outer.href
   function reveal() {
     clearTimeout(delayed)
     visited = true

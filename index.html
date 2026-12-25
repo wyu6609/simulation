@@ -11,6 +11,11 @@
     <title>Simulation | William Yu</title>
     <link rel="icon" href="./sunset.svg" type="image/svg+xml" />
     <link rel="preload" as="image" href="./avatar.webp" />
+    <link rel="preload" as="image" href="./src/sky/clouds.png" />
+    <link rel="preload" as="image" href="./src/sky/manhattan.png" />
+    <link rel="preload" as="image" href="./src/sky/distant.png" />
+    <link rel="preload" as="image" href="./src/sky/waterfront.png" />
+    <link rel="preconnect" href="https://www.yuwilliam.com" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
@@ -18,7 +23,7 @@
       <canvas
         id="view"
         tabindex="0"
-        aria-label="Apartment. Drag to look. Press F to stand up, interact, pick up or put down a cat. Move using WASD or the on-screen joystick. Press E to return to the desk. Press ? for controls."
+        aria-label="Apartment. Drag to look. Press F to interact, E for Desk View or ? for controls."
       ></canvas>
       <div id="monitor" hidden>
         <iframe
@@ -109,33 +114,31 @@
           </div>
           <dl>
             <dt>Look around</dt>
-            <dd>Drag or use arrow keys</dd>
-            <dt>Stand up / Desk View</dt>
-            <dd>Press F to stand up or E to return to the desk while walking. You can also tap the bottom button.</dd>
+            <dd>Drag<span class="keys"> or use arrows</span></dd>
             <dt>Walk</dt>
-            <dd>WASD or touch joystick</dd>
+            <dd><kbd>WASD</kbd><span class="touch">Joystick</span></dd>
+            <dt class="keys">Stand up</dt>
+            <dd class="keys"><kbd>F</kbd></dd>
+            <dt class="keys">Desk View</dt>
+            <dd class="keys"><kbd>E</kbd></dd>
             <dt>Sit or lie down</dt>
-            <dd>Face the couch, empty stool, bed or toilet up close. Tap the prompt or press F. Press F again to get up.</dd>
+            <dd><span class="keys">Face seat or bed <kbd>F</kbd></span><span class="touch">Tap prompt</span></dd>
+            <dt>Doors &amp; lights</dt>
+            <dd><span class="keys">Click or press <kbd>F</kbd></span><span class="touch">Tap up close</span></dd>
+            <dt>Shower &amp; cabinet</dt>
+            <dd><span class="keys">Click</span><span class="touch">Tap</span> the glass</dd>
             <dt>Pet a cat</dt>
-            <dd>Tap or click the cat</dd>
+            <dd><span class="keys">Click</span><span class="touch">Tap</span> the cat</dd>
             <dt>Carry a cat</dt>
-            <dd>Face a cat and tap Pick up or press F. Aim at clear floor, a table, the couch, a tree or an empty hammock. Tap the landing button or press F again. You can still tap doors to open them.</dd>
-            <dt>Slide the shower glass</dt>
-            <dd>Tap the moving pane or its handle from inside the bathroom.</dd>
-            <dt>Medicine cabinet</dt>
-            <dd>Face the narrow mirror beside the sink. Tap the cabinet or press F to open or close it.</dd>
-            <dt>Bedroom and bathroom doors</dt>
-            <dd>Face either doorway from close by. Tap the panel or prompt, or press F. Keep the threshold clear.</dd>
-            <dt>Lights</dt>
-            <dd>Tap a lamp or wall switch up close, or face it and press F. The kitchen switch is beside the countertop plant.</dd>
-            <dt>Use computer</dt>
-            <dd>Click or scroll on screen</dd>
-            <dt>Read portfolio</dt>
-            <dd>Press Z or tap Read portfolio. Use Back to desk to return.</dd>
-            <dt>Resume controls</dt>
-            <dd>Click outside the screen</dd>
-            <dt>Center view</dt>
-            <dd>R</dd>
+            <dd><span class="keys">Pick up or drop <kbd>F</kbd></span><span class="touch">Pick up, aim, drop</span></dd>
+            <dt>Use monitor</dt>
+            <dd><span class="keys">Click</span><span class="touch">Tap</span> or scroll</dd>
+            <dt class="keys">Read portfolio</dt>
+            <dd class="keys"><kbd>Z</kbd></dd>
+            <dt>Leave monitor</dt>
+            <dd><span class="keys">Click</span><span class="touch">Tap</span> outside</dd>
+            <dt class="keys">Center view</dt>
+            <dd class="keys"><kbd>R</kbd></dd>
           </dl>
           <label
             >Look sensitivity

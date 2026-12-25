@@ -3,9 +3,8 @@
 import * as T from 'three'
 import { fleece, fleeceMaterial, knitSleeve, makeFleece, trim } from './driverFleece.js'
 import { makeDriverHead } from './driverHead.js'
-import { makeAirMax } from './airMax.js'
 
-const sock = 0x0d1014
+const sock = 0x17181c
 const denim = 0x2a303c,
   seam = 0x20252f,
   skin = 0xd99e7e
@@ -308,23 +307,25 @@ export function makeWalker() {
       [-433, 41, 38],
     ])
   })
-  const shoe = makeAirMax(material)
   const foot = tailor(material, (loft) => {
+    // A charcoal-black knit, with a snug heel, a broad toe box and a
+    // shallow reinforced seam. The local origin is the floor contact.
     loft(sock, [
-      [35, 36, 34], [4, 46, 37, -5], [-14, 68, 41, -24],
-      [-30, 112, 47, -68], [-45, 132, 50, -89], [-57, 130, 49, -90],
-      [-73, 122, 45, -85], [-80, 88, 30, -68], [-81, 0, 0, -68],
-    ], 0.7)
+      [121, 39, 37], [105, 43, 39], [100, 42, 38, 0, 0, 0.7],
+      [93, 44, 39], [81, 48, 39, -5], [68, 63, 40, -19],
+      [55, 94, 46, -49], [46, 122, 50, -75, 2], [43, 125, 51, -78, 2, 0.65],
+      [40, 130, 51, -83, 2, 1.15], [31, 133, 52, -87, 2, 1.15],
+      [21, 133, 51, -88, 2], [9, 126, 48, -84, 1],
+      [2, 109, 42, -74, 0, 0.72], [0, 101, 37, -73], [0, 0, 0, -73],
+    ], 0.78)
   })
   foot.name = 'sock'
-  foot.visible = false
+  foot.position.y = -0.083
   upper.name = 'upper sleeve'
   lower.name = 'cuff'
   thigh.name = 'thigh'
   calf.name = 'calf'
   palm.name = 'hand'
-  shoe.name = 'Air Max'
-  shoe.position.set(0.055, -0.083, 0)
   const side = (s) => {
     const shoulder = joint(spine, 0, 0.504, 0.194 * s)
     const elbow = joint(shoulder, 0, -0.315, 0)
@@ -338,11 +339,10 @@ export function makeWalker() {
       [wrist, palm],
       [hip, thigh],
       [knee, calf],
-      [ankle, shoe],
       [ankle, foot],
     ]) {
       const copy = mesh.clone()
-      copy.scale.z = mesh === shoe ? 1 : s
+      copy.scale.z = s
       copy.name = (s > 0 ? 'Left ' : 'Right ') + mesh.name
       pivot.add(copy)
     }
@@ -353,8 +353,6 @@ export function makeWalker() {
       hip,
       knee,
       ankle,
-      shoe: ankle.children[0],
-      sock: ankle.children[1],
       hand: wrist.children[0],
       upper: shoulder.children[1],
       lower: elbow.children[1],

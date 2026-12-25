@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
+import { createCats } from '../src/cats.js'
+import { createShoeCloset } from '../src/shoeCloset.js'
+import { layout } from '../src/entryLayout.js'
 import { createInterior } from '../src/interior.js'
-import { createVisibility } from '../src/visibility.js'
+import { belowDesk, createVisibility } from '../src/visibility.js'
 import { alignReflection, mirrorInSight } from '../src/mirror.js'
-import { restSpots } from '../src/navigation.js'
+import { deskChair, restSpots, seatedEyeOffset } from '../src/navigation.js'
 import { createBedroomPocket, createPocket } from '../src/pocket.js'
 
 function room(pocket, cats, bedroomPocket) {
   const scene = new T.Scene()
   createInterior(scene, undefined, pocket, undefined, bedroomPocket)
+  createShoeCloset(scene, layout.landingLeft, layout.closetZ)
   const exterior = new T.Group()
   const { apply } = createVisibility(scene, { solids: [] }, exterior, pocket, cats, bedroomPocket)
   const camera = new T.PerspectiveCamera(64, 390 / 844, 0.018, 3000)
@@ -21,6 +25,58 @@ function room(pocket, cats, bedroomPocket) {
   }
   return { apply, camera, exterior, look, shown }
 }
+
+function bounds(x, y, z, endX, endY, endZ) {
+  return new T.Box3(new T.Vector3(x, y, z), new T.Vector3(endX, endY, endZ))
+}
+
+test('only boxes entirely hidden by the desk surface can be skipped', () => {
+  const eye = new T.Vector3(deskChair.x, 1.229, deskChair.z - seatedEyeOffset)
+  const under = bounds(-0.12, 0, 0.22, 0.12, 0.5, 0.55)
+  assert.ok(belowDesk(eye, under))
+  for (const [edge, axis, value] of [
+    ['min', 'x', -1.7], ['max', 'x', 1.7],
+    ['min', 'z', -0.5], ['max', 'z', 0.67],
+    ['max', 'y', 0.77],
+  ]) {
+    const peekingOut = under.clone()
+    peekingOut[edge][axis] = value
+    assert.ok(!belowDesk(eye, peekingOut), edge + '.' + axis)
+  }
+  assert.ok(!belowDesk(eye.clone().setY(0.72), under))
+  assert.ok(!belowDesk(eye.clone().setZ(0.4), under))
+  assert.ok(!belowDesk(eye.clone().setX(1.9), under))
+})
+
+test('the desk and sill hide separate shoreline sections and restore them when the eye moves', () => {
+  const scene = new T.Scene()
+  const structure = new T.Group()
+  structure.name = 'Apartment'
+  scene.add(structure)
+  const solid = { geometry: { boundingBox: bounds(-0.12, 0, 0.22, 0.12, 0.5, 0.55) } }
+  const exterior = new T.Group()
+  const near = { boundingBox: bounds(-8, -120, -124, 8, -113, -110) }
+  const partial = { boundingBox: bounds(-8, -120, -140, 8, -113, -110) }
+  const far = { boundingBox: bounds(-8, -120, -200, 8, -113, -185) }
+  exterior.userData.buildings = [near, partial, far]
+  const { apply } = createVisibility(scene, { solids: [solid] }, exterior)
+  const camera = new T.PerspectiveCamera(110, 390 / 844, 0.018, 3000)
+  camera.position.set(deskChair.x, 1.229, deskChair.z - seatedEyeOffset)
+  camera.rotation.x = -0.5
+  const frustum = apply(camera)
+  assert.ok(exterior.visible && frustum.intersectsBox(solid.geometry.boundingBox))
+  assert.ok(exterior.userData.buildings.every(block => frustum.intersectsBox(block.boundingBox)))
+  assert.ok(!solid.visible && !far.visible)
+  apply(camera, true)
+  assert.ok(solid.visible, 'include hidden desk objects in the shadow bake')
+  // Move clear of the desk. The far edge of one block just clears the sill.
+  camera.position.x = 2.3
+  apply(camera)
+  assert.ok(!near.visible && partial.visible && far.visible)
+  camera.position.y = 1.62
+  apply(camera)
+  assert.ok(near.visible && partial.visible && far.visible)
+})
 
 test('only a fully closed bathroom door hides the fixtures from the hall', () => {
   const pocket = createPocket()
@@ -41,6 +97,19 @@ test('only a fully closed bathroom door hides the fixtures from the hall', () =>
   pocket.update(0.1, eye)
   look(eye.x, eye.z, -Math.PI / 2)
   assert.ok(shown('Bathroom'))
+})
+
+test('the foyer closet remains visible through the open bathroom doorway', () => {
+  const pocket = createPocket()
+  const { camera, apply, shown } = room(pocket)
+  camera.position.set(5.6, 1.62, 5.5)
+  camera.lookAt(layout.landingLeft, 1.2, layout.closetZ)
+  apply(camera)
+  assert.ok(shown('Shoe closet'))
+  pocket.toggle(camera.position)
+  pocket.update(1, camera.position)
+  apply(camera)
+  assert.ok(!shown('Shoe closet'))
 })
 
 test('both rooms stay visible until the bedroom panel closes completely', () => {
@@ -77,6 +146,70 @@ test('hammock cats outside the portrait view return on turn or reaction', () => 
   cat.reacting = true
   look(0, 1.63, 0)
   assert.ok(root.visible)
+})
+
+test('both hammock rigs clear the phone desk view but still draw on a turn, rotation or mirror pass', () => {
+  const scene = new T.Scene()
+  const cats = createCats(scene).cats.filter(cat => cat.hammock)
+  const { camera, apply } = room(undefined, cats)
+  function visibleRigs(reflected = false) {
+    const frustum = apply(camera, false, reflected)
+    scene.updateMatrixWorld(true)
+    let count = 0
+    for (const { root } of cats) root.traverseVisible(mesh => {
+      if (mesh.isSkinnedMesh && (!mesh.frustumCulled || frustum.intersectsObject(mesh))) count++
+    })
+    return count
+  }
+  // Match the 390 x 844 seated lens, including the monitor's curved edges.
+  camera.position.set(deskChair.x, 1.229, deskChair.z - seatedEyeOffset)
+  camera.rotation.set(-Math.atan2(0.115, 0.785), 0, 0, 'YXZ')
+  camera.fov = 111.37
+  camera.updateProjectionMatrix()
+  assert.equal(visibleRigs(), 0)
+  // Check actual animated vertices, including the tails, against the frame.
+  const point = new T.Vector3()
+  for (const cat of cats) {
+    const mesh = cat.root.getObjectByProperty('isSkinnedMesh', true)
+    for (let t = 0; t < 6; t += 0.5) {
+      cat.update(t, 0.5, camera.position)
+      cat.root.updateMatrixWorld(true)
+      for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+        mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld).project(camera)
+        assert.ok(point.x > 1, 'a hidden cat would be visible at the right edge')
+      }
+    }
+  }
+  camera.rotation.y = -0.07
+  assert.equal(visibleRigs(), 2, 'bring both cats back before their noses enter the view')
+  camera.rotation.y = 0
+  camera.aspect = 844 / 390
+  camera.fov = 62.83
+  camera.updateProjectionMatrix()
+  assert.equal(visibleRigs(), 2)
+  alignReflection(camera, new T.Vector3(6, 1.62, 6.6))
+  assert.equal(visibleRigs(true), 2)
+})
+
+test('held and perched cats use their current positions until back in their hammocks', () => {
+  const cat = createCats(new T.Scene()).cats.find(cat => cat.hammock)
+  const { look } = room(undefined, [cat])
+  const check = visible => {
+    look(0, 1.63, 0)
+    assert.equal(cat.root.visible, visible)
+  }
+  check(false)
+  assert.ok(cat.carry())
+  cat.root.position.set(0, 1.2, 1)
+  check(true)
+  let done = false
+  assert.ok(cat.release(() => ({ walk: 0, sit: 1, phase: 0, done })))
+  cat.root.position.set(0, 0.76, 0.8)
+  cat.update(1, 0.1)
+  check(true)
+  done = true
+  cat.update(2, 0.1)
+  check(false)
 })
 
 test('the shadow bake includes offscreen furniture, then only draw rooms in sight', () => {

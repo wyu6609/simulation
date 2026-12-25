@@ -81,6 +81,6 @@ test('the eye stays clear of the jacket when reclining, reversing and getting up
       }
     }
     assert.ok(camera.position.distanceTo(home) < 1e-6)
-    assert.equal(scene.getObjectByName('Left Air Max').visible, true)
+    assert.equal(scene.getObjectByName('Left sock').visible, true)
   }
 })

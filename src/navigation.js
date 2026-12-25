@@ -1,3 +1,5 @@
+import { layout } from './entryLayout.js'
+
 const radius = 0.2
 export const stepLength = 0.52
 export const walkSpeed = 2.15
@@ -44,7 +46,7 @@ export const restSpots = {
   },
   toilet: {
     id: 'toilet', label: 'Sit on toilet', facing: Math.PI / 2, height: 0.61,
-    view: { x: 6.66, z: 7.46, y: 1.287, yaw: 0.24, pitch: -0.19 },
+    view: { x: 6.66, z: layout.toiletZ, y: 1.287, yaw: 0.24, pitch: -0.19 },
   },
   bed: {
     id: 'bed', label: 'Lie in bed', facing: Math.PI / 2,
@@ -63,7 +65,7 @@ export function nearbyRest(player) {
   if (atCouch(player)) return restSpots.couch
   if (x > 0 && x < 2.2 && z > 3.2 && z < 4.78 && facingTarget(player, 0.806, 4.579))
     return restSpots.stool
-  if (x > 5.3 && x < 6.6 && z > 6.4 && z < 7.96 && facingTarget(player, 6.854, 7.46))
+  if (x > 5.3 && x < 6.6 && Math.abs(z - layout.toiletZ) < 1.06 && facingTarget(player, 6.854, layout.toiletZ))
     return restSpots.toilet
   // Approach either side or the foot, but never trigger through the partition.
   if (x > 3.7 && z < 4.04) {
@@ -80,15 +82,16 @@ export function atCouch({ x, z, yaw }) {
 }
 
 // Stay past the bathroom trim and require the center of the view to hit
-// the oak panel. The angle limit also excludes sideways glances up close.
+// the entry panel. The angle limit excludes sideways glances at the closet.
 export function atFrontDoor({ x, y = 1.62, z, yaw, pitch }) {
-  if (z < 6.56 || z >= 7.51 || Math.abs(x - 4.2) > 0.56) return false
+  const face = layout.exitWall - 0.09
+  if (z < face - 0.95 || z >= face || Math.abs(x - layout.exitX) > 0.56) return false
   const forward = -Math.cos(yaw)
   if (forward < 0.82 || Math.abs(pitch) > 0.85) return false
-  const distance = (7.51 - z) / forward
+  const distance = (face - z) / forward
   const hitX = x - distance * Math.sin(yaw)
   const hitY = y + distance * Math.tan(pitch)
-  return Math.abs(hitX - 4.2) <= 0.56 && hitY > 0 && hitY < 2.22
+  return Math.abs(hitX - layout.exitX) <= 0.56 && hitY > 0 && hitY < 2.22
 }
 
 // Limit step length to avoid tunnelling through thin walls. Resolve axes

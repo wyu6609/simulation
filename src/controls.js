@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { facingCloset } from './entryLayout.js'
 import { advanceGait, atFrontDoor, deskChair, deskSwivel, movePlayer, nearbyRest, restSpots, seatedEyeOffset, steer, walkSpeed } from './navigation.js'
 import { tubTravel } from './tub.js'
 import { setupFullscreen } from './fullscreen.js'
@@ -12,6 +13,7 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils
 const byId = (id) => document.getElementById(id)
 const standing = { x: 0.76, z: 2.02, y: 1.62, yaw: 2.12, pitch: -0.26 }
 const restIcons = {
+  closet: 'M1 1h18v18H1zM3 3v14h6V3zm8 0v14h6V3zM6 9h2v3H6zm6 0h2v3h-2z',
   cabinet: 'M3 1h14v18H3zM5 3v14h10V3zM7 6h6v2H7zm0 6h6v2H7z',
   cat: 'M2 3h2v2h2v2h8V5h2V3h2v12h-2v2H4v-2H2zm3 7v3h2v-3zm8 0v3h2v-3zm-4 3v2h2v-2z',
   lamp: 'M5 2h10l3 9H2zM9 11h2v5h4v2H5v-2h4z',
@@ -23,7 +25,7 @@ const restIcons = {
 }
 
 export function setupControls({
-  view, camera, desk, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet,
+  view, camera, desk, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet, closet,
 }) {
   const controls = byId('controls'),
     pose = byId('pose'),
@@ -78,6 +80,11 @@ export function setupControls({
   }
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
+  const openCloset = { id: 'closet', label: 'Open shoe closet' }
+  const closeCloset = { id: 'closet', label: 'Close shoe closet' }
+  function closetAction(ray) {
+    return facingCloset(player, ray) ? (closet.open ? closeCloset : openCloset) : null
+  }
   const doors = panels.map(({ pocket, panel, label }) => ({
     pocket, panel,
     open: { id: 'door', pocket, label: 'Open ' + label },
@@ -179,6 +186,9 @@ export function setupControls({
       putDown.hidden = false
       prompt = null
       restButton.hidden = true
+      view.focus({ preventScroll: true })
+    } else if (prompt?.id === 'closet') {
+      if (closetAction() === prompt) closet.setOpen(prompt === openCloset)
       view.focus({ preventScroll: true })
     } else if (prompt?.id === 'cabinet') {
       if (cabinet.nearby(player) === prompt) cabinet.toggle()
@@ -293,7 +303,7 @@ export function setupControls({
     cursor.set((x / view.clientWidth) * 2 - 1, 1 - (y / view.clientHeight) * 2)
     ray.setFromCamera(cursor, camera)
     if (walking && !resting) {
-      const action = !carry.cat && cabinet.nearby(player, ray.ray)
+      const action = !carry.cat && (closetAction(ray.ray) ?? cabinet.nearby(player, ray.ray))
       if (action) return action
       const lamp = fixtures.nearby(player, ray.ray)
       if (lamp) return lamp
@@ -349,6 +359,7 @@ export function setupControls({
     const target = !computer.zoomed && !drag.moved && hit(e.clientX, e.clientY)
     drag = null
     if (target?.pet) target.pet()
+    else if (target?.id === 'closet') closet.setOpen(target === openCloset)
     else if (target?.id === 'cabinet') cabinet.toggle()
     else if (target?.id === 'lamp') fixtures.toggle(target.name)
     else if (target?.pocket) target.pocket.toggle(player, catPositions)
@@ -389,6 +400,7 @@ export function setupControls({
   const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
   function update(dt) {
     cabinet.update(dt, reduced.matches)
+    closet.update(reduced.matches ? 1 : dt)
     // Reverse from the current position if the glass is tapped mid-slide.
     if (tubProgress !== Number(tubOpen)) {
       tubProgress = reduced.matches ? Number(tubOpen) : clamp(tubProgress + (tubOpen ? dt : -dt) / 0.56, 0, 1)
@@ -423,14 +435,16 @@ export function setupControls({
       if (!busy && pocket.nearby(player, catPositions)) door = pocket.open ? close : open
     }
     const lamp = busy ? null : fixtures.nearby(player)
-    const hideExit = busy || !!door || !!lamp || !atFrontDoor(player)
-    const target = busy || !hideExit ? null : lamp ?? door ?? cabinet.nearby(player) ?? carry.nearby(player) ?? nearbyRest(player)
+    const shoes = busy ? null : closetAction()
+    const hideExit = busy || !!door || !!lamp || !!shoes || !atFrontDoor(player)
+    const target = busy || !hideExit ? null
+      : lamp ?? door ?? shoes ?? cabinet.nearby(player) ?? carry.nearby(player) ?? nearbyRest(player)
     if (doorExit.hidden !== hideExit) doorExit.hidden = hideExit
     if (target !== prompt) {
       prompt = target
       if (target) {
         restButton.classList.toggle('pickup', target.id === 'cat')
-        restButton.classList.toggle('cabinet', target.id === 'cabinet')
+        restButton.classList.toggle('cabinet', target.id === 'cabinet' || target.id === 'closet')
         restButton.querySelector('span').textContent = target.label
         restButton.querySelector('path').setAttribute('d', restIcons[target.id])
       }

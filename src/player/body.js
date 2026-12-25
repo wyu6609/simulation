@@ -30,7 +30,7 @@ export function createPlayerBody(scene) {
   let wasWalking = false
 
   // Orient adjacent segments in their common parent frame. The hand and
-  // shoe keep their own orientation as the elbow and knee bend.
+  // foot keep their own orientation as the elbow and knee bend.
   function articulate(a, b, c, weight = 1) {
     first.setFromUnitVectors(down, joint.normalize())
     second.setFromUnitVectors(down, direction.normalize())
@@ -44,7 +44,7 @@ export function createPlayerBody(scene) {
     const rest = 1 - speed
     const stool = resting === restSpots.stool
     const floor = (1 - standing) * (stool ? 0.23 : resting === restSpots.toilet ? 0.014 : 0)
-    // Widen the stance for a shuffle. Limit inward travel so the shoes
+    // Widen the stance for a shuffle. Limit inward travel so the feet
     // never cross when moving sideways or reversing a diagonal.
     const spread = 0.137 + 0.057 * Math.abs(sideways) * speed
     const lateral = clamp(sideways * stride, 0.081 - spread, spread - 0.081)
@@ -152,7 +152,7 @@ export function createPlayerBody(scene) {
     const offset = 0.204 * cos(angle) - 0.665 * sin(angle) + 0.102 * sin(2 * angle)
     root.rotation.set(0, facing - PI / 2, -angle, 'YXZ')
     root.position.set(camera.position.x + offset * sin(facing),
-      lerp(0.902, 0.812, amount), camera.position.z + offset * cos(facing))
+      lerp(0.902, 0.816, amount), camera.position.z + offset * cos(facing))
     spine.rotation.set(0, 0, lerp(0.035, 0.13, amount) + 0.004 * sin(time * 1.45))
     look(camera.rotation.x - angle, time)
     for (const limb of limbs) {
@@ -212,13 +212,6 @@ export function createPlayerBody(scene) {
     speed = free ? gait.pace : 0
     if (speed < 0.001) speed = 0
     const inBed = resting === restSpots.bed
-    const socks = inBed && seated > 0.02
-    if (left.sock.visible !== socks) {
-      for (const limb of limbs) {
-        limb.shoe.visible = !socks
-        limb.sock.visible = socks
-      }
-    }
     if (inBed && seated > 0) return recline(camera, time, facing, seated)
 
     const phase = (gait.steps / 2) % 1
@@ -239,7 +232,7 @@ export function createPlayerBody(scene) {
       const side = limb === left ? 1 : -1
       const step = (phase + (side === 1 ? 0 : 0.5)) % 1
       const swing = Math.max(0, 2 * step - 1)
-      // During stance the shoe travels back exactly as far as the camera
+      // During stance the foot travels back exactly as far as the camera
       // travels forward. Swing it clear of the floor on the return.
       const stride = free ? gait.stride * stepLength * (step < 0.5 ? 0.5 - 2 * step : smoothstep(swing, 0, 1) - 0.5) : 0
       // Shift weight onto each foot in turn as we step away from the chair.

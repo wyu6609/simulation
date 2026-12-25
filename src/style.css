@@ -494,11 +494,38 @@ dialog .row button {
 }
 dl {
   display: grid;
-  gap: 14px 6px;
-  grid-template-columns: auto auto;
+  gap: 11px 8px;
+  align-items: center;
+  grid-template-columns: auto 1fr;
   border-block: 1px solid #fff2d23d;
-  padding: 20px 0;
+  padding: 16px 0;
   font-size: 13px;
+}
+dl kbd {
+  display: inline-block;
+  font-size: 12px;
+  padding: 1px 5px 2px;
+}
+dl .touch {
+  display: none;
+}
+@media (any-pointer: coarse) {
+  dl .keys, dl kbd { display: none; }
+  dl .touch { display: inline; }
+  dialog { padding: 18px; }
+}
+@media (max-height: 780px) {
+  dialog { padding: 14px; }
+  dl { row-gap: 6px; margin-block: 10px; padding-block: 10px; }
+  dialog label { margin-top: 10px; }
+  dialog .conditions { margin-top: 12px; padding-top: 10px; }
+}
+@media (max-height: 500px) and (min-width: 580px) and (any-pointer: coarse) {
+  dialog { max-width: min(94vw, 740px); }
+  dialog form { display: grid; grid-template-columns: 1.2fr 1fr; column-gap: 20px; }
+  dialog .row { grid-column: 1 / -1; }
+  dl { grid-column: 1; grid-row: 2 / span 6; margin-bottom: 0; }
+  dialog form > :is(label, .conditions) { grid-column: 2; }
 }
 dd {
   color: #ddd4ef;

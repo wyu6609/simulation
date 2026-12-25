@@ -1,4 +1,5 @@
 import { MathUtils, Vector3 } from 'three'
+import { layout } from './entryLayout.js'
 import { ground, treeLandings } from './roaming.js'
 import { islandCat } from './island.js'
 import { deskHammocks, perchAt } from './catPerches.js'
@@ -132,7 +133,7 @@ export function createCatReturn(obstacles, doors) {
     }
   }
   function place(x, z, others = []) {
-    if (!Number.isFinite(x) || !Number.isFinite(z) || x < -3.4 || z < 0 || x > 7.35 || z > 8.12) return null
+    if (!Number.isFinite(x) || !Number.isFinite(z) || x < -3.4 || z < 0 || x > 7.35 || z > layout.exitWall) return null
     const p = floor(x, z)
     if (walls.some(box => inside(p, box))) return null
     if (gates.some(g => Math.abs(g.x - x) < 0.5 && z > g.near - 0.28 && z < g.far + 0.28)) return null

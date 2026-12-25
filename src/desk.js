@@ -73,15 +73,32 @@ function workbench(scene, area) {
     ctx.fillStyle = g
     ctx.fillRect(0, 0, 64, 64)
   })
+  const shadows = []
+  const contactMaterial = new THREE.MeshBasicMaterial({ map: contact, transparent: true, depthWrite: false })
   const shadow = (p, x, y, z, w, d) => {
-    const o = label(p, x, y, z, w, d, contact)
+    const o = mesh(p, new THREE.PlaneGeometry(w, d), contactMaterial, x, y, z)
     o.rotation.x = -Math.PI / 2
     o.raycast = () => {}
+    shadows.push(o)
   }
   function bake() {
     // Keep the screen, animated textures and labels separate. A single
     // bounding box spanning the laptop and desk would defeat culling.
     scene.updateMatrixWorld(true)
+    if (shadows.length > 1) {
+      // The keyboard, mouse, speakers, cup and legs all use one radial
+      // mask. Bake their separate footprints into a single transparent draw.
+      const masks = shadows.map(o => {
+        o.removeFromParent()
+        return o.geometry.applyMatrix4(o.matrixWorld)
+      })
+      const contacts = new THREE.Mesh(mergeGeometries(masks), contactMaterial)
+      contacts.name = 'Desk shadows'
+      contacts.raycast = () => {}
+      contacts.matrixAutoUpdate = false
+      scene.add(contacts)
+      for (const mask of masks) mask.dispose()
+    }
     const solids = []
     for (const [name, batch] of batches) {
       const geometries = batch.map((obj) => {
@@ -268,6 +285,44 @@ function monitors(b, maps, [mainPort, leftPort]) {
   return { screen, portrait }
 }
 
+// Taper an octagonal skirt into a flat legend pad. Split the normals at
+// each bevel and close the underside, using 36 triangles per key.
+export function keycapGeometry(width) {
+  const positions = [], indices = []
+  function face(...points) {
+    const start = positions.length / 3
+    for (const point of points) positions.push(...point)
+    for (let i = 2; i < points.length; i++) indices.push(start, start + i - 1, start + i)
+  }
+  function skirt(x, y, z) {
+    const a = x - 0.002, b = z - 0.002
+    return [
+      [-x, y, b], [-a, y, z], [a, y, z], [x, y, b],
+      [x, y, -b], [a, y, -z], [-a, y, -z], [-x, y, -b],
+    ]
+  }
+  const base = skirt(width / 2 - 0.0019, -0.0075, 0.0115)
+  const rim = skirt(width / 2 - 0.003, 0.0052, 0.0104)
+  const x = width / 2 - 0.0052, y = 0.0075, z = 0.0082
+  const top = [[-x, y, z], [x, y, z], [x, y, -z], [-x, y, -z]]
+  for (let i = 0; i < 8; i++) {
+    const next = (i + 1) % 8
+    face(base[i], base[next], rim[next], rim[i])
+  }
+  for (let i = 0; i < 4; i++) {
+    const next = (i + 1) % 4
+    face(rim[i * 2], rim[i * 2 + 1], top[i])
+    face(rim[i * 2 + 1], rim[next * 2], top[next], top[i])
+  }
+  face(...top)
+  face(...base.reverse())
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 // A 65% wireless keyboard. The diffuser, legends and switch plate share
 // one moving color texture. Only the texture offset changes each frame.
 function mechanicalKeyboard(b, p) {
@@ -296,6 +351,7 @@ function mechanicalKeyboard(b, p) {
     [['Shift', 2.25], ...'ZXCVBNM,./', ['Shift', 1.75], '↑', 'End'],
     [['Ctrl', 1.25], ['Win', 1.25], ['Alt', 1.25], ['━', 6.25], 'Alt', 'Fn', 'Ctrl', '←', '↓', '→'],
   ]
+  const caps = new Map()
   const mask = texture(1600, 560, (ctx, w, h) => {
     ctx.fillStyle = 'black'
     ctx.fillRect(0, 0, w, h)
@@ -309,16 +365,9 @@ function mechanicalKeyboard(b, p) {
         const [text, units] = Array.isArray(key) ? key : [key, 1]
         const width = units * 0.025, x = edge + width / 2
         const color = ['Esc', 'Enter', '━'].includes(text) ? 0x414356 : text.length > 1 ? 0x1b1d2a : 0x292c3a
-        const cap = new RoundedBoxGeometry(width - 0.0032, 0.015, 0.0235, 1, 0.0023)
-        const vertices = cap.attributes.position
-        for (let n = 0; n < vertices.count; n++) {
-          const inset = (vertices.getY(n) + 0.0075) / 0.015 * 0.0036
-          vertices.setX(n, vertices.getX(n) * (1 - inset / width))
-          vertices.setZ(n, vertices.getZ(n) * (1 - inset / 0.027))
-        }
-        cap.computeVertexNormals()
+        if (!caps.has(units)) caps.set(units, keycapGeometry(width))
         b.box(board, x, 0.032, z, width - 0.008, 0.005, 0.017, 0x161620)
-        b.put(board, cap, color, x, 0.0395, z)
+        b.put(board, caps.get(units).clone(), color, x, 0.0395, z)
         ctx.font = '700 ' + (text.length > 1 ? 20 : 34) + 'px "IBM Plex Mono", monospace'
         ctx.shadowColor = 'white'
         ctx.shadowBlur = 7

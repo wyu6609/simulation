@@ -6,7 +6,7 @@ import { createPrecipitation } from './precipitation.js'
 import { createInterior } from './interior.js'
 import { createCats } from './cats.js'
 import { createCompanion } from './companion.js'
-import { createComputer } from './computer.js'
+import { createComputer, loadPortfolio } from './computer.js'
 import { createDesk } from './desk.js'
 import { displays } from './displays.js'
 import { setupControls } from './controls.js'
@@ -14,6 +14,8 @@ import { createPlayerBody } from './player/body.js'
 import { createSound } from './sound.js'
 import { createMirror } from './mirror.js'
 import { createCabinetDoor } from './cabinetDoor.js'
+import { createShoeCloset } from './shoeCloset.js'
+import { layout } from './entryLayout.js'
 import { createBedroomPocket, createPocket } from './pocket.js'
 import { createFixtures } from './fixtures.js'
 import { bufferSize, createFrameClock, createResolution } from './resolution.js'
@@ -112,6 +114,7 @@ async function start() {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0xf7a68c)
   const clock = createClock()
+  const portfolio = loadPortfolio()
   const [textures, layers] = await Promise.all([displays(clock), loadSkyline()])
   const exterior = new THREE.Group()
   exterior.name = 'Hudson'
@@ -123,6 +126,7 @@ async function start() {
   const obstacles = createInterior(scene, clock, pocket, fixtures, bedroomPocket)
   const mirror = createMirror(scene, touch, pocket, fixtures)
   const cabinet = createCabinetDoor(scene, touch, mirror)
+  const closet = createShoeCloset(scene, layout.landingLeft, layout.closetZ)
   const desk = createDesk(scene, textures)
   const pets = createCats(scene, Math.random, pocket, bedroomPocket)
   const companion = createCompanion(scene)
@@ -130,11 +134,12 @@ async function start() {
   const typist = scene.getObjectByName('Companion')
   const player = createPlayerBody(scene)
   const light = lightApartment(scene, renderer, touch, fixtures)
-  const computer = createComputer(desk.screen, camera, view, sound)
+  const computer = createComputer(desk.screen, camera, view, sound, portfolio)
   const game = setupControls({
     view, camera, desk, pets, computer, sound, blockers: visibility.blockers,
     tub: scene.getObjectByName('Tub slider'),
     cabinet,
+    closet,
     fixtures,
     doors: [
       { pocket, panel: scene.getObjectByName('Bathroom door'), label: 'bathroom door' },

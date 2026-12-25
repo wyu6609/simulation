@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { cityShader, skyMaterial, cityMaterial } from './atmosphere.js'
+import { createAirTraffic } from './airTraffic.js'
+import { createBoatTraffic } from './boats.js'
 import cloudsUrl from './sky/clouds.png'
 import distantUrl from './sky/distant.png'
 import manhattanUrl from './sky/manhattan.png'
@@ -208,28 +210,6 @@ function highRise(random, x, depth, stories) {
   return group
 }
 
-function ferry() {
-  const ctx = bitmap(96, 21)
-  const rect = (...args) => rectangle(ctx, ...args)
-  for (let i = 0; i < 5; i++) rect('#362f54', 13 + i, 16 + i, 83 - 3 * i, 1)
-  rect('#f57562', 13, 15, 82, 1)
-  rect('#ffe6c6', 18, 10, 68, 5)
-  rect('#ffe6c6', 28, 6, 51, 4)
-  rect('#433456', 25, 5, 55, 1)
-  rect('#433456', 54, 0, 1, 6)
-  rect('#ffd986', 52, 1, 5, 1)
-  for (let i = 20; i < 82; i += 5) {
-    rect('#483761', i, 11, 4, 3)
-    if (i > 29 && i < 76) rect('#483761', i, 7, 4, 3)
-  }
-  rect('#ffebc4', 3, 19, 15, 1)
-  rect('#ffebc4', 0, 20, 18, 1)
-  return new THREE.Mesh(
-    new THREE.PlaneGeometry(32, 7),
-    new THREE.MeshBasicMaterial({ map: pixels(ctx), alphaTest: 0.4 }),
-  )
-}
-
 // The towers on either side are outside the usual desk view. Keep
 // their bounds separate from the waterfront park and two peninsulas.
 function shore(random, buildings) {
@@ -376,7 +356,9 @@ function shore(random, buildings) {
   indices.splice(underside.start, underside.count)
   cube.clearGroups()
   cube.setIndex(indices)
-  batch(cube, blocks)
+  const parkland = batch(cube, blocks)
+  parkland.computeBoundingBox()
+  buildings.push(parkland)
   for (const side of sides) {
     const towers = batch(cube, side)
     towers.computeBoundingBox()
@@ -414,10 +396,12 @@ export function createSkyline(scene, [cloudsImage, ...islands]) {
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
   const cloudsMap = pixels(cloudsImage)
   cloudsMap.wrapS = THREE.RepeatWrapping
-  const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(2200, 96, 38, Math.PI / 2, TAU, 0, (TAU * 848) / 3072),
-    skyMaterial(cloudsMap, sky),
-  )
+  // Both windows face -Z. Keep the original angular grid and the same
+  // texture coordinates, plus a segment beyond each end for grazing views.
+  const arc = new THREE.SphereGeometry(2200, 50, 38, Math.PI - TAU / 96, TAU * 50 / 96, 0, (TAU * 848) / 3072)
+  const uv = arc.attributes.uv
+  for (let i = 0; i < uv.count; i++) uv.setX(i, (23 + 50 * uv.getX(i)) / 96)
+  const dome = new THREE.Mesh(arc, skyMaterial(cloudsMap, sky))
   dome.scale.x = -1
   // Populate depth with the room first. Expensive sky and water fragments
   // can then be rejected behind the monitor, furniture and window frames.
@@ -429,21 +413,34 @@ export function createSkyline(scene, [cloudsImage, ...islands]) {
     // Preserve single-pixel windows instead of blending them into the facade.
     map.minFilter = THREE.NearestFilter
     map.generateMipmaps = false
-    const band = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius, radius, height, 128, 1, true),
-      cityMaterial(map, sky, layer),
-    )
+    const coast = new THREE.CylinderGeometry(radius, radius, height, 66, 1, true, TAU * 31 / 128, TAU * 66 / 128)
+    const uv = coast.attributes.uv
+    for (let i = 0; i < uv.count; i++) uv.setX(i, (31 + 66 * uv.getX(i)) / 128)
+    const band = new THREE.Mesh(coast, cityMaterial(map, sky, layer))
     band.position.y = RIVER + height / 2
     band.renderOrder = 4 - layer
     band.scale.x = -1
     scene.add(band)
     return map
   })
-  const boat = ferry()
+  const boats = createBoatTraffic(scene, RIVER)
+  const flights = createAirTraffic(scene, RIVER)
   const surroundings = new THREE.Group()
   const buildings = []
   scene.userData.buildings = buildings
-  surroundings.add(boat, highRise(random, -77, 74, 18), highRise(random, 91, 90, 15), shore(random, buildings))
+  for (const tower of [highRise(random, -77, 74, 18), highRise(random, 91, 90, 15)]) {
+    tower.boundingBox = new THREE.Box3().setFromObject(tower)
+    buildings.push(tower)
+    surroundings.add(tower)
+  }
+  surroundings.add(shore(random, buildings))
+  // Shoreline transforms stay fixed as sunlight changes. Keep the ferry
+  // lanes and aircraft outside this tree so their transforms remain live.
+  surroundings.updateMatrixWorld(true)
+  surroundings.traverse(object => {
+    object.matrixAutoUpdate = false
+    object.matrixWorldAutoUpdate = false
+  })
   scene.add(hudson(layers[1], sky), surroundings)
   const ambient = new THREE.Color()
   const materials = []
@@ -455,6 +452,7 @@ export function createSkyline(scene, [cloudsImage, ...islands]) {
     const gloom = Math.max(fog, rain, snow, THREE.MathUtils.smoothstep(clouds, 0.45, 1))
     sky.phase.value.set(day, dusk, night)
     sky.time.value = time
+    flights(time, weather)
     sky.drift.value += (wind * 0.00019 + 0.00004) * dt
     sky.clouds.value = clouds
     sky.fog.value = fog
@@ -466,6 +464,6 @@ export function createSkyline(scene, [cloudsImage, ...islands]) {
     )
     ambient.setRGB(1 - 0.52 * night - 0.12 * gloom, 1 - 0.42 * night + 0.33 * day, 1 - 0.13 * night + 0.48 * day)
     for (const [material, color] of materials) material.color.copy(color).multiply(ambient)
-    boat.position.set(((time * 4 + 275) % 640) - 320, RIVER + 3.45 + 0.07 * Math.sin(time * 2), -146)
+    boats(time, weather)
   }
 }

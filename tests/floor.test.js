@@ -21,5 +21,5 @@ test('walnut boards cover both rooms with one upward-facing surface and mipmappe
     assert.equal(position.getY(i), 0)
     area += length * width
   }
-  assert.ok(Math.abs(area - 10.35 * 7.6) < 0.0001)
+  assert.ok(Math.abs(area - (10.35 * 7.6 + 2.2 * 2.34)) < 0.0001)
 })

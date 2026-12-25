@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as THREE from 'three'
 import { createPlayerBody } from '../src/player/body.js'
+import { layout } from '../src/entryLayout.js'
 import { advanceGait, deskChair, deskSwivel, restSpots, seatedEyeOffset, walkSpeed } from '../src/navigation.js'
 
 function setup() {
@@ -44,17 +45,17 @@ test('the chair stays under the hips and the arms keep their walking lengths as 
   }
 })
 
-test('looking down shows both hands and grounded shoes on narrow screens at any heading', () => {
+test('looking down shows both hands and grounded feet on narrow screens at any heading', () => {
   const { camera, state, mesh, frame } = setup()
   state.walking = true
   for (const yaw of [0, 1.17, Math.PI, -Math.PI / 2]) {
     camera.rotation.set(-1.42, yaw, 0, 'YXZ')
     frame()
-    for (const name of ['Left hand', 'Right hand', 'Left Air Max', 'Right Air Max']) {
+    for (const name of ['Left hand', 'Right hand', 'Left sock', 'Right sock']) {
       const bounds = new THREE.Box3().setFromObject(mesh(name), true)
       const center = bounds.getCenter(new THREE.Vector3()).project(camera)
       assert.ok(Math.abs(center.x) < 0.95 && Math.abs(center.y) < 0.95 && Math.abs(center.z) < 1, name)
-      if (name.endsWith('Air Max')) assert.ok(Math.abs(bounds.min.y) < 0.003)
+      if (name.endsWith('sock')) assert.ok(Math.abs(bounds.min.y) < 0.003)
     }
   }
 })
@@ -64,7 +65,7 @@ test('seated hips stay on the stool and toilet when looking to either side', () 
   state.walking = true
   for (const [spot, x, z, seat] of [
     [restSpots.stool, 0.806, 4.579, 0.715],
-    [restSpots.toilet, 6.854, 7.46, 0.505],
+    [restSpots.toilet, 6.854, layout.toiletZ, 0.505],
   ]) {
     state.resting = spot
     state.player = { ...spot.view }
@@ -92,7 +93,7 @@ test('lying on the bed reclines the whole body toward the footboard and getting 
   assert.ok(head.x > 6.2 && head.x < 6.75 && head.y < 1.15)
   assert.ok(hips.y > 0.67 && hips.y < 1 && head.x - hips.x > 0.5)
   for (const side of ['Left', 'Right']) {
-    assert.equal(mesh(side + ' Air Max').visible, false)
+    assert.equal(mesh(side + ' Air Max'), undefined)
     assert.equal(mesh(side + ' sock').visible, true)
     const foot = new THREE.Box3().setFromObject(mesh(side + ' sock'), true)
     assert.ok(foot.min.x > 4.74 && hips.x - foot.max.x > 0.65)
@@ -107,9 +108,8 @@ test('lying on the bed reclines the whole body toward the footboard and getting 
   frame()
   assert.ok(position('Player head').y > 1.5)
   for (const side of ['Left', 'Right']) {
-    assert.equal(mesh(side + ' Air Max').visible, true)
-    assert.equal(mesh(side + ' sock').visible, false)
-    assert.ok(position(side + ' Air Max').y < 0.09)
+    assert.equal(mesh(side + ' sock').visible, true)
+    assert.ok(position(side + ' sock').y < 0.09)
   }
 })
 
@@ -125,7 +125,7 @@ test('a planted foot stays on its mark at slow and full walking speeds', () => {
       frame(i / 60)
       if (i < 40) continue
       const step = Math.floor(state.gait.steps)
-      const foot = position(step % 2 ? 'Right Air Max' : 'Left Air Max')
+      const foot = position(step % 2 ? 'Right sock' : 'Left sock')
       if (lastStep !== step) contact = foot
       assert.ok(Math.abs(foot.y) < 0.003, `speed ${speed}, height ${foot.y}`)
       assert.ok(foot.distanceTo(contact) < 0.002, `speed ${speed}, slip ${foot.distanceTo(contact)}`)
@@ -134,7 +134,7 @@ test('a planted foot stays on its mark at slow and full walking speeds', () => {
   }
 })
 
-test('the shoes stay separated and clear of the floor while shuffling and reversing', () => {
+test('the feet stay separated and clear of the floor while shuffling and reversing', () => {
   const { state, frame, position } = setup()
   state.walking = true
   for (const angle of [0, Math.PI, Math.PI / 4, -Math.PI / 4, Math.PI * 0.75]) {
@@ -144,8 +144,8 @@ test('the shoes stay separated and clear of the floor while shuffling and revers
       state.player.x += Math.cos(angle) * distance
       state.player.z += Math.sin(angle) * distance
       frame(i / 60)
-      const left = position('Left Air Max'), right = position('Right Air Max')
-      assert.ok(right.x - left.x > 0.115, `shoe clearance ${right.x - left.x}`)
+      const left = position('Left sock'), right = position('Right sock')
+      assert.ok(right.x - left.x > 0.115, `foot clearance ${right.x - left.x}`)
       assert.ok(Math.abs(Math.min(left.y, right.y)) < 0.004, `heights ${left.y}, ${right.y}`)
     }
   }
@@ -159,8 +159,8 @@ test('during a stride each arm swings opposite its leg and one foot stays plante
     state.player.z = 2 - i * 0.02
     frame(i / 60)
     if (i < 35) continue
-    const left = position('Left Air Max'),
-      right = position('Right Air Max')
+    const left = position('Left sock'),
+      right = position('Right sock')
     assert.ok(Math.abs(Math.min(left.y, right.y)) < 0.007)
     if (Math.abs(left.z - right.z) < 0.23) continue
     const handDelta = position('Left hand').z - position('Right hand').z

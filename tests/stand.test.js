@@ -62,7 +62,7 @@ test('standing clears the keyboard before rising and keeps the arms at their nor
       assert.equal(mesh(side + ' upper sleeve').scale.y, 1)
       assert.equal(mesh(side + ' cuff').scale.y, 1)
     }
-    const planted = Math.min(position('Left Air Max').y, position('Right Air Max').y)
+    const planted = Math.min(position('Left sock').y, position('Right sock').y)
     assert.ok(Math.abs(planted) < 0.003)
   }
   assert.ok(position('Player').y > 0.89)

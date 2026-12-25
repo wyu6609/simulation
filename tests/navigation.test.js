@@ -96,8 +96,8 @@ test('rest prompts follow the furniture in front of the player, including both s
   for (const [spot, x, z, yaw] of [
     [restSpots.couch, -1.8, 2.3, Math.PI / 2],
     [restSpots.stool, 0.81, 3.82, Math.PI],
-    [restSpots.toilet, 5.94, 6.55, -Math.PI / 2], // approach from the vanity
-    [restSpots.toilet, 5.92, 7.46, -Math.PI / 2],
+    [restSpots.toilet, 5.94, 7.235, -Math.PI / 2], // approaching from the vanity
+    [restSpots.toilet, 5.92, 8.145, -Math.PI / 2],
     [restSpots.bed, 4.12, 2.9, -Math.PI / 2],
     [restSpots.bed, 5.45, 1.12, Math.PI],
     [restSpots.bed, 5.45, 3.75, 0],
@@ -136,11 +136,11 @@ test('walk through the foyer to the bath and back to the chair', () => {
     [1.88, 2.02],
     [1.88, 5.47], // skirt the island
     [4, 5.47],
-    [4, 7.18], // apartment entrance
+    [4, 9.36], // apartment entrance
     [4, 5.99],
     [5.92, 5.99], // enter through the pocket door
-    [5.92, 7.46], // approach the toilet
-    [5.92, 7.88], // pass both trays
+    [5.92, 8.145], // approach the toilet
+    [5.92, 8.78], // pass both trays
     [5.92, 5.99],
     [1.88, 5.99],
     [1.88, 2.02],
@@ -203,14 +203,15 @@ test('the vanity meets the plumbing return and leaves the tub and glass complete
   }
 })
 
-test('1.4 m hallway has room to approach both sides of the larger front door', () => {
-  const player = { x: 4.2, z: 7.1, yaw: Math.PI, pitch: -0.13 }
+test('the 2.2 m landing leaves 1.95 m clear even when both closet doors fold out', () => {
+  const player = { x: 3.8, z: 9.3, yaw: Math.PI, pitch: -0.13 }
+  assert.ok(atFrontDoor(player))
   walk(player, -2, 0, 30)
   const left = player.x - radius
-  assert.ok(atFrontDoor(player))
+  assert.ok(!atFrontDoor(player))
   walk(player, 2, 0, 30)
-  assert.ok(atFrontDoor(player))
-  assert.ok(Math.abs(player.x + radius - left - 1.4) < 1e-6)
+  assert.ok(!atFrontDoor(player))
+  assert.ok(Math.abs(player.x + radius - left - 1.95) < 1e-6)
 })
 
 test('the refrigerator is accessible all the way to the left wall', () => {
@@ -228,7 +229,7 @@ test('the exit is confined to the front-door area and clears on departure', () =
   assert.equal(atFrontDoor(player), false)
   walk(player, 0, 0.85, 25)
   assert.equal(atFrontDoor(player), false) // still beside the bathroom doorway
-  walk(player, 0, 0.45, 12)
+  walk(player, 0, 2.86, 65)
   assert.equal(atFrontDoor(player), true)
   walk(player, 0, 2, 50)
   assert.equal(atFrontDoor(player), true)
@@ -239,7 +240,7 @@ test('the exit is confined to the front-door area and clears on departure', () =
 })
 
 test('looking at the bathroom, the floor, or off the exit panel never offers Projects', () => {
-  const eye = { x: 4.2, z: 6.65, yaw: Math.PI, pitch: -0.25 }
+  const eye = { x: 3.8, z: 8.99, yaw: Math.PI, pitch: -0.25 }
   for (const yaw of [Math.PI, -Math.PI, 3 * Math.PI, Math.PI - 0.26]) {
     assert.ok(atFrontDoor({ ...eye, yaw }))
   }
@@ -248,7 +249,7 @@ test('looking at the bathroom, the floor, or off the exit panel never offers Pro
   }
   assert.ok(!atFrontDoor({ ...eye, pitch: -1.18 }))
   assert.ok(!atFrontDoor({ ...eye, pitch: 0.73 }))
-  assert.ok(!atFrontDoor({ ...eye, x: 4.67, yaw: Math.PI + 0.35 }))
+  assert.ok(!atFrontDoor({ ...eye, x: 4.27, yaw: Math.PI + 0.35 }))
   for (let z = 5.45; z <= 6.54; z += 0.02) {
     assert.ok(!atFrontDoor({ ...eye, z }))
     assert.ok(!atFrontDoor({ ...eye, z, yaw: -Math.PI / 2 }))
@@ -275,15 +276,15 @@ const hits = [
   ['island', 0, 2.9, 0, 10, 0, 4.738 - radius],
   ['occupied stool', -0.806, 2.9, 0, 10, -0.806, 4.102 - radius],
   ['counter', 0, 6.28, 0, 10, 0, 6.934 - radius],
-  ['foyer entrance wall', 4, 5.47, 0, 10, 4, 7.6 - radius],
+  ['foyer entrance wall', 4, 5.47, 0, 10, 4, 9.94 - radius],
   ['bathroom partition', 4, 6.87, 10, 0, 4.9 - radius, 6.87],
   ['pocket door edge', 4.96, 5.99, 0, 10, 4.96, 6.4075 - radius],
-  ['near litter tray', 6.1, 7.25, -10, 0, 5.62 + radius, 7.25],
-  ['corner litter tray', 6.1, 7.82, -10, 0, 5.62 + radius, 7.82],
-  ['trays from doorway', 5.32, 5.99, 0, 10, 5.32, 6.98 - radius],
+  ['near litter tray', 6.1, 8.145, -10, 0, 5.62 + radius, 8.145],
+  ['corner litter tray', 6.1, 8.715, -10, 0, 5.62 + radius, 8.715],
+  ['trays from doorway', 5.32, 5.99, 0, 10, 5.32, 7.86 - radius],
   ['foyer to bedroom', 4, 5.47, 0, -10, 4, 4.35 + radius],
   ['vanity', 4, 5.99, 10, 0, 6.73 - radius, 5.99],
-  ['toilet', 5.92, 7.46, 10, 0, 6.58 - radius, 7.46],
+  ['toilet', 5.92, 8.145, 10, 0, 6.58 - radius, 8.145],
   ['bathtub', 5.52, 5.99, 0, -10, 5.52, 5.17 + radius],
 ]
 for (const [name, steps] of [

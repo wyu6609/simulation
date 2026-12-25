@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { layout } from './entryLayout.js'
 import { poleLanding, windowHammock } from './catPole.js'
 import { bathroomDoorX, bedroomDoorX } from './pocket.js'
 
@@ -82,7 +83,7 @@ export function ground(x, z) {
   return Math.max(
     0.0165 * patch(bedroomDoorX, 2.9, 0.15, 1.3),
     0.018 * patch(bathroomDoorX, 5.99, 0.155, 1.06),
-    0.014 * patch(bathroomDoorX + 1.225, 6.235, 2.33, 3.77),
+    0.014 * patch(bathroomDoorX + 1.225, (4.35 + layout.bathBack) / 2, 2.33, layout.bathBack - 4.35),
   )
 }
 

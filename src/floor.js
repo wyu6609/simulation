@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { layout } from './entryLayout.js'
 
 // Eight grain patterns share one mipmapped texture. Paint the seams in the
 // map so thin strips and holes between planks can't shimmer in the distance.
@@ -41,13 +42,13 @@ export function createFloor(scene, random) {
   const positions = [], colors = [], uv = [], indices = []
   // Honey oak with closely matched boards, leaving the grain visible at low light.
   const palette = [0xa97e59, 0xae825d, 0xb78c64, 0xb48c68, 0xbd916a, 0xad825a, 0xb38962].map(c => new THREE.Color(c))
-  function boards(x0, x1, end) {
+  function boards(x0, x1, end, start = 0) {
     const count = Math.round((x1 - x0) / 0.158)
     const width = (x1 - x0) / count
     for (let i = 0; i < count; i++) {
       const left = x0 + i * width, right = left + width
-      for (let z = -0.04 - random() * 1.55; z < end;) {
-        const front = Math.max(z, 0)
+      for (let z = start - 0.04 - random() * 1.55; z < end;) {
+        const front = Math.max(z, start)
         z = Math.min(end, z + 1.25 + random() * 0.8)
         const depth = z - front
         if (depth <= 0) continue
@@ -69,8 +70,9 @@ export function createFloor(scene, random) {
       }
     }
   }
-  boards(-3.4, 3.4, 7.6)
-  boards(3.4, 6.95, 7.6)
+  boards(-3.4, 3.4, layout.kitchenBack)
+  boards(3.4, 6.95, layout.kitchenBack)
+  boards(layout.landingLeft, layout.landingRight, layout.exitWall, layout.kitchenBack)
   const g = new THREE.BufferGeometry()
   g.setIndex(indices)
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))

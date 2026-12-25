@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { islandSeat } from './island.js'
+import { layout } from './entryLayout.js'
 import { bathroomDoorX, bedroomDoorX } from './pocket.js'
 
 // Use openings slightly wider than the trim. A camera in the threshold
@@ -11,9 +12,44 @@ const bedroomDoor = opening(bedroomDoorX, 2.2, 3.6)
 const foyer = opening(3.45, 4.56, 6.44)
 const bathroomDoor = opening(bathroomDoorX, 5.4, 6.56)
 const glass = new THREE.Box3(new THREE.Vector3(-3.48, -0.03, -0.08), new THREE.Vector3(7, 2.9, 0.08))
+// Reject objects below the window sill or completely hidden behind the
+// desktop. Bound the rays through the entire box, including its far edge.
+export function belowDesk(eye, { min, max }) {
+  if (eye.y <= 0.76 || max.y >= 0.76 || max.z >= eye.z) return false
+  const near = (eye.y - 0.76) / (eye.y - min.y)
+  const far = (eye.y - 0.76) / (eye.y - max.y)
+  const back = eye.z + far * (min.z - eye.z)
+  const front = eye.z + near * (max.z - eye.z)
+  if (back < 0.19 || front > 1.01) return false
+  const left = min.x - eye.x, right = max.x - eye.x
+  return eye.x + Math.min(near * left, far * left) > -1.04 &&
+    eye.x + Math.max(near * right, far * right) < 1.04
+}
+
+function behindSill(eye, { min, max }) {
+  if (max.z >= 0 || eye.z <= 0 || max.y >= 0) return false
+  return eye.y + (max.y - eye.y) * eye.z / (eye.z - min.z) < 0.13
+}
 // Bound the seated rig including the typing hands, head turn and loose hair.
 const seat = new THREE.Box3(new THREE.Vector3(-0.36, -0.64, -0.29), new THREE.Vector3(0.36, 0.84, 0.76))
 seat.translate(islandSeat)
+
+// A world-aligned box puts an empty corner over the desk in portrait.
+// Fit both resting poses along the diagonal from the muzzle to the curled
+// tail. Leave height for the brief sit-to-recline blend after landing.
+const angle = -0.59
+const along = new THREE.Vector3(0.305, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, angle)
+const across = new THREE.Vector3(0, 0, 0.27).applyAxisAngle(THREE.Object3D.DEFAULT_UP, angle)
+const centerOffset = new THREE.Vector3(0.045, 0.19, 0.02).applyAxisAngle(THREE.Object3D.DEFAULT_UP, angle)
+function hammockInView(frustum, center) {
+  // Project the three half-axes onto each plane without allocating corners.
+  for (const plane of frustum.planes) {
+    const n = plane.normal
+    const radius = Math.abs(n.dot(along)) + 0.27 * Math.abs(n.y) + Math.abs(n.dot(across))
+    if (plane.distanceToPoint(center) < -radius) return false
+  }
+  return true
+}
 
 export function createVisibility(scene, desk, exterior, pocket, cats = [], bedroomPocket) {
   const structure = scene.getObjectByName('Apartment')
@@ -23,11 +59,15 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const bathroom = scene.getObjectByName('Bathroom')
   const tub = scene.getObjectByName('Tub slider')
   const cabinet = scene.getObjectByName('Medicine cabinet')
+  const closet = scene.getObjectByName('Shoe closet')
+  const closetBounds = new THREE.Box3(
+    new THREE.Vector3(layout.landingLeft - 0.49, 0, layout.closetZ - 0.91),
+    new THREE.Vector3(layout.landingLeft + 0.25, 2.35, layout.closetZ + 0.91),
+  )
   // The tighter resting bounds only apply while a cat is in its hammock.
   const hammocks = cats.filter(cat => cat.hammock).map(cat => ({
     cat,
-    bounds: new THREE.Box3(new THREE.Vector3(-0.32, -0.08, -0.23), new THREE.Vector3(0.32, 0.36, 0.32))
-      .translate(cat.root.position),
+    center: centerOffset.clone().add(cat.home?.position ?? cat.root.position),
   }))
   const trays = scene.getObjectByName('Litter trays')
   const companion = scene.getObjectByName('Companion')
@@ -55,17 +95,25 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     const seeBath = reflected || (!inBedroom && (x >= bathroomDoorX - 0.1 || throughBath) && (x >= 3.35 || throughFoyer))
     if (tub) tub.visible = baking || seeBath
     if (cabinet) cabinet.visible = baking || seeBath
-    for (const { cat, bounds } of hammocks) {
-      cat.root.visible = cat.held || cat.returning || (lounge && (cat.reacting || frustum.intersectsBox(bounds)))
+    // The shoe closet is recessed beyond the kitchen's solid return.
+    if (closet) closet.visible = !inBedroom && (!inBathroom || throughBath) && x > layout.landingLeft &&
+      (x >= 3.4 || z >= layout.kitchenBack) && frustum.intersectsBox(closetBounds)
+    for (const { cat, center } of hammocks) {
+      cat.root.visible = cat.held || cat.returning || (lounge && (cat.reacting || hammockInView(frustum, center)))
     }
     for (const mesh of groups) {
       const visible = mesh === bedroom ? seeBed : mesh === bathroom || mesh === trays ? seeBath : lounge
-      mesh.visible = baking || (visible && frustum.intersectsBox(mesh.geometry.boundingBox))
+      const box = mesh.geometry.boundingBox
+      mesh.visible = baking || (visible && frustum.intersectsBox(box) && !belowDesk(camera.position, box))
     }
     if (companion) companion.visible = lounge && frustum.intersectsBox(seat)
     exterior.visible = (lounge || inBedroom) && frustum.intersectsBox(glass)
     if (exterior.visible) {
-      for (const block of buildings) block.visible = frustum.intersectsBox(block.boundingBox)
+      for (const block of buildings) {
+        const bounds = block.boundingBox
+        block.visible = frustum.intersectsBox(bounds) &&
+          !behindSill(camera.position, bounds) && !belowDesk(camera.position, bounds)
+      }
     }
     return frustum
   }

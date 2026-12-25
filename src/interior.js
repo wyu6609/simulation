@@ -4,6 +4,7 @@ import { slidingPane } from './tub.js'
 import { bathroomDoorX, createBedroomPocket, createPocket, drawBedroomPocket, drawPocket } from './pocket.js'
 import { createCatPole } from './catPole.js'
 import { createFloor } from './floor.js'
+import { layout } from './entryLayout.js'
 import { createClock } from './clock.js'
 import { islandSeat } from './island.js'
 
@@ -451,22 +452,36 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   createFloor(scene, random)
   box(ceiling, 1.775, 2.91, 3.8, 10.35, 0.12, 7.6)
   wall(-3.46, 3.8, 0.12, 7.6)
-  // The bath steps out beyond the bedroom, leaving a 1.4 m entry hall.
+  // Keep the kitchen footprint. The corridor widens into a separate foyer
+  // with space for the shoe closet beyond the end of the counter.
+  const { landingLeft, landingRight, kitchenBack, bathBack, exitWall, exitX, closetZ } = layout
+  const depth = exitWall - kitchenBack
+  const extension = bathBack - kitchenBack
   box(ceiling, 7.15, 2.91, 5.915, 0.4, 0.12, 3.37)
-  box(dark, 6.185, -0.04, 7.86, 2.33, 0.072, 0.52)
-  box(ceiling, 6.185, 2.91, 7.86, 2.33, 0.12, 0.52)
-  wall(0.75, 7.66, 8.3, 0.12)
-  wall(6.185, 8.18, 2.57, 0.12)
+  box(ceiling, exitX, 2.91, kitchenBack + depth / 2, landingRight - landingLeft, 0.12, depth)
+  box(dark, 6.185, -0.04, kitchenBack + extension / 2, 2.33, 0.072, extension)
+  box(ceiling, 6.185, 2.91, kitchenBack + extension / 2, 2.33, 0.12, extension)
+  wall(0.05, 7.66, 6.9, 0.12)
+  wall(6.245, bathBack + 0.06, 2.45, 0.12)
+  wall(exitX, exitWall + 0.06, landingRight - landingLeft, 0.12)
+  const recessStart = closetZ - 0.90, recessEnd = closetZ + 0.90
+  wall(landingLeft - 0.06, (kitchenBack + recessStart) / 2, 0.12, recessStart - kitchenBack)
+  wall(landingLeft - 0.06, (recessEnd + exitWall) / 2, 0.12, exitWall - recessEnd)
+  box(plaster, landingLeft - 0.06, 2.595, closetZ, 0.12, 0.51, 1.8)
+  box(whiteTrim, landingLeft, 2.816, closetZ, 0.025, 0.067, 1.8)
+  // Reserve the fold of both doors even while closed, so opening them
+  // cannot sweep through the player or a cat on the landing.
+  block(landingLeft + 0.075, closetZ, 0.35, 1.8)
   wall(3.45, 1.125, 0.1, 2.25, plaster, 2.26, true)
   wall(3.45, 4.085, 0.1, 1.07, plaster, 2.26)
   wall(3.45, 6.99, 0.1, 1.22, plaster, 2.26)
   wall(7.01, 2.115, 0.12, 4.23)
-  wall(7.41, 6.175, 0.12, 3.89, 0xf6f5ee)
+  wall(7.41, (4.23 + bathBack) / 2, 0.12, bathBack - 4.23, 0xf6f5ee)
   wall(5.425, 4.29, 3.85, 0.12)
   // The foyer connects the kitchen aisle to the bath behind the bedroom.
   // Leave a 1.06 m entry clear between the two returns of the bathroom wall.
   wall(bathroomDoorX, 4.905, 0.12, 1.11, plaster)
-  wall(bathroomDoorX, 7.32, 0.12, 1.6, plaster)
+  wall(bathroomDoorX, (6.52 + exitWall) / 2, 0.12, exitWall - 6.52, plaster)
   box(plaster, bathroomDoorX, 2.555, 5.99, 0.12, 0.59, 1.06)
   for (const z of [5.45, 6.53]) box(whiteTrim, bathroomDoorX, 1.14, z, 0.18, 2.28, 0.08, 0.008)
   box(whiteTrim, bathroomDoorX, 2.255, 5.99, 0.18, 0.09, 1.16, 0.008)
@@ -581,20 +596,20 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   createCatPole({ box, cyl, rod, ball, shadow, block })
   // Matching white two-panel entry with a brushed metal lever and peephole.
   zone('Apartment')
-  const entry = 4.2
-  box(0x766e63, entry, 1.148, 7.571, 1.268, 2.296, 0.07)
-  for (const side of [-1, 1]) box(whiteTrim, entry + side * 0.615, 1.148, 7.51, 0.067, 2.296, 0.075)
-  box(whiteTrim, entry, 2.265, 7.51, 1.165, 0.062, 0.075)
-  box(whiteTrim, entry, 1.112, 7.528, 1.15, 2.224, 0.034)
+  const entry = exitX
+  box(0x766e63, entry, 1.148, exitWall - 0.029, 1.268, 2.296, 0.07)
+  for (const side of [-1, 1]) box(whiteTrim, entry + side * 0.615, 1.148, exitWall - 0.09, 0.067, 2.296, 0.075)
+  box(whiteTrim, entry, 2.265, exitWall - 0.09, 1.165, 0.062, 0.075)
+  box(whiteTrim, entry, 1.112, exitWall - 0.072, 1.15, 2.224, 0.034)
   for (const [y, h] of [[0.53, 0.76], [1.55, 1.06]]) {
-    box(0xc9c6bd, entry, y, 7.509, 0.868, h, 0.006)
-    box(whiteTrim, entry, y + 0.004, 7.505, 0.837, h - 0.031, 0.006)
+    box(0xc9c6bd, entry, y, exitWall - 0.091, 0.868, h, 0.006)
+    box(whiteTrim, entry, y + 0.004, exitWall - 0.095, 0.837, h - 0.031, 0.006)
   }
-  cyl(nickel, entry - 0.47, 1.023, 7.482, 0.06, 0.049, 1, [pi / 2, 0, 0])
-  cyl(ink, entry, 1.547, 7.496, 0.017, 0.04, 1, [pi / 2, 0, 0])
-  box(nickel, entry - 0.414, 1.023, 7.444, 0.174, 0.028, 0.064, 0.01)
+  cyl(nickel, entry - 0.47, 1.023, exitWall - 0.118, 0.06, 0.049, 1, [pi / 2, 0, 0])
+  cyl(ink, entry, 1.547, exitWall - 0.104, 0.017, 0.04, 1, [pi / 2, 0, 0])
+  box(nickel, entry - 0.414, 1.023, exitWall - 0.156, 0.174, 0.028, 0.064, 0.01)
   // Frosted flush mounts. Feather the light into the existing static batch.
-  for (const z of [5.16, 6.82]) {
+  for (const [entry, z] of [[4.2, 5.16], [4.2, 6.89], [exitX, closetZ]]) {
     cyl(nickel, entry, 2.831, z, 0.166, 0.038)
     cyl(0xffe4ae, entry, 2.788, z, 0.124, 0.049, 1.225, null, true, 16, true)
     cyl(0xfff4d6, entry, 2.75, z, 0.061, 0.027, 2.035, null, true, 16)

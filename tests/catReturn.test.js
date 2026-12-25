@@ -42,7 +42,7 @@ test('floor placement rejects furniture, door sweeps, outside, occupied and immi
 
 test('all four cats can return from every room without cutting corners or snapping to a perch', () => {
   let count = 0
-  for (let x = -3; x < 7.35; x += 0.57) for (let z = 0.3; z < 8.12; z += 0.49) {
+  for (let x = -3; x < 7.35; x += 0.57) for (let z = 0.3; z < 9.94; z += 0.49) {
     const start = place(x, z)
     if (!start) continue
     for (const id of homes.keys()) {
