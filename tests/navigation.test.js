@@ -200,6 +200,26 @@ test('the paired trays leave 96 cm across the narrowest part of the toilet aisle
   assert.equal(nearbyRest({ ...player, yaw: -Math.PI / 2 }), restSpots.toilet)
 })
 
+test('the pedal bin and both cleaning tools stay beside the tank and out of the aisle', () => {
+  const bath = apartment.getObjectByName('Bathroom')
+  const down = new THREE.Raycaster()
+  down.ray.direction.set(0, -1, 0)
+  function fixture(x, z, low, high) {
+    down.ray.origin.set(x, 0.8, z)
+    const [hit] = down.intersectObject(bath)
+    assert.ok(hit && hit.point.y >= low && hit.point.y <= high, `fixture at (${x}, ${z})`)
+    const footprint = obstacles.find(o => Math.abs(o.x - x) < o.w / 2 && Math.abs(o.z - z) < o.d / 2)
+    assert.ok(footprint && footprint.x - footprint.w / 2 > 6.58)
+    return footprint
+  }
+  const bin = fixture(7.15, layout.toiletZ - 1.04, 0.3, 0.36)
+  const brush = fixture(7.217, layout.toiletZ + 0.422, 0.56, 0.65)
+  const plunger = fixture(7.118, layout.toiletZ + 0.521, 0.56, 0.65)
+  assert.equal(brush, plunger, 'one shared holder')
+  assert.ok(bin.z - bin.d / 2 > 6.5 && bin.z + bin.d / 2 < layout.toiletZ - 0.24)
+  assert.ok(brush.z - brush.d / 2 > layout.toiletZ + 0.24 && brush.z + brush.d / 2 < layout.bathBack)
+})
+
 test('the vanity is accessible from the tub to the toilet', () => {
   followRoute([
     [1.88, 2.02],

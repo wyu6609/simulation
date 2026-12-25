@@ -1,3 +1,4 @@
+import { addToiletAccessories } from './bathAccessories.js'
 import { createTub } from './tub.js'
 import { drawCabinet } from './cabinet.js'
 import { layout } from './entryLayout.js'
@@ -141,6 +142,7 @@ export function createBathroom({ add, box, ball, cyl, rod, shadow, quad, block, 
   cyl(chrome, 7.203, 0.844, toiletZ, 0.031, 0.013)
   ball(stone, 6.859, 0.43, toiletZ, 0.263, 0.047, 0.202)
   ball(porcelain, 6.854, 0.461, toiletZ, 0.266, 0.044, 0.206)
+  addToiletAccessories({ add, box, cyl, block, quad }, floor, toiletZ, chrome, steel)
 
   // A chrome paper holder and a towel rail beside the entry.
   const paper = toiletZ - 0.51
