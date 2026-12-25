@@ -127,3 +127,23 @@ test('a pet pauses a walk but lets a jump finish before holding the perch', () =
   tick(8)
   assert.ok(root.position.y < 0.1, 'resumes roaming')
 })
+
+test('a midair pet eases into sitting after landing without an instant leg fold', () => {
+  for (const hz of [20, 30, 60]) {
+    const { root, tick } = roamer(() => 0.25)
+    let touched = false, landed = false, previous = 0
+    for (let i = 0; i < hz * 8; i++) {
+      const pose = tick(1 / hz, touched ? 1 : 0)
+      if (pose.leap > 0.5) touched = true
+      if (!touched) continue
+      assert.equal(pose.stretch, 0)
+      if (pose.leap) continue
+      if (!landed) assert.ok(pose.sit < 0.16)
+      assert.ok(Math.abs(pose.sit - previous) < 6.4 / hz)
+      previous = pose.sit
+      landed = true
+    }
+    assert.ok(landed && previous === 1)
+    assert.ok(Math.abs(root.position.y - 1.413) < 1e-6)
+  }
+})

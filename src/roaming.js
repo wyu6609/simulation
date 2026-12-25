@@ -182,16 +182,26 @@ function* animate(pose, random) {
     if (tree) yield* visit(tree)
     else {
       yield turn(pose.yaw, 0, random() < 0.68 ? 1 : 0)
-      yield { duration: 1.1 + 2.3 * random() }
+      const pause = 1.1 + 2.3 * random()
+      // Stretch inside a long floor pause. Don't delay the next trip, or
+      // reach beyond a perch or into the glass on the window hammock.
+      yield {
+        duration: pause,
+        sample(t) {
+          const left = pause * (1 - t)
+          pose.stretch = pause < 1.8 ? 0 : smoothstep(left, 0, 0.43) * (1 - smoothstep(left, 0.89, 1.51))
+        },
+      }
     }
   }
 }
 
 export function createRoamer(shadow, random = Math.random) {
-  const pose = { position: new THREE.Vector3(), walk: 1, sit: 0, phase: 0, pitch: 0, leap: 0, scurry: 0, bend: 0 }
+  const pose = { position: new THREE.Vector3(), walk: 1, sit: 0, phase: 0, pitch: 0, leap: 0, scurry: 0, bend: 0, stretch: 0 }
   const steps = animate(pose, random)
   let step = steps.next().value,
-    elapsed = 0
+    elapsed = 0,
+    sinceFlight = Infinity
   shadow.material = shadow.material.clone()
   return (root, dt, pet = 0) => {
     // Finish a jump even when petted. Hold still on the landing instead.
@@ -212,13 +222,17 @@ export function createRoamer(shadow, random = Math.random) {
     shadow.material.opacity = 1 - smoothstep(pose.leap, 0, 0.28)
     shadow.visible = shadow.material.opacity > 0
     shadow.scale.y = pose.surface > 1 ? 0.73 : 1
-    const pause = step.airborne ? 0 : pet
+    // Freeze the route on contact but lower into a petting pose gradually.
+    // A tap in midair must never fold all four legs in a single frame.
+    sinceFlight = step.airborne ? 0 : sinceFlight + dt
+    const pause = pet * smoothstep(sinceFlight, 0, 0.24)
     return {
       walk: pose.walk * (1 - pause),
       sit: lerp(pose.sit, 1, pause),
       phase: pose.phase,
       leap: pose.leap,
       bend: pose.bend * (1 - pause),
+      stretch: pose.stretch * (1 - pause),
       scurry: pose.scurry * (1 - pause),
     }
   }
