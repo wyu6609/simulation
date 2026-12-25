@@ -53,7 +53,7 @@ test('seated hips stay on the stool and toilet when looking to either side', () 
   state.walking = true
   for (const [spot, x, z, seat] of [
     [restSpots.stool, 0.806, 4.579, 0.715],
-    [restSpots.toilet, 6.454, 6.87, 0.505],
+    [restSpots.toilet, 6.454, 7.46, 0.505],
   ]) {
     state.resting = spot
     state.player = { ...spot.view }

@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 
-const x = 6.846, y = 1.635, z = 5.87, radius = 0.455
+const x = 6.846, y = 1.635, z = 5.87, halfWidth = 0.605, halfHeight = 0.55
 const bounds = new THREE.Box3(
-  new THREE.Vector3(x, y - radius, z - radius),
-  new THREE.Vector3(x, y + radius, z + radius),
+  new THREE.Vector3(x, y - halfHeight, z - halfWidth),
+  new THREE.Vector3(x, y + halfHeight, z + halfWidth),
 )
 
 // Check the horizontal span of the glass at each partition. No second
@@ -14,7 +14,7 @@ export function mirrorInSight(eye) {
     if (eye.x >= wall) return true
     const fraction = (wall - eye.x) / (x - eye.x)
     const center = eye.z + (z - eye.z) * fraction
-    return center + radius * fraction > from && center - radius * fraction < to
+    return center + halfWidth * fraction > from && center - halfWidth * fraction < to
   }
   return through(4.56, 5.46, 6.4075) && through(3.45, 4.62, 6.38)
 }
@@ -28,7 +28,7 @@ export function alignReflection(camera, eye) {
   camera.near = distance
   camera.far = 32
   const u = eye.z - z, v = y - eye.y
-  camera.projectionMatrix.makePerspective(u - radius, u + radius, v + radius, v - radius, distance, camera.far)
+  camera.projectionMatrix.makePerspective(u - halfWidth, u + halfWidth, v + halfHeight, v - halfHeight, distance, camera.far)
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
 }
 
@@ -38,7 +38,7 @@ export function createMirror(scene, touch) {
   target.texture.repeat.x = -1
   target.texture.offset.x = 1
   const surface = new THREE.Mesh(
-    new THREE.CircleGeometry(radius, 40),
+    new THREE.PlaneGeometry(halfWidth * 2, halfHeight * 2),
     new THREE.MeshBasicMaterial({ map: target.texture, color: 0xf4f9ff }),
   )
   surface.name = 'Vanity mirror'

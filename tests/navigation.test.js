@@ -95,7 +95,8 @@ test('rest prompts follow the furniture in front of the player, including both s
   for (const [spot, x, z, yaw] of [
     [restSpots.couch, -1.8, 2.3, Math.PI / 2],
     [restSpots.stool, 0.81, 3.82, Math.PI],
-    [restSpots.toilet, 5.52, 6.87, -Math.PI / 2],
+    [restSpots.toilet, 5.54, 6.55, -Math.PI / 2], // approach from the vanity
+    [restSpots.toilet, 5.52, 7.46, -Math.PI / 2],
     [restSpots.bed, 4.12, 2.9, -Math.PI / 2],
     [restSpots.bed, 5.45, 1.12, Math.PI],
     [restSpots.bed, 5.45, 3.75, 0],
@@ -137,7 +138,8 @@ test('walk through the foyer to the bath and back to the chair', () => {
     [4, 7.18], // apartment entrance
     [4, 5.99],
     [5.52, 5.99], // enter through the pocket door
-    [5.52, 6.87], // beside the tub
+    [5.52, 7.46], // approach the toilet
+    [5.52, 7.88], // pass both trays
     [5.52, 5.99],
     [1.88, 5.99],
     [1.88, 2.02],
@@ -145,12 +147,33 @@ test('walk through the foyer to the bath and back to the chair', () => {
   ])
 })
 
-test('the full vanity aisle is clear of both litter trays', () => {
+test('the bath entrance is clear in both directions along either jamb', () => {
+  for (const z of [5.7, 5.99, 6.19]) {
+    const player = { x: 4, z }
+    walk(player, 1.7, 0, 30)
+    at(player, 5.7, z, 'enter bathroom')
+    walk(player, -1.7, 0, 30)
+    at(player, 4, z, 'leave bathroom')
+  }
+})
+
+test('the paired trays leave 96 cm across the narrowest part of the toilet aisle', () => {
+  // Measure between the actual collision faces where both fixtures overlap.
+  const player = { x: 5.7, z: restSpots.toilet.view.z }
+  walk(player, -1, 0, 20)
+  const trayEdge = player.x - radius
+  walk(player, 1, 0, 20)
+  const toiletEdge = player.x + radius
+  assert.ok(Math.abs(toiletEdge - trayEdge - 0.96) < 1e-5)
+  assert.equal(nearbyRest({ ...player, yaw: -Math.PI / 2 }), restSpots.toilet)
+})
+
+test('the vanity is accessible from the tub to the toilet', () => {
   followRoute([
     [1.88, 2.02],
     [1.88, 5.99],
     [5.85, 5.99],
-    [5.85, 5.235], // walk up to the near corner of the counter
+    [5.85, 5.17 + radius], // walk up to the glass slider
     [5.85, 6.505], // pass the full width of the vanity
     [5.85, 5.87],
     [6.33 - radius, 5.87], // stand at the basin
@@ -203,12 +226,13 @@ const hits = [
   ['foyer entrance wall', 4, 5.47, 0, 10, 4, 7.6 - radius],
   ['bathroom partition', 4, 6.87, 10, 0, 4.5 - radius, 6.87],
   ['pocket door edge', 4.56, 5.99, 0, 10, 4.56, 6.4075 - radius],
-  ['left litter tray', 5.12, 5.99, 0, -10, 5.12, 5.025 + radius],
-  ['right litter tray', 5.78, 5.99, 0, -10, 5.78, 5.025 + radius],
+  ['near litter tray', 5.7, 7.25, -10, 0, 5.22 + radius, 7.25],
+  ['corner litter tray', 5.7, 7.82, -10, 0, 5.22 + radius, 7.82],
+  ['trays from doorway', 4.92, 5.99, 0, 10, 4.92, 6.98 - radius],
   ['foyer to bedroom', 4, 5.47, 0, -10, 4, 4.35 + radius],
   ['vanity', 4, 5.99, 10, 0, 6.33 - radius, 5.99],
-  ['toilet', 5.52, 6.87, 10, 0, 6.18 - radius, 6.87],
-  ['bathtub', 5.52, 5.99, 0, 10, 5.52, 7.3 - radius],
+  ['toilet', 5.52, 7.46, 10, 0, 6.18 - radius, 7.46],
+  ['bathtub', 5.52, 5.99, 0, -10, 5.52, 5.17 + radius],
 ]
 for (const [name, steps] of [
   ['swept', 1],

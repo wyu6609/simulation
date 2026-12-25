@@ -14,7 +14,7 @@ const restIcons = {
   bed: 'M1 3h2v7h14V8h2v9h-2v-3H3v3H1zM4 6h4v3H4zM9 7h7v2H9z',
 }
 
-export function setupControls({ view, camera, desk, pets, computer, sound, obstacles, blockers }) {
+export function setupControls({ view, camera, desk, pets, computer, sound, obstacles, blockers, tub }) {
   const controls = byId('controls'),
     pose = byId('pose'),
     restButton = byId('rest'),
@@ -60,7 +60,8 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
   reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
-  const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root)]
+  const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root), tub]
+  let tubTarget = tub.position.x
   const touch = window.matchMedia('(pointer: coarse)')
   function resize(aspect) {
     if (stick.id !== null) stopStick()
@@ -99,6 +100,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
     // At pillow height keep both the feet and the room in view, even
     // when rotating a phone without leaving the bed.
     if (resting === restSpots.bed) baseFov = lerp(76, 86, narrow)
+    if (resting === restSpots.toilet) baseFov = lerp(76, 95, narrow)
     if (!restMotion) camera.fov = baseFov
     if (transition) transition.toFov = camera.fov
     camera.updateProjectionMatrix()
@@ -241,6 +243,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
     if (found.object === desk.screen) return resting ? null : desk.screen
     let obj = found.object
     while (obj.parent && !hitTargets.includes(obj)) obj = obj.parent
+    if (obj === tub) return walking && !resting && player.x > 4.63 && player.z > 5.17 && found.distance < 2.3 ? tub : null
     return pets.cats.find((cat) => cat.root === obj)
   }
   view.addEventListener('pointerleave', () => {
@@ -276,6 +279,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
     const target = !computer.zoomed && !drag.moved && hit(e.clientX, e.clientY)
     drag = null
     if (target?.pet) target.pet()
+    else if (target === tub) tubTarget = tubTarget < 0.5 ? 0.98 : 0
     else if (target === desk.screen) {
       sound.click()
       if (walking) changePose()
@@ -311,6 +315,10 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
   }
   const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
   function update(dt) {
+    if (tub.position.x !== tubTarget) {
+      const dx = tubTarget - tub.position.x
+      tub.position.x += reduced.checked ? dx : clamp(dx, -dt * 1.55, dt * 1.55)
+    }
     // High polling-rate mice can deliver several events per frame. Test
     // only the most recent hover and always resolve taps at release.
     if (hover) {

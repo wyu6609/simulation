@@ -4,6 +4,7 @@ import * as T from 'three'
 import { createInterior } from '../src/interior.js'
 import { createVisibility } from '../src/visibility.js'
 import { alignReflection, mirrorInSight } from '../src/mirror.js'
+import { restSpots } from '../src/navigation.js'
 
 function room() {
   const scene = new T.Scene()
@@ -35,13 +36,18 @@ test('the shadow bake includes offscreen furniture, then only draw rooms in sigh
   assert.ok(!shown('Bathroom') && !shown('Island'))
 })
 
-test('trays are drawn when looking down at them but culled when facing the mirror', () => {
-  const { camera, look, shown } = room()
+test('trays are visible across from the toilet but culled when facing the mirror', () => {
+  const { camera, apply, look, shown } = room()
   look(5.4, 5.87, -Math.PI / 2)
   assert.ok(shown('Bathroom') && !shown('Litter trays'))
-  camera.rotation.x = -0.85
-  look(5.4, 5.87, 0)
-  assert.ok(shown('Litter trays'))
+  const { x, y, z } = restSpots.toilet.view
+  camera.position.set(x, y, z)
+  camera.lookAt(4.92, 0.15, 7.55)
+  apply(camera)
+  assert.ok(shown('Bathroom') && shown('Litter trays'))
+  camera.lookAt(5.785, 1.35, 5.17)
+  apply(camera)
+  assert.ok(!shown('Litter trays'))
 })
 
 test('room contents persist while crossing the bedroom, foyer and bath thresholds', () => {

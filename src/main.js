@@ -124,6 +124,7 @@ async function start() {
   const computer = createComputer(desk.screen, camera, view, sound)
   const game = setupControls({
     view, camera, desk, pets, computer, sound, blockers: visibility.blockers,
+    tub: scene.getObjectByName('Tub slider'),
     obstacles: [...obstacles, ...desk.obstacles],
   })
   const resolution = createResolution(touch)

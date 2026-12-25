@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { createBathroom } from './bathroom.js'
+import { slidingPane } from './tub.js'
 import { createCatPole } from './catPole.js'
 import { createFloor } from './floor.js'
 import { createClock } from './clock.js'
@@ -802,7 +803,16 @@ export function createInterior(scene, clock = createClock()) {
   }
   plant(2.997, 0.94, 7.282, 0.938, sage)
   zone('Bathroom')
-  createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, plant, block, zone })
+  createBathroom({ add, box, ball, cyl, rod, quad, shadow, block, zone })
+  const slider = new THREE.Group()
+  slider.name = 'Tub slider'
+  const pane = builder(slider)
+  slidingPane(pane)
+  pane.finish()
+  slider.children[0].name = 'Glass frame'
+  slider.children[1].name = 'Shower glass'
+  slider.position.x = 0.26
+  scene.add(slider)
 
   // Bedroom, layered bed linen and a walnut slat headboard.
   zone('Bedroom')

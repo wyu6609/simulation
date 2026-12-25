@@ -1,190 +1,179 @@
-// The foyer looks along +X at the vanity. The tub occupies the full rear wall.
-// Use the apartment's existing batches, including for glass and mirror highlights.
-export function createBathroom({ box, ball, cyl, rod, quad, shadow, glowing, plant, block, zone }) {
-  const porcelain = 0xfffdf2,
-    rim = 0xe9e5de,
-    stone = 0xd4d2cc,
-    brass = 0xd5a364,
-    bronze = 0x855532,
-    ink = 0x313348,
-    teal = 0x27635f,
-    mist = 0x98c6b7,
-    peach = 0xe48c6a
+import { createTub } from './tub.js'
+import { LatheGeometry, Path, Shape, ShapeGeometry, Vector2 } from 'three'
+
+// Cut a continuous opening through the counter down to an oval ceramic basin.
+function sink(add, box, cyl, stone, chrome) {
+  const surface = new Shape()
+  surface.moveTo(-0.257, -0.63)
+  surface.lineTo(0.363, -0.63)
+  surface.lineTo(0.363, 0.7)
+  surface.lineTo(-0.257, 0.7)
+  surface.closePath()
+  const hole = new Path()
+  hole.absellipse(0, 0, 0.185, 0.27, 0, Math.PI * 2, true)
+  surface.holes.push(hole)
+  add(new ShapeGeometry(surface, 16).rotateX(-Math.PI / 2), stone, 6.587, 0.899, 5.87, 1, 1, 1)
+  box(stone, 6.344, 0.875, 5.835, 0.028, 0.048, 1.33)
+  for (const z of [5.184, 6.486]) box(stone, 6.654, 0.875, z, 0.592, 0.048, 0.028)
+  const bowl = new LatheGeometry([
+    new Vector2(1, 0), new Vector2(0.99, -0.03), new Vector2(0.92, -0.067),
+    new Vector2(0.78, -0.089), new Vector2(0.4, -0.102), new Vector2(0, -0.104),
+  ], 32)
+  add(bowl, 0xfdfdfa, 6.587, 0.899, 5.87, 0.185, 1, 0.27)
+  cyl(chrome, 6.603, 0.798, 5.87, 0.029, 0.005)
+}
+
+// The entry looks along +X. The bath is on the left and the vanity starts
+// at its apron. The two trays share the wall opposite the toilet.
+export function createBathroom({ add, box, ball, cyl, rod, shadow, quad, block, zone }) {
+  const porcelain = 0xfffdf7, rim = 0xe7e6e2, stone = 0xb3b2af
+  const chrome = 0xa9b2b8, steel = 0x58616c, highlight = 0xe7edf1
   const alongX = [0, 0, Math.PI / 2]
   const floor = 0.014
-
-  // Limestone floor, porcelain field tile and a glazed green shower wall.
-  box(0x98928d, 5.785, 0.004, 6.235, 2.33, 0.008, 3.77)
   const tileDepth = 3.77 / 7
+  box(0xa79f96, 5.785, 0.004, 6.235, 2.33, 0.008, 3.77)
   for (let i = 0; i < 4; i++)
     for (let j = 0; j < 7; j++) {
-      const color = [0xe3dacb, 0xe7dfd6, 0xddd6d0][(i * 7 + j * 5 + i * j) % 3]
+      const color = [0xe3ded6, 0xe7e2da, 0xe0ddd7][(i * 7 + j * 5 + i * j) % 3]
       box(color, 4.62 + (i + 0.5) * 0.5825, 0.011, 4.35 + (j + 0.5) * tileDepth, 0.578, 0.006, tileDepth - 0.005)
     }
-  box(0xbcb8b4, 6.94, 1.415, 6.235, 0.019, 2.83, 3.77)
-  box(0xacc8ba, 5.785, 1.415, 8.11, 2.33, 2.83, 0.019)
-  for (let j = 0; j < 9; j++) {
-    const y = 0.16 + j * 0.314
-    for (let i = 0; i < 7; i++)
-      box((i + j) % 3 ? 0xfffaf0 : 0xf7f3ec, 6.924, y, 4.35 + (i + 0.5) * tileDepth, 0.018, 0.309, tileDepth - 0.005)
-    if (!j) continue
-    for (let i = 0; i < 18; i++) {
-      const color = [0x52827e, 0x608f85, 0x548886, 0x4a7975][(i * 5 + j * 3 + ((i * j) % 7)) % 4]
-      box(color, 4.62 + ((i + 0.5) * 2.33) / 18, y, 8.094, 0.125, 0.309, 0.018)
+  // Wrap the stone and staggered mosaic around all three shower walls.
+  const mosaic = [0x454b53, 0xd7d1c8, 0xf8f7ef, 0x888984, 0x333840, 0xada698, 0xf4f2ed]
+  function tileWall(x, z, width, side) {
+    const strip = (c, u, y, w, h, depth = 0.018) => side
+      ? box(c, x, y, z + u, depth, h, w)
+      : box(c, x + u, y, z, w, h, depth)
+    strip(0xaea9a3, width / 2, 1.425, width, 2.85, 0.009)
+    const columns = side ? 2 : 4
+    for (let j = 0; j < 9; j++) {
+      for (let i = 0; i < columns; i++) {
+        const w = width / columns
+        strip([0xe7e4de, 0xe2dfd9, 0xeae6df][(i + j * 2) % 3], (i + 0.5) * w, (j + 0.5) * 0.316, w - 0.004, 0.312)
+      }
+    }
+    strip(0xb3aea7, width / 2, 1.66, width, 0.167, 0.022)
+    for (let row = 0; row < 4; row++) {
+      for (let n = 0, start = 0; start < width - 0.004; n++) {
+        const length = Math.min(width - start, n === 0 && row % 2 ? 0.046 : 0.092)
+        strip(mosaic[(n * 3 + row * 2 + (n % 5) * row) % 7], start + length / 2, 1.6 + row * 0.04, length - 0.003, 0.037, 0.025)
+        start += length
+      }
     }
   }
-  cyl(brass, 5.57, 2.832, 6.235, 0.16, 0.031)
-  cyl(0xfff3d1, 5.57, 2.811, 6.235, 0.142, 0.02, 1, null, true, 24)
+  tileWall(4.63, 4.36, 2.3, false)
+  for (const x of [4.63, 6.925]) tileWall(x, 4.36, 0.81, true)
+  box(porcelain, 6.929, 1.426, 5.17, 0.056, 2.848, 0.045)
+  cyl(chrome, 5.57, 2.832, 6.235, 0.16, 0.031)
+  cyl(0xfff9e9, 5.57, 2.811, 6.235, 0.142, 0.02, 1, null, true, 24)
+  createTub({ box, cyl, rod, quad, block, shadow })
 
-  // Floating fluted oak vanity with a recessed basin and a lit toe space.
-  block(6.64, 5.87, 0.62, 1.27)
-  shadow(6.6, 5.87, 0.42, 1.08, floor + 0.001, 0.41, 0.12)
-  box(0x71412c, 6.644, 0.51, 5.87, 0.54, 0.62, 1.24, 0.015)
-  for (const y of [0.352, 0.66]) {
-    box(0xaf6b43, 6.368, y, 5.87, 0.035, 0.294, 1.225)
-    for (let n = 0; n < 30; n++) box(0xd0915b, 6.349, y, 5.29 + n * 0.04, 0.012, 0.277, 0.027)
-    box(ink, 6.324, y + 0.068, 5.87, 0.044, 0.019, 0.295)
-    box(brass, 6.303, y + 0.071, 5.87, 0.009, 0.016, 0.298)
+  // White inset doors, drawer stack, satin nickel pulls and a quartz top.
+  block(6.64, 5.835, 0.62, 1.33)
+  shadow(6.62, 5.835, 0.45, 1.26, 0.016, 0.51, 0.12)
+  box(0x908b86, 6.687, 0.082, 5.835, 0.49, 0.135, 1.28)
+  box(0xb4b0ac, 6.66, 0.45, 5.835, 0.566, 0.654, 1.31)
+  for (const z of [5.19, 6.48]) box(porcelain, 6.66, 0.817, z, 0.566, 0.082, 0.018)
+  for (const z of [5.686, 6.037]) {
+    box(porcelain, 6.365, 0.49, z, 0.031, 0.716, 0.344, 0.005)
+    const pullZ = z < 5.87 ? z + 0.126 : z - 0.126
+    for (const y of [0.61, 0.757]) rod(chrome, [6.35, y, pullZ], [6.319, y, pullZ], 0.007)
+    cyl(chrome, 6.319, 0.686, pullZ, 0.008, 0.18)
   }
-  glowing(6.403, 0.201, 5.87, 0.022, 0.014, 1.176)
-  quad(0xffc168, [6.52, 0.017, 5.3], [6.52, 0.017, 6.44], [6.02, 0.017, 6.52], [6.02, 0.017, 5.22], 0.46, 0.46, 0, 0)
-  for (const z of [5.41, 6.33]) box(porcelain, 6.625, 0.857, z, 0.59, 0.078, 0.35, 0.009)
-  box(porcelain, 6.37, 0.857, 5.87, 0.08, 0.078, 0.57, 0.006)
-  box(porcelain, 6.835, 0.857, 5.87, 0.17, 0.078, 0.57, 0.006)
-  box(stone, 6.58, 0.819, 5.87, 0.346, 0.01, 0.576)
-  cyl(ink, 6.616, 0.826, 5.87, 0.033, 0.005)
-  cyl(brass, 6.616, 0.83, 5.87, 0.027, 0.005)
-  cyl(brass, 6.818, 0.994, 5.87, 0.024, 0.201)
-  box(brass, 6.739, 1.087, 5.87, 0.198, 0.032, 0.052, 0.006)
-  cyl(bronze, 6.663, 1.065, 5.87, 0.018, 0.016)
-  box(brass, 6.786, 1.129, 5.87, 0.102, 0.014, 0.034, 0, [0, 0, -0.19])
-  plant(6.72, 0.896, 5.41, 0.57, teal)
-  function bottle(x, y, z, color, h) {
-    cyl(color, x, y + h / 2, z, 0.038, h)
-    cyl(porcelain, x, y + h * 0.52, z, 0.039, h * 0.38)
-    cyl(ink, x, y + h + 0.012, z, 0.022, 0.025)
+  for (const [z, depth] of [[5.345, 0.323], [6.353, 0.27]]) {
+    for (const y of [0.247, 0.49, 0.733]) {
+      box(porcelain, 6.365, y, z, 0.031, 0.235, depth, 0.004)
+      for (const dz of [-0.067, 0.067]) rod(steel, [6.35, y, z + dz], [6.317, y, z + dz], 0.006)
+      rod(chrome, [6.317, y, z - 0.085], [6.317, y, z + 0.085], 0.009)
+    }
   }
-  bottle(6.698, 0.896, 6.284, 0x9d4b24, 0.14)
-  cyl(brass, 6.698, 1.075, 6.284, 0.008, 0.039)
-  box(brass, 6.67, 1.092, 6.284, 0.078, 0.011, 0.018)
-  cyl(mist, 6.704, 0.96, 6.396, 0.041, 0.135, 1.1)
+  box(0xe0dcd7, 6.301, 0.526, 5.802, 0.023, 0.4, 0.184, 0.009)
+  for (const z of [5.755, 5.84]) box(0xbdb4ad, 6.288, 0.52, z, 0.004, 0.39, 0.01)
+  for (const y of [0.36, 0.387]) box(0xbdb4ad, 6.287, y, 5.802, 0.005, 0.01, 0.18)
+  sink(add, box, cyl, stone, chrome)
+  box(stone, 6.926, 0.929, 5.846, 0.032, 0.075, 1.302)
+  cyl(chrome, 6.818, 0.994, 5.87, 0.024, 0.201)
+  box(chrome, 6.739, 1.087, 5.87, 0.198, 0.032, 0.052, 0.006)
+  cyl(steel, 6.663, 1.065, 5.87, 0.018, 0.016)
+  box(highlight, 6.786, 1.129, 5.87, 0.102, 0.014, 0.034, 0, [0, 0, -0.19])
+  for (const [z, color, h] of [[5.32, 0xbdd2ce, 0.176], [5.42, 0xf3c3b3, 0.12], [6.281, 0xe0ac7e, 0.15]]) {
+    cyl(color, 6.722, 0.899 + h / 2, z, 0.04, h)
+    cyl(porcelain, 6.722, 0.899 + h * 0.53, z, 0.041, h * 0.35)
+    cyl(steel, 6.722, 0.91 + h, z, 0.021, 0.024)
+  }
+  cyl(chrome, 6.722, 1.09, 6.281, 0.008, 0.039)
+  box(chrome, 6.69, 1.109, 6.281, 0.078, 0.011, 0.018)
+  cyl(0x9dacae, 6.704, 0.96, 6.396, 0.041, 0.135, 1.1)
   for (const side of [-1, 1]) {
-    rod(side < 0 ? peach : teal, [6.704, 0.983, 6.396], [6.704, 1.128, 6.396 + side * 0.051], 0.007)
+    rod(side < 0 ? 0xe88e8e : 0x317678, [6.704, 0.983, 6.396], [6.704, 1.128, 6.396 + side * 0.051], 0.007)
     box(porcelain, 6.699, 1.121, 6.396 + side * 0.049, 0.021, 0.036, 0.011, 0, [side * 0.34, 0, 0])
   }
 
-  // Backlit brass frame and glass backing for the live reflection.
-  const mirrorY = 1.635
-  cyl(0xffe7b2, 6.902, mirrorY, 5.87, 0.492, 0.021, 1, alongX, true, 40)
-  cyl(brass, 6.878, mirrorY, 5.87, 0.472, 0.038, 1, alongX, false, 40)
-  cyl(0x95b9c9, 6.855, mirrorY, 5.87, 0.455, 0.014, 1, alongX, false, 40)
-  for (const z of [5.31, 6.43]) {
-    cyl(bronze, 6.888, 1.65, z, 0.055, 0.054, 1, alongX)
-    cyl(brass, 6.836, 1.65, z, 0.031, 0.334)
-    cyl(0xfff4d3, 6.836, 1.65, z, 0.032, 0.293, 1, null, true)
+  box(chrome, 6.879, 1.635, 5.87, 0.06, 1.126, 1.24)
+  box(0xa5b9c6, 6.848, 1.635, 5.87, 0.002, 1.10, 1.21)
+  box(steel, 6.915, 2.331, 5.87, 0.061, 0.069, 1.035)
+  for (const z of [5.47, 5.87, 6.27]) {
+    rod(chrome, [6.9, 2.334, z], [6.765, 2.334, z], 0.016)
+    cyl(steel, 6.765, 2.299, z, 0.036, 0.075)
+    cyl(0xfff6de, 6.765, 2.218, z, 0.086, 0.118, 0.53, null, true, 12, true)
+    cyl(0xfffbec, 6.765, 2.162, z, 0.078, 0.01, 1, null, true)
   }
 
   // Soft-close toilet and paper holder alongside the cabinet.
-  block(6.565, 6.87, 0.77, 0.48)
-  shadow(6.628, 6.87, 0.382, 0.272, 0.016, 0.54, 0.127)
-  box(rim, 6.641, 0.171, 6.87, 0.43, 0.318, 0.276, 0.064)
-  ball(porcelain, 6.503, 0.315, 6.87, 0.29, 0.159, 0.195)
-  box(porcelain, 6.814, 0.572, 6.87, 0.181, 0.484, 0.415, 0.029)
-  box(rim, 6.814, 0.819, 6.87, 0.197, 0.041, 0.431, 0.012)
-  cyl(brass, 6.803, 0.844, 6.87, 0.031, 0.013)
-  ball(stone, 6.459, 0.43, 6.87, 0.263, 0.047, 0.202)
-  ball(porcelain, 6.454, 0.461, 6.87, 0.266, 0.044, 0.206)
-  rod(brass, [6.468, 0.667, 6.486], [6.468, 0.667, 6.574], 0.011)
-  cyl(porcelain, 6.549, 0.667, 6.574, 0.057, 0.125, 1, alongX)
-  cyl(bronze, 6.549, 0.667, 6.574, 0.015, 0.17, 1, alongX)
+  block(6.565, 7.46, 0.77, 0.48)
+  shadow(6.628, 7.46, 0.382, 0.272, 0.016, 0.54, 0.127)
+  box(rim, 6.641, 0.171, 7.46, 0.43, 0.318, 0.276, 0.064)
+  ball(porcelain, 6.503, 0.315, 7.46, 0.29, 0.159, 0.195)
+  box(porcelain, 6.814, 0.572, 7.46, 0.181, 0.484, 0.415, 0.029)
+  box(rim, 6.814, 0.819, 7.46, 0.197, 0.041, 0.431, 0.012)
+  cyl(chrome, 6.803, 0.844, 7.46, 0.031, 0.013)
+  ball(stone, 6.459, 0.43, 7.46, 0.263, 0.047, 0.202)
+  ball(porcelain, 6.454, 0.461, 7.46, 0.266, 0.044, 0.206)
 
-  // Deep soaking tub with a half-height zone of clear shower glass.
-  block(5.785, 7.71, 2.33, 0.82)
-  shadow(5.785, 7.42, 2.06, 0.23, 0.016, 0.45, 0.13)
-  box(porcelain, 5.78, 0.267, 7.351, 2.297, 0.514, 0.101, 0.019)
-  box(porcelain, 5.78, 0.267, 8.029, 2.297, 0.514, 0.123, 0.014)
-  box(porcelain, 4.846, 0.267, 7.684, 0.418, 0.514, 0.577, 0.01)
-  box(porcelain, 6.846, 0.267, 7.684, 0.149, 0.514, 0.577, 0.01)
-  box(rim, 5.91, 0.123, 7.684, 1.748, 0.125, 0.603, 0.042)
-  cyl(bronze, 6.596, 0.188, 7.69, 0.04, 0.005)
-  for (const y of [0.63, 1.027, 2.214]) cyl(brass, 6.889, y, 7.69, 0.062, 0.057, 1, alongX)
-  rod(brass, [6.888, 0.63, 7.69], [6.663, 0.63, 7.69], 0.025)
-  cyl(brass, 6.668, 0.604, 7.69, 0.024, 0.054)
-  cyl(ink, 6.849, 1.027, 7.69, 0.034, 0.047, 1, alongX)
-  box(brass, 6.815, 1.027, 7.73, 0.023, 0.027, 0.13)
-  rod(brass, [6.875, 2.214, 7.69], [6.496, 2.214, 7.69], 0.014)
-  cyl(brass, 6.496, 2.159, 7.69, 0.016, 0.12)
-  cyl(brass, 6.496, 2.1, 7.69, 0.134, 0.027, 1, null, false, 20)
-  cyl(ink, 6.496, 2.083, 7.69, 0.122, 0.009, 1, null, false, 20)
-  for (let i = 0; i < 12; i++) {
-    const a = (i * Math.PI) / 6
-    cyl(stone, 6.496 + 0.093 * Math.cos(a), 2.078, 7.69 + 0.093 * Math.sin(a), 0.005, 0.005)
+  // A chrome paper holder and a towel rail beside the entry.
+  for (const z of [6.86, 7.04]) rod(chrome, [6.95, 0.704, z], [6.811, 0.704, z], 0.01)
+  rod(steel, [6.811, 0.704, 6.84], [6.811, 0.704, 7.06], 0.014)
+  cyl(porcelain, 6.811, 0.704, 6.95, 0.065, 0.128, 1, [Math.PI / 2, 0, 0])
+  for (const z of [6.606, 7.38]) rod(chrome, [4.62, 1.94, z], [4.713, 1.94, z], 0.015)
+  rod(chrome, [4.713, 1.94, 6.606], [4.713, 1.94, 7.38], 0.012)
+  for (const [z, color, h] of [[6.736, 0x375680, 0.8], [6.97, 0x818263, 0.93], [7.224, 0x93a3b2, 1.02]]) {
+    box(color, 4.723, 1.956 - h / 2, z, 0.058, h, 0.214, 0.021)
+    box(color, 4.749, 1.949 - h * 0.426, z - 0.021, 0.032, h * 0.86, 0.094, 0.014, [0.028, 0, 0])
+    for (const y of [2.011 - h, 2.029 - h]) box(rim, 4.753, y, z, 0.004, 0.009, 0.21)
   }
-  for (const y of [0.535, 2.139]) box(brass, 6.479, y, 7.347, 0.872, 0.022, 0.027)
-  for (const x of [6.047, 6.904]) box(brass, x, 1.337, 7.347, 0.019, 1.607, 0.027)
-  const pane = (x, y) => [x, y, 7.347]
-  quad(0x94dedc, pane(6.05, 0.54), pane(6.9, 0.54), pane(6.9, 2.13), pane(6.05, 2.13), 0.26, 0.17, 0.09, 0.14)
-  quad(0xe8ffff, pane(6.06, 0.87), pane(6.06, 1.06), pane(6.78, 2.13), pane(6.9, 2.13), 0.03, 0.06, 0.22, 0.16)
-  box(brass, 5.644, 1.205, 7.999, 0.696, 0.028, 0.165)
-  for (const [n, color] of [teal, peach, porcelain].entries())
-    bottle(5.48 + n * 0.133, 1.219, 7.99, color, 0.21 - n * 0.033)
-  for (let i = 0; i < 3; i++)
-    box([mist, rim, porcelain][i], 4.84, 0.562 + i * 0.074, 7.836, 0.315, 0.075, 0.359, 0.023)
-  // Rubber duck on the ledge.
-  ball(0xffbd25, 4.917, 0.579, 7.475, 0.076, 0.053, 0.053)
-  ball(0xffca2f, 4.959, 0.631, 7.475, 0.046, 0.047, 0.046)
-  ball(0xfb721f, 5.004, 0.621, 7.475, 0.027, 0.012, 0.032)
-  for (const z of [7.435, 7.515]) ball(ink, 4.975, 0.64, z, 0.007, 0.007, 0.007, null, true)
+  box(porcelain, 4.635, 1.174, 5.319, 0.025, 0.134, 0.122)
+  for (const z of [5.29, 5.347]) box(stone, 4.654, 1.175, z, 0.016, 0.072, 0.028)
 
-  // Hang the towels beside the tub, clear of the litter trays.
-  for (const z of [6.64, 7.225]) rod(brass, [4.62, 1.401, z], [4.726, 1.401, z], 0.016)
-  rod(brass, [4.726, 1.401, 6.64], [4.726, 1.401, 7.225], 0.012)
-  for (const [z, color] of [
-    [6.8, teal],
-    [7.07, mist],
-  ]) {
-    box(color, 4.737, 1.049, z, 0.062, 0.743, 0.242, 0.018)
-    for (const y of [0.738, 0.766, 1.334]) box(rim, 4.769, y, z, 0.004, 0.012, 0.24)
-  }
-
-  // Keep both trays on tile along the side wall, outside the vanity aisle.
-  // The 672 individual pellets rarely appear in the vanity or mirror view.
+  // The warm sand rims meet at z=7.55, with both low entries facing the toilet.
   zone('Litter trays')
-  const center = 5.45
-  const pellets = [0xdca262, 0xf1c083, 0xd09557, 0xefb879, 0xc38448, 0xe4ab72]
+  const pellets = [0xc49465, 0xdeb380, 0xbb8758, 0xd8aa77, 0xa57148, 0xe4bc88]
   let seed = 320
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
-  for (const side of [-1, 1]) {
-    const x = center + side * 0.33, z = 4.705
-    const trim = side < 0 ? 0x76aea0 : 0x497778
-    block(x, z, 0.57, 0.64)
-    shadow(x, z, 0.529, 0.591, floor + 0.001, 0.5, 0.06)
-    box(trim, x, 0.039, z, 0.54, 0.05, 0.608, 0.021)
-    box(porcelain, x, 0.068, z, 0.56, 0.074, 0.63, 0.028)
-    box(porcelain, x, 0.092, z + 0.296, 0.546, 0.086, 0.038, 0.016)
-    box(porcelain, x, 0.178, z - 0.296, 0.554, 0.219, 0.034, 0.015)
-    box(trim, x, 0.283, z - 0.296, 0.568, 0.026, 0.045, 0.012)
+  const sand = 0xd5b690, trim = 0xe9cfaa
+  for (const z of [7.265, 7.835]) {
+    const x = 4.92
+    block(x, z, 0.6, 0.57)
+    shadow(x, z, 0.55, 0.518, floor + 0.001, 0.5, 0.06)
+    box(0x423b38, x, 0.057, z, 0.559, 0.086, 0.518, 0.03)
+    box(sand, x, 0.097, z, 0.58, 0.063, 0.535, 0.023)
+    box(sand, x - 0.276, 0.186, z, 0.034, 0.215, 0.533, 0.015)
+    box(trim, x - 0.276, 0.293, z, 0.044, 0.028, 0.554, 0.012)
     for (const s of [-1, 1]) {
-      box(porcelain, x + s * 0.261, 0.171, z, 0.036, 0.216, 0.608, 0.017)
-      box(trim, x + s * 0.261, 0.283, z, 0.046, 0.026, 0.634, 0.012)
-      box(porcelain, x + s * 0.207, 0.178, z + 0.296, 0.138, 0.217, 0.036, 0.017)
-      box(trim, x + s * 0.209, 0.283, z + 0.296, 0.15, 0.026, 0.045, 0.012)
-      box(trim, x + s * 0.14, 0.207, z + 0.296, 0.026, 0.161, 0.045, 0.012)
-      ball(trim, x + s * 0.018, 0.084, z + 0.315, 0.007, 0.009, 0.003)
-      ball(trim, x + s * 0.007, 0.094, z + 0.315, 0.006, 0.009, 0.003)
+      box(sand, x, 0.182, z + s * 0.259, 0.58, 0.221, 0.036, 0.016)
+      box(trim, x, 0.293, z + s * 0.262, 0.59, 0.028, 0.046, 0.012)
+      box(sand, x + 0.275, 0.183, z + s * 0.207, 0.036, 0.22, 0.135, 0.013)
+      box(trim, x + 0.275, 0.293, z + s * 0.207, 0.046, 0.028, 0.143, 0.012)
+      box(trim, x + 0.275, 0.23, z + s * 0.14, 0.045, 0.134, 0.024, 0.011)
     }
-    ball(trim, x, 0.066, z + 0.315, 0.016, 0.013, 0.003)
-    box(trim, x, 0.136, z + 0.296, 0.295, 0.024, 0.045, 0.011)
-    box(0xa87142, x, 0.114, z, 0.492, 0.025, 0.565)
-    // Stagger the wood pellets and vary their length, direction and tone.
-    // Low-sided cylinders go into the apartment's existing static mesh.
-    for (let j = 0; j < 21; j++) {
-      for (let i = 0; i < 16; i++) {
-        const px = x + (i - 7.5) * 0.029 + (random() - 0.5) * 0.014
-        const pz = z + (j - 10) * 0.025 + (random() - 0.5) * 0.012
+    box(sand, x + 0.275, 0.13, z, 0.036, 0.096, 0.296, 0.01)
+    box(trim, x + 0.275, 0.178, z, 0.046, 0.024, 0.3, 0.011)
+    box(0x9d734d, x, 0.132, z, 0.523, 0.024, 0.487)
+    for (let j = 0; j < 17; j++) {
+      for (let i = 0; i < 18; i++) {
+        const px = x + (i - 8.5) * 0.028 + (random() - 0.5) * 0.014
+        const pz = z + (j - 8) * 0.027 + (random() - 0.5) * 0.012
         const angle = [Math.PI / 2 + (random() - 0.5) * 0.42, random() * Math.PI, 0, 'YXZ']
         const color = pellets[Math.floor(random() * pellets.length)]
-        cyl(color, px, 0.129 + random() * 0.008, pz, 0.009, 0.022 + random() * 0.019, 1, angle, false, 5)
+        cyl(color, px, 0.146 + random() * 0.008, pz, 0.009, 0.022 + random() * 0.019, 1, angle, false, 5)
       }
     }
   }
