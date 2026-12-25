@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Group, Scene, Vector3 } from 'three'
+import { bed, bedroom, bedroomDesk, bedside } from '../src/bedroomLayout.js'
 import { createCatReturn, tableSpots } from '../src/catReturn.js'
 import { catPerches } from '../src/catPerches.js'
 import { createCats } from '../src/cats.js'
@@ -32,8 +33,12 @@ function clearFloor(p) {
 }
 
 test('floor placement rejects furniture, door sweeps, outside, occupied and imminent landing spots', () => {
-  for (const [x, z] of [[0, 0.7], [3.45, 2.93], [4.96, 5.89], [8, 1], [NaN, 1], [5.77, 2.4], [0, 5.35]])
+  for (const [x, z] of [
+    [0, 0.7], [3.45, 2.93], [4.96, 5.89], [NaN, 1], [0, 5.35],
+    [bedroom.right + 0.5, 1], [8, 5], [bed.x, bed.z], [bedroomDesk.x, bedroomDesk.z],
+  ])
     assert.equal(place(x, z), null)
+  assert.ok(place(bed.x + bedside.offset, 2.96), 'the far bedroom aisle is inside the apartment')
   assert.equal(place(0.2, 2.8, [new Vector3(0, 0, 2.8)]), null)
   assert.ok(place(0.2, 2.8, [new Vector3(0, 1, 2.8)]))
   assert.equal(place(1.9, 1.19, [new Vector3(2.5, 0.72, 1.22)]), null)
@@ -42,7 +47,7 @@ test('floor placement rejects furniture, door sweeps, outside, occupied and immi
 
 test('all four cats can return from every room without cutting corners or snapping to a perch', () => {
   let count = 0
-  for (let x = -3; x < 7.35; x += 0.57) for (let z = 0.3; z < 9.94; z += 0.49) {
+  for (let x = -3; x < bedroom.right; x += 0.57) for (let z = 0.3; z < 9.94; z += 0.49) {
     const start = place(x, z)
     if (!start) continue
     for (const id of homes.keys()) {

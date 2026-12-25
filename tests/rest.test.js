@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
+import { bed, bedside } from '../src/bedroomLayout.js'
 import { restSpots } from '../src/navigation.js'
 import { createPlayerBody } from '../src/player/body.js'
 import { advanceRest, startRest } from '../src/player/rest.js'
 
-const home = { x: 4.12, y: 1.62, z: 2.9, yaw: -1.57, pitch: -0.28 }
+const home = { x: bed.x - bedside.offset, y: 1.62, z: 2.96, yaw: -Math.PI / 2, pitch: -0.28 }
 const view = () => {
   const camera = new THREE.PerspectiveCamera(64, 390 / 844, 0.018, 3000)
   camera.position.set(home.x, home.y, home.z)
@@ -40,6 +41,9 @@ test('resting and standing settle on the exact target at different refresh rates
 
 test('a head turn across the back of the bed does not reverse the camera mid-turn', () => {
   const camera = view()
+  // Approach from the footboard. The drag below carries the turn past pi.
+  camera.position.set(bed.x, home.y, 1.35)
+  camera.rotation.y = -Math.PI + 0.03
   const motion = startRest(camera, restSpots.bed, true)
   const player = { ...restSpots.bed.view }
   advanceRest(motion, camera, player, 86, 0.52)

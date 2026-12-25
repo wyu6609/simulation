@@ -1,3 +1,4 @@
+import { bedroom, bed } from './bedroomLayout.js'
 import { layout } from './entryLayout.js'
 
 const radius = 0.2
@@ -49,8 +50,8 @@ export const restSpots = {
     view: { x: 6.66, z: layout.toiletZ, y: 1.287, yaw: 0.24, pitch: -0.19 },
   },
   bed: {
-    id: 'bed', label: 'Lie in bed', facing: Math.PI / 2,
-    view: { x: 6.405, z: 2.76, y: 1.112, yaw: 1.55, pitch: 0.035 },
+    id: 'bed', label: 'Lie in bed', facing: 0,
+    view: { x: bed.x + 0.36, z: bed.z + 0.56, y: 1.112, yaw: 0, pitch: 0.035 },
   },
 }
 
@@ -68,9 +69,9 @@ export function nearbyRest(player) {
   if (x > 5.3 && x < 6.6 && Math.abs(z - layout.toiletZ) < 1.06 && facingTarget(player, 6.854, layout.toiletZ))
     return restSpots.toilet
   // Approach either side or the foot, but never trigger through the partition.
-  if (x > 3.7 && z < 4.04) {
-    const tx = Math.max(4.86, Math.min(x, 6.25))
-    const tz = Math.max(1.61, Math.min(z, 3.18))
+  if (x > bedroom.left && z < bedroom.back) {
+    const tx = Math.max(bed.x - 0.8, Math.min(x, bed.x + 0.8))
+    const tz = Math.max(bed.z - 0.96, Math.min(z, bed.z + 0.49))
     if (facingTarget(player, tx, tz)) return restSpots.bed
   }
   return null

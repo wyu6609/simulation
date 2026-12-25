@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import { bedroom, bed, bedside } from './bedroomLayout.js'
+import { createBedroom } from './bedroom.js'
+import { createDesktop } from './bedroomDesk.js'
 import { createBathroom } from './bathroom.js'
 import { slidingPane } from './tub.js'
 import { bathroomDoorX, createBedroomPocket, createPocket, drawBedroomPocket, drawPocket } from './pocket.js'
@@ -159,10 +162,11 @@ function builder(scene, fixtures) {
         } else if (px < -2 && pz > 3.1) {
           circuit = 'reading'
           spill = 0.6 * Math.max(0, 1 - 0.55 * ((px + 3.11) ** 2 + (pz - 4.91) ** 2 + (py - 1.55) ** 2))
-        } else if (px > 5.55 && pz < 4.23) {
-          circuit = pz < 2.4 ? 'bedLeft' : 'bedRight'
-          const dz = Math.abs(pz - 2.4) - 1.269
-          spill = 0.67 * Math.max(0, 1 - 0.69 * ((px - 6.6) ** 2 + dz * dz + (py - 1) ** 2))
+        } else if (px > bedroom.left && pz > 2.6 && pz <= bedroom.back) {
+          circuit = px < bed.x ? 'bedLeft' : 'bedRight'
+          const dx = Math.abs(px - bed.x) - bedside.offset
+          const distanceSq = dx ** 2 + (pz - bedside.z) ** 2 + (py - bedside.height) ** 2
+          spill = 0.75 * Math.max(0, 1 - 0.75 * distanceSq)
         }
         if (spill > 0.002 && area !== 'Litter trays') {
           const base = circuit === 'bath' ? k * 0.56 : k
@@ -273,7 +277,7 @@ function builder(scene, fixtures) {
     }
     return lightColors
   }
-  return { add, box, ball, cyl, rod, shadow, quad, led, zone, finish }
+  return { add, box, ball, cyl, rod, shadow, quad, led, glow, zone, finish }
 }
 
 // Update just the segment colors in the existing light fixture batch.
@@ -309,7 +313,8 @@ function movable(scene, name, draw) {
 }
 
 export function createInterior(scene, clock = createClock(), pocket = createPocket(), fixtures, bedroomPocket = createBedroomPocket()) {
-  const { add, box, ball, cyl, rod, quad, shadow, led, zone, finish } = builder(scene, fixtures)
+  const draw = builder(scene, fixtures)
+  const { add, box, ball, cyl, rod, quad, shadow, led, zone, finish } = draw
   const obstacles = []
   const block = (x, z, w, d) => obstacles.push({ x, z, w, d })
   let seed = 481
@@ -341,7 +346,7 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
       quad(c, [x, y, z], point(i), point(i + 1), [x, y, z], alpha, 0, 0, alpha, light)
     }
   }
-  function plant(x, y, z, s, color = rust) {
+  function plant(x, y, z, s, color = rust, { cyl, rod, ball } = draw) {
     cyl(color, x, y + 0.115 * s, z, 0.102 * s, 0.23 * s, 1.36)
     cyl(color, x, y + 0.21 * s, z, 0.145 * s, 0.048 * s)
     cyl(dark, x, y + 0.236 * s, z, 0.125 * s, 0.008 * s)
@@ -451,6 +456,7 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   }
   createFloor(scene, random)
   box(ceiling, 1.775, 2.91, 3.8, 10.35, 0.12, 7.6)
+  box(ceiling, (6.95 + bedroom.right) / 2, 2.91, bedroom.back / 2, bedroom.right - 6.95, 0.12, bedroom.back)
   wall(-3.46, 3.8, 0.12, 7.6)
   // Keep the kitchen footprint. The corridor widens into a separate foyer
   // with space for the shoe closet beyond the end of the counter.
@@ -475,9 +481,9 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   wall(3.45, 1.125, 0.1, 2.25, plaster, 2.26, true)
   wall(3.45, 4.085, 0.1, 1.07, plaster, 2.26)
   wall(3.45, 6.99, 0.1, 1.22, plaster, 2.26)
-  wall(7.01, 2.115, 0.12, 4.23)
+  wall(bedroom.right + 0.06, bedroom.back / 2, 0.12, bedroom.back)
   wall(7.41, (4.23 + bathBack) / 2, 0.12, bathBack - 4.23, 0xf6f5ee)
-  wall(5.425, 4.29, 3.85, 0.12)
+  wall((bedroom.left + bedroom.right) / 2, bedroom.back + 0.06, bedroom.right - bedroom.left, 0.12)
   // The foyer connects the kitchen aisle to the bath behind the bedroom.
   // Leave a 1.06 m entry clear between the two returns of the bathroom wall.
   wall(bathroomDoorX, 4.905, 0.12, 1.11, plaster)
@@ -488,7 +494,7 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   box(stone, bathroomDoorX, 0.009, 5.99, 0.155, 0.018, 1.06)
   movable(scene, 'Bathroom door', drawPocket)
   obstacles.push(pocket.obstacle)
-  block(1.775, -0.05, 10.35, 0.1)
+  block((bedroom.right - 3.4) / 2, -0.05, bedroom.right + 3.4, 0.1)
   box(plaster, 3.45, 2.555, 3.8, 0.1, 0.59, 7.6)
   box(whiteTrim, 3.45, 2.816, 3.8, 0.125, 0.067, 7.6)
   quad(
@@ -509,24 +515,6 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   box(oak, 3.45, 0.009, 2.9, 0.15, 0.015, 1.3)
   movable(scene, 'Bedroom door', drawBedroomPocket)
   obstacles.push(bedroomPocket.obstacle)
-  zone('Bedroom')
-  for (const x of [3.54, 5.21, 6.91]) box(ink, x, 1.425, 0.037, 0.074, 2.85, 0.075)
-  for (const y of [0.175, 2.76]) box(ink, 5.22, y, 0.043, 3.46, y < 1 ? 0.35 : 0.18, 0.09)
-  box(stone, 5.23, 0.36, 0.075, 3.46, 0.055, 0.16)
-  // Drape folds in the bedroom window.
-  for (const side of [-1, 1])
-    for (let j = 0; j < 7; j++) {
-      box(
-        [0xd9cbb6, 0xe7dccb, 0xc4b49e][j % 3],
-        5.21 + side * (1.64 - j * 0.076),
-        1.42,
-        0.14 + 0.045 * (j % 2),
-        0.105,
-        2.79,
-        0.08,
-        0.028,
-      )
-    }
   zone('Lounge')
   block(-2.91, 2.32, 0.94, 2.35)
   wallGlow(-3.397, 0.526, 2.299, 1.64, 0.682, 0x291a38, 0.57)
@@ -955,56 +943,13 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   createBathroom({ add, box, ball, cyl, rod, quad, shadow, block, zone })
   movable(scene, 'Tub slider', slidingPane).position.x = 0.26
 
-  // Bedroom, layered linen and an oak slat headboard.
-  zone('Bedroom')
-  block(5.839, 2.399, 2.189, 1.83)
-  shadow(5.82, 2.4, 2.163, 1.774, 0.002, 0.59, 0.137)
-  const oakShadow = 0x805c41
-  box(oakShadow, 5.894, 0.184, 2.4, 1.989, 0.304, 1.651, 0.027)
-  box(oak, 5.823, 0.287, 2.4, 2.154, 0.188, 1.84, 0.049)
-  box(oakShadow, 6.865, 0.586, 2.4, 0.139, 1.167, 1.918, 0.041)
-  for (let i = -12; i <= 12; i++) box(oak, 6.782, 0.805, 2.4 + 0.074 * i, 0.038, 0.695, 0.056, 0.009)
-  box(oat, 5.805, 0.466, 2.4, 2.033, 0.263, 1.772, 0.084)
-  box(linen, 5.512, 0.56, 2.4, 1.59, 0.215, 1.853, 0.099)
-  box(oat, 6.188, 0.656, 2.4, 0.21, 0.125, 1.859, 0.058)
-  box(olive, 5.139, 0.659, 2.4, 0.682, 0.09, 1.914, 0.04)
-  for (const side of [-1, 1]) {
-    const z = 2.4 + side * 0.442
-    box(linen, 6.494, 0.752, z, 0.346, 0.467, 0.802, 0.132, [0, 0, -0.407])
-    if (side < 0) box(0xb9c2a5, 6.281, 0.813, z, 0.196, 0.386, 0.381, 0.083, [-0.104, 0, -0.202])
-    box(olive, 5.139, 0.552, 2.4 + side * 0.937, 0.681, 0.254, 0.044, 0.021)
-    for (const x of [4.875, 4.925, 5.347, 5.401]) {
-      box(oat, x, 0.706, 2.4, 0.017, 0.006, 1.85)
-      box(oat, x, 0.551, 2.4 + side * 0.96, 0.017, 0.224, 0.006)
-    }
-    const nightstand = 2.4 + side * 1.269
-    shadow(6.598, nightstand, 0.493, 0.487, 0.002)
-    block(6.601, nightstand, 0.521, 0.548)
-    box(oakShadow, 6.601, 0.278, nightstand, 0.48, 0.547, 0.521, 0.029)
-    box(oak, 6.601, 0.553, nightstand, 0.518, 0.055, 0.549, 0.008)
-    for (const y of [0.164, 0.412]) {
-      box(0xca9f79, 6.354, y, nightstand, 0.029, 0.228, 0.479, 0.007)
-      cyl(nickel, 6.325, y, nightstand, 0.024, 0.041, 1, [0, 0, pi / 2])
-    }
-    cyl(brass, 6.599, 0.608, nightstand, 0.127, 0.048)
-    cyl(brass, 6.599, 0.758, nightstand, 0.015, 0.28)
-    const lamp = nightstand < 2.4 ? 'bedLeft' : 'bedRight'
-    cyl(0xffdb98, 6.599, 0.983, nightstand, 0.175, 0.266, 0.756, null, lamp)
-    wallGlow(6.947, 0.943, nightstand, 0.462, 0.592, 0xffb12f, 0.53, lamp)
-  }
-  print(6.914, 1.826, 2.394, 1.122, 0.904, -1, 2)
   for (const z of [5.47, 5.87, 6.27]) wallGlow(7.319, 2.26, z, 0.413, 0.456, 0xffdd96, 0.46, 'bath')
-  // Recessed wardrobe with louvered panels.
-  box(0xa59f95, 5.224, 1.153, 4.191, 2.461, 2.306, 0.074)
-  block(5.224, 4.16, 2.461, 0.14)
-  for (let i = 0; i < 4; i++) {
-    const x = 4.337 + i * 0.591
-    box(whiteTrim, x, 1.147, 4.147, 0.582, 2.198, 0.028)
-    box(0xbcb6ad, x, 1.53, 4.127, 0.466, 1.287, 0.029)
-    for (let j = 0; j < 19; j++) box(whiteTrim, x, 0.933 + j * 0.066, 4.106, 0.46, 0.06, 0.025, 0, [0.222, 0, 0])
-    box(nickel, x + (i % 2 ? -0.214 : 0.214), 0.823, 4.101, 0.022, 0.197, 0.057)
-  }
+  zone('Bedroom')
+  createBedroom({ ...draw, block, plant, print })
   const lightColors = finish()
+  // Parenting the lift to this batch keeps room culling in sync with the desk.
+  const lift = movable(scene.getObjectByName('Bedroom'), 'Bedroom desktop', part => createDesktop(part, plant))
+  lift.children.find(mesh => mesh.material.isMeshLambertMaterial).castShadow = true
   connectClocks(clock, segments, lightColors)
   return obstacles
 }

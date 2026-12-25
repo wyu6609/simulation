@@ -1,10 +1,11 @@
+import { bedroom, bed, bedside } from './bedroomLayout.js'
 import { Sphere, Vector3 } from 'three'
 
 // Use the actual shade/plate centers for both taps and keyboard interaction.
 // Restrict each target to its side of the room partition.
 const lights = [
-  ['bedLeft', 6.599, 0.983, 1.131, 0.212, 'lamp'],
-  ['bedRight', 6.599, 0.983, 3.669, 0.212, 'lamp'],
+  ['bedLeft', bed.x - bedside.offset, bedside.height, bedside.z, 0.212, 'lamp'],
+  ['bedRight', bed.x + bedside.offset, bedside.height, bedside.z, 0.212, 'lamp'],
   ['reading', -3.111, 1.552, 4.91, 0.259, 'lamp'],
   ['kitchen', 3.373, 1.212, 6.639, 0.106, 'kitchen lights'],
   ['bath', 5.054, 1.175, 5.319, 0.106, 'bathroom lights'],
@@ -14,7 +15,7 @@ function reachable(name, x, z) {
   if (name === 'kitchen') return x > 1.9 && x < 3.4 && z > 5.24 && z < 6.94
   if (name === 'bath') return x > 5.02 && z > 5.17
   if (name === 'reading') return x < -1.65 && z > 3.56
-  return x > 5.1 && z < 4.23 && (name === 'bedLeft' ? z < 1.49 : z > 3.31)
+  return z < bedroom.back && (name === 'bedLeft' ? x < bed.x - bed.w / 2 : x > bed.x + bed.w / 2)
 }
 
 // Record only the vertices that receive light from a switchable fixture.

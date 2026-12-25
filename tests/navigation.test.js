@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
+import { bed, bedroom, bedroomDesk, bedside } from '../src/bedroomLayout.js'
 import { createInterior } from '../src/interior.js'
 import { tubTravel } from '../src/tub.js'
 import { advanceGait, atCouch, atFrontDoor, deskChair, movePlayer, nearbyRest, restSpots, steer, stepLength, walkSpeed } from '../src/navigation.js'
 import { hammockPost } from '../src/hammocks.js'
 
+const apartment = new THREE.Scene()
 const obstacles = [
-  ...createInterior(new THREE.Scene()),
+  ...createInterior(apartment),
   hammockPost,
   { x: 0, z: 0.6, w: 2.1, d: 0.84 }, // standing desk
   deskChair,
@@ -66,7 +68,7 @@ test('the living room, bedroom and both kitchen aisles connect to the chair', ()
   followRoute([
     [0.76, 2.9],
     [4.12, 2.9],
-    [4.12, 3.88], // through bedroom doorway
+    [4.12, 3.5], // through bedroom doorway, in front of the wardrobe
     [4.12, 2.9],
     [1.88, 2.9],
     [1.88, 6.28], // around the island
@@ -77,8 +79,35 @@ test('the living room, bedroom and both kitchen aisles connect to the chair', ()
   ])
 })
 
-test('the bedroom window corner is clear', () => {
-  followRoute([[0.76, 2.9], [4.161, 2.9], [4.161, 0.572], [4.161, 0.26]])
+test('the bedroom door connects to the standing desk, window and both bedsides', () => {
+  const left = bed.x - bedside.offset, right = bed.x + bedside.offset
+  followRoute([
+    [0.76, 2.9],
+    [bedroomDesk.x, 2.9],
+    [bedroomDesk.x, 1.55],
+    [5.94, 1.55],
+    [5.94, 0.26], // window beside the desk
+    [left, 2.96],
+    [left, 1.35],
+    [right, 1.35], // between the bench and the footboard
+    [right, 2.96],
+    [right, 1.35],
+    [left, 1.35],
+    [left, 2.9],
+    [0.76, 2.9],
+  ])
+})
+
+test('the bedroom desktop spans the standing desk footprint at standing height', () => {
+  const { x, z, w, d } = bedroomDesk
+  const furniture = apartment.getObjectByName('Bedroom')
+  const down = new THREE.Raycaster()
+  down.ray.direction.set(0, -1, 0)
+  for (const side of [-1, 1]) {
+    down.ray.origin.set(x + side * (w / 2 - 0.06), 1.62, z + d / 2 - 0.06)
+    const [top] = down.intersectObject(furniture)
+    assert.ok(top && Math.abs(top.point.y - 1.1) < 0.001)
+  }
 })
 
 test('the couch action only appears near the cushions and facing the seat', () => {
@@ -98,9 +127,9 @@ test('rest prompts follow the furniture in front of the player, including both s
     [restSpots.stool, 0.81, 3.82, Math.PI],
     [restSpots.toilet, 5.94, 7.235, -Math.PI / 2], // approaching from the vanity
     [restSpots.toilet, 5.92, 8.145, -Math.PI / 2],
-    [restSpots.bed, 4.12, 2.9, -Math.PI / 2],
-    [restSpots.bed, 5.45, 1.12, Math.PI],
-    [restSpots.bed, 5.45, 3.75, 0],
+    [restSpots.bed, bed.x - bedside.offset, 2.96, -Math.PI / 2],
+    [restSpots.bed, bed.x, 1.35, Math.PI],
+    [restSpots.bed, bed.x + bedside.offset, 2.96, Math.PI / 2],
   ]) {
     assert.equal(nearbyRest({ x, z, yaw }), spot, spot.id)
     assert.equal(nearbyRest({ x, z, yaw: yaw + Math.PI }), null, spot.id)
@@ -114,7 +143,8 @@ test('rest prompts exclude occupied seats, distant furniture and other rooms', (
     [0.81, 6.05, 0], // behind the island
     [3.18, 1.88, -Math.PI / 2], // bedroom partition
     [3.65, 2.92, -Math.PI / 2], // still in the pocket door's path
-    [5.45, 4.61, 0], // opposite side of the bedroom wall
+    [bedroomDesk.x, 1.55, -Math.PI / 2], // at the standing desk
+    [bed.x - bedside.offset, 4.61, 0], // opposite side of the bedroom wall
     [4.25, 6.87, -Math.PI / 2], // foyer beside the bathroom
   ]) assert.equal(nearbyRest({ x, z, yaw }), null, `at (${x}, ${z})`)
 })
@@ -263,16 +293,19 @@ const hits = [
   ['kitchen side wall', -1.88, 5.96, -10, 0, -3.4 + radius, 5.96],
   ['refrigerator', -3.18, 5.96, 0, 10, -3.18, 6.762 - radius],
   ['bedroom partition', 0.76, 4.03, 10, 0, 3.4 - radius, 4.03],
-  ['bedroom exterior wall', 5.2, 0.52, 10, 0, 6.95 - radius, 0.52],
-  ['wardrobe', 4.17, 2.9, 0, 10, 4.17, 4.09 - radius],
-  ['bedroom rear wall', 3.76, 2.9, 0, 10, 3.76, 4.23 - radius],
+  ['bedroom exterior wall', 5.94, 1.35, 10, 0, bedroom.right - radius, 1.35],
+  ['wardrobe', 4.17, 2.9, 0, 10, 4.17, 3.75 - radius],
+  ['bedroom desk', bedroomDesk.x, 2.9, 0, -10, bedroomDesk.x, bedroomDesk.z + bedroomDesk.d / 2 + radius],
+  ['window bench', bed.x, 1.35, 0, -10, bed.x, 0.7 + radius],
+  ['bedroom plant', 8.93, 1.35, 0, -10, 8.93, 0.93 + radius],
+  ['footboard', bed.x, 1.35, 0, 10, bed.x, bed.z - bed.d / 2 - radius],
   ['desk', 0.76, 2.02, 0, -10, 0.76, 1.02 + radius],
   ['hammock mount', 1.88, 0.48, -10, 0, 1.30 + radius, 0.48],
   ['cat pole', 1.88, 1.21, 10, 0, 2.55 - radius, 1.21],
   ['window hammock', 1.88, 0.33, 10, 0, 2.26 - radius, 0.33],
   ['chair', 0, 2.02, 0, -10, 0, deskChair.z + deskChair.d / 2 + radius],
   ['couch', 0.76, 2.3, -10, 0, -2.44 + radius, 2.3],
-  ['bed', 0.76, 2.9, 10, 0, 4.7445 - radius, 2.9],
+  ['bed', 0.76, 2.9, 10, 0, bed.x - bed.w / 2 - radius, 2.9],
   ['island', 0, 2.9, 0, 10, 0, 4.738 - radius],
   ['occupied stool', -0.806, 2.9, 0, 10, -0.806, 4.102 - radius],
   ['counter', 0, 6.28, 0, 10, 0, 6.934 - radius],

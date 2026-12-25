@@ -16,6 +16,7 @@ const restIcons = {
   closet: 'M1 1h18v18H1zM3 3v14h6V3zm8 0v14h6V3zM6 9h2v3H6zm6 0h2v3h-2z',
   cabinet: 'M3 1h14v18H3zM5 3v14h10V3zM7 6h6v2H7zm0 6h6v2H7z',
   cat: 'M2 3h2v2h2v2h8V5h2V3h2v12h-2v2H4v-2H2zm3 7v3h2v-3zm8 0v3h2v-3zm-4 3v2h2v-2z',
+  lift: 'M1 8h18v3H1zM3 11h2v7H3zM15 11h2v7h-2zM6 4l4-4 4 4h-3v3H9V4z',
   lamp: 'M5 2h10l3 9H2zM9 11h2v5h4v2H5v-2h4z',
   door: 'M3 1h14v18h-2V3H5v16H3zM7 5h6v14H7zm1 6v2h2v-2z',
   couch: 'M3 3h14v4h-3v4H6V7H3zM1 8h4v4h10V8h4v8h-2v2h-2v-2H5v2H3v-2H1z',
@@ -25,7 +26,7 @@ const restIcons = {
 }
 
 export function setupControls({
-  view, camera, desk, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet, closet,
+  view, camera, desk, lift, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet, closet,
 }) {
   const controls = byId('controls'),
     pose = byId('pose'),
@@ -193,6 +194,9 @@ export function setupControls({
     } else if (prompt?.id === 'cabinet') {
       if (cabinet.nearby(player) === prompt) cabinet.toggle()
       view.focus({ preventScroll: true })
+    } else if (prompt?.id === 'lift') {
+      if (lift.nearby(player) === prompt) lift.toggle()
+      view.focus({ preventScroll: true })
     } else if (prompt?.id === 'lamp') {
       if (fixtures.nearby(player) === prompt) fixtures.toggle(prompt.name)
       view.focus({ preventScroll: true })
@@ -278,7 +282,7 @@ export function setupControls({
       // Seats and doors act directly. Only physical button presses and
       // the other prompts should trigger the UI click sound.
       if (canExit()) return window.location.assign(doorExit.href)
-      if (prompt?.id === 'cat' || prompt?.id === 'lamp') return restButton.click()
+      if (prompt?.id === 'cat' || prompt?.id === 'lamp' || prompt?.id === 'lift') return restButton.click()
       return usePrompt()
     }
     if (e.code === 'KeyE' && !e.repeat && walking && !resting) return changePose()
@@ -303,7 +307,7 @@ export function setupControls({
     cursor.set((x / view.clientWidth) * 2 - 1, 1 - (y / view.clientHeight) * 2)
     ray.setFromCamera(cursor, camera)
     if (walking && !resting) {
-      const action = !carry.cat && (closetAction(ray.ray) ?? cabinet.nearby(player, ray.ray))
+      const action = !carry.cat && (closetAction(ray.ray) ?? cabinet.nearby(player, ray.ray) ?? lift.nearby(player, ray.ray))
       if (action) return action
       const lamp = fixtures.nearby(player, ray.ray)
       if (lamp) return lamp
@@ -361,6 +365,7 @@ export function setupControls({
     if (target?.pet) target.pet()
     else if (target?.id === 'closet') closet.setOpen(target === openCloset)
     else if (target?.id === 'cabinet') cabinet.toggle()
+    else if (target?.id === 'lift') lift.toggle()
     else if (target?.id === 'lamp') fixtures.toggle(target.name)
     else if (target?.pocket) target.pocket.toggle(player, catPositions)
     else if (target === tub) tubOpen = !tubOpen
@@ -399,6 +404,7 @@ export function setupControls({
   }
   const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
   function update(dt) {
+    lift.update(dt, reduced.matches)
     cabinet.update(dt, reduced.matches)
     closet.update(reduced.matches ? 1 : dt)
     // Reverse from the current position if the glass is tapped mid-slide.
@@ -438,7 +444,7 @@ export function setupControls({
     const shoes = busy ? null : closetAction()
     const hideExit = busy || !!door || !!lamp || !!shoes || !atFrontDoor(player)
     const target = busy || !hideExit ? null
-      : lamp ?? door ?? shoes ?? cabinet.nearby(player) ?? carry.nearby(player) ?? nearbyRest(player)
+      : lamp ?? door ?? shoes ?? cabinet.nearby(player) ?? carry.nearby(player) ?? lift.nearby(player) ?? nearbyRest(player)
     if (doorExit.hidden !== hideExit) doorExit.hidden = hideExit
     if (target !== prompt) {
       prompt = target

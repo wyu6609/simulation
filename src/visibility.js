@@ -1,3 +1,4 @@
+import { bedroom } from './bedroomLayout.js'
 import * as THREE from 'three'
 import { islandSeat } from './island.js'
 import { layout } from './entryLayout.js'
@@ -11,7 +12,7 @@ function opening(x, start, end) {
 const bedroomDoor = opening(bedroomDoorX, 2.2, 3.6)
 const foyer = opening(3.45, 4.56, 6.44)
 const bathroomDoor = opening(bathroomDoorX, 5.4, 6.56)
-const glass = new THREE.Box3(new THREE.Vector3(-3.48, -0.03, -0.08), new THREE.Vector3(7, 2.9, 0.08))
+const glass = new THREE.Box3(new THREE.Vector3(-3.48, -0.03, -0.08), new THREE.Vector3(bedroom.right + 0.05, 2.9, 0.08))
 // Reject objects below the window sill or completely hidden behind the
 // desktop. Bound the rays through the entire box, including its far edge.
 export function belowDesk(eye, { min, max }) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
+import { bed, bedside } from '../src/bedroomLayout.js'
 import { createCats } from '../src/cats.js'
 import { createShoeCloset } from '../src/shoeCloset.js'
 import { layout } from '../src/entryLayout.js'
@@ -225,6 +226,16 @@ test('the shadow bake includes offscreen furniture, then only draw rooms in sigh
   look(4.1, 2.9, 0)
   assert.ok(shown('Bedroom') && exterior.visible)
   assert.ok(!shown('Bathroom') && !shown('Island'))
+})
+
+test('portrait views from the far bedside retain the skyline through the extended glass', () => {
+  const { look, shown, exterior } = room()
+  const x = bed.x + bedside.offset
+  look(x, 1.45, 0)
+  assert.ok(shown('Bedroom') && exterior.visible)
+  assert.ok(!shown('Lounge') && !shown('Bathroom'))
+  look(x, 1.45, Math.PI)
+  assert.ok(shown('Bedroom') && !exterior.visible)
 })
 
 test('trays are visible across from the toilet but culled when facing the mirror', () => {

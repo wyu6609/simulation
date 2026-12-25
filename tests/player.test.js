@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as THREE from 'three'
+import { bed, bedside } from '../src/bedroomLayout.js'
 import { createPlayerBody } from '../src/player/body.js'
 import { layout } from '../src/entryLayout.js'
 import { advanceGait, deskChair, deskSwivel, restSpots, seatedEyeOffset, walkSpeed } from '../src/navigation.js'
@@ -90,13 +91,14 @@ test('lying on the bed reclines the whole body toward the footboard and getting 
   frame()
   const head = position('Player head')
   const hips = position('Player')
-  assert.ok(head.x > 6.2 && head.x < 6.75 && head.y < 1.15)
-  assert.ok(hips.y > 0.67 && hips.y < 1 && head.x - hips.x > 0.5)
+  assert.ok(head.z > bed.z + 0.35 && head.z < bed.z + bed.d / 2 && head.y < 1.15)
+  assert.ok(hips.y > 0.67 && hips.y < 1 && head.z - hips.z > 0.5)
   for (const side of ['Left', 'Right']) {
     assert.equal(mesh(side + ' Air Max'), undefined)
     assert.equal(mesh(side + ' sock').visible, true)
     const foot = new THREE.Box3().setFromObject(mesh(side + ' sock'), true)
-    assert.ok(foot.min.x > 4.74 && hips.x - foot.max.x > 0.65)
+    assert.ok(foot.min.z > bed.z - bed.d / 2 && hips.z - foot.max.z > 0.65)
+    assert.ok(foot.min.x > bed.x - bed.w / 2 && foot.max.x < bed.x + bed.w / 2)
     assert.ok(foot.min.y >= 0.704 && foot.max.y < 1.15)
     for (const point of [foot.getCenter(new THREE.Vector3()), position(side + ' hand')]) {
       const screen = point.project(camera)
@@ -104,7 +106,7 @@ test('lying on the bed reclines the whole body toward the footboard and getting 
     }
   }
   state.resting = null
-  state.player = { x: 4.12, z: 2.9 }
+  state.player = { x: bed.x - bedside.offset, z: 2.96 }
   frame()
   assert.ok(position('Player head').y > 1.5)
   for (const side of ['Left', 'Right']) {

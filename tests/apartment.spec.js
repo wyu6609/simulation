@@ -437,7 +437,7 @@ test.describe('touch', () => {
     await useFurniture(page, true, 'Sit on couch', Math.PI / 2)
   })
   test('walk through the pocket door, lie in bed and get up in landscape', async ({ page }) => {
-    await useFurniture(page, true, 'Lie in bed', -1.88)
+    await useFurniture(page, true, 'Lie in bed', -1.805)
   })
   test('phone can use the monitor, stand, walk with a joystick and sit', async ({ page }) => {
     const logo = await page.locator('.identity').boundingBox()

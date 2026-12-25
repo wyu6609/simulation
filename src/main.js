@@ -8,6 +8,7 @@ import { createCats } from './cats.js'
 import { createCompanion } from './companion.js'
 import { createComputer, loadPortfolio } from './computer.js'
 import { createDesk } from './desk.js'
+import { createDeskLift } from './bedroomDesk.js'
 import { displays } from './displays.js'
 import { setupControls } from './controls.js'
 import { createPlayerBody } from './player/body.js'
@@ -33,13 +34,14 @@ function lightApartment(scene, renderer, compact, fixtures) {
   scene.add(sun, sun.target)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
-  // Furnishings never move. Cats use animated contact shadows separately.
+  // Cache the sun pass between furniture adjustments. Cats use contact shadows.
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.needsUpdate = true
   sun.castShadow = true
   const shadowSize = compact ? 1024 : 2048
   sun.shadow.mapSize.set(shadowSize, shadowSize)
-  Object.assign(sun.shadow.camera, { left: -7, right: 7, bottom: -5, top: 5, near: 0.5, far: 22 })
+  // Shift the same 14 m shadow map toward the wider bedroom.
+  Object.assign(sun.shadow.camera, { left: -9.5, right: 4.5, bottom: -5, top: 5, near: 0.5, far: 22 })
   sun.shadow.normalBias = 0.009
   sun.shadow.bias = -0.00024
   scene.getObjectByName('Apartment').castShadow = true
@@ -124,6 +126,9 @@ async function start() {
   const bedroomPocket = createBedroomPocket()
   const fixtures = createFixtures()
   const obstacles = createInterior(scene, clock, pocket, fixtures, bedroomPocket)
+  const lift = createDeskLift(scene.getObjectByName('Bedroom desktop'), () => {
+    renderer.shadowMap.needsUpdate = true
+  })
   const mirror = createMirror(scene, touch, pocket, fixtures)
   const cabinet = createCabinetDoor(scene, touch, mirror)
   const closet = createShoeCloset(scene, layout.landingLeft, layout.closetZ)
@@ -136,7 +141,7 @@ async function start() {
   const light = lightApartment(scene, renderer, touch, fixtures)
   const computer = createComputer(desk.screen, camera, view, sound, portfolio)
   const game = setupControls({
-    view, camera, desk, pets, computer, sound, blockers: visibility.blockers,
+    view, camera, desk, lift, pets, computer, sound, blockers: visibility.blockers,
     tub: scene.getObjectByName('Tub slider'),
     cabinet,
     closet,

@@ -1,3 +1,4 @@
+import { bedroom } from './bedroomLayout.js'
 import * as THREE from 'three'
 import { layout } from './entryLayout.js'
 
@@ -63,7 +64,9 @@ export function createFloor(scene, random) {
         uv.push(u, a, u, b, u + 0.125, b, u + 0.125, a)
         for (let j = 0; j < 4; j++) {
           const x = j < 2 ? left : right
-          const distance = Math.min(x + 3.4, 6.95 - x, end - (j === 1 || j === 2 ? z : front))
+          const depthAtVertex = j === 1 || j === 2 ? z : front
+          const edge = depthAtVertex <= bedroom.back ? bedroom.right : 6.95
+          const distance = Math.min(x + 3.4, edge - x, end - depthAtVertex)
           const k = 0.76 + 0.2 * THREE.MathUtils.smoothstep(distance, 0, 0.53)
           colors.push(color.r * k, color.g * k, color.b * k)
         }
@@ -73,6 +76,7 @@ export function createFloor(scene, random) {
   boards(-3.4, 3.4, layout.kitchenBack)
   boards(3.4, 6.95, layout.kitchenBack)
   boards(layout.landingLeft, layout.landingRight, layout.exitWall, layout.kitchenBack)
+  boards(6.95, bedroom.right, bedroom.back)
   const g = new THREE.BufferGeometry()
   g.setIndex(indices)
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
