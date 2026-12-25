@@ -34,7 +34,7 @@ export function createSky(sky) {
       varying vec3 direction;
       uniform vec3 phase, mist;
       uniform sampler2D noiseMap;
-      uniform float gloom, clouds, fog, drift, bearing, time, rain;
+      uniform float gloom, clouds, fog, drift, bearing, time, rain, tier;
       float field(vec2 p) {
         vec2 a = texture2D(noiseMap, p).rg;
         vec2 b = texture2D(noiseMap, 2.19*p).rg;
@@ -75,7 +75,7 @@ export function createSky(sky) {
         // the zenith. The large cloud masses shear into finer strands.
         float bank = field(uv);
         uv = mat2(.87,.49,-.49,.87)*uv;
-        float wisps = field(uv*vec2(.43,1.29)+vec2(.23-drift*.32,.65));
+        float wisps = tier < .5 ? bank : field(uv*vec2(.43,1.29)+vec2(.23-drift*.32,.65));
         float cloud = bank*.62 + wisps*.38;
         float edge = .726 - .334*cover;
         float density = smoothstep(edge-.081,edge+.087,cloud);

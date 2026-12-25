@@ -19,10 +19,12 @@ export function riverCapture(city, sky, river, mobile) {
   matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
   const last = new THREE.Vector4(-1, -1, -1, -1)
   const clear = new THREE.Color()
+  let previousTier
   function refresh(renderer) {
     const { x, z } = sky.phase.value
     const fog = sky.fog.value, gloom = sky.gloom.value
-    if (Math.max(Math.abs(last.x - x), Math.abs(last.y - z), Math.abs(last.z - fog),
+    const tier = sky.tier?.value ?? 3
+    if (tier === previousTier && Math.max(Math.abs(last.x - x), Math.abs(last.y - z), Math.abs(last.z - fog),
       Math.abs(last.w - gloom)) < .034) return
     const previous = renderer.getRenderTarget()
     const alpha = renderer.getClearAlpha()
@@ -34,6 +36,7 @@ export function riverCapture(city, sky, river, mobile) {
       renderer.setClearColor(0, 0)
       renderer.setRenderTarget(target)
       renderer.render(city, camera)
+      previousTier = tier
       last.set(x, z, fog, gloom)
     } finally {
       renderer.setRenderTarget(previous)
@@ -42,7 +45,13 @@ export function riverCapture(city, sky, river, mobile) {
       renderer.getDrawingBufferSize(sky.resolution.value)
     }
   }
-  return { texture: target.texture, matrix, refresh }
+  function dispose() {
+    // The same object is used again after B1. Force the first capture
+    // even when the sun and weather have not changed since departure.
+    previousTier = undefined
+    target.dispose()
+  }
+  return { texture: target.texture, matrix, refresh, dispose }
 }
 
 export function hudson(capture, sky, river) {
@@ -60,7 +69,7 @@ export function hudson(capture, sky, river) {
       uniform sampler2D reflected, noiseMap;
       uniform mat4 projector;
       uniform vec3 phase, mist;
-      uniform float time, drift, windSpeed, rain, fog, gloom, bearing;
+      uniform float time, drift, windSpeed, rain, fog, gloom, bearing, tier;
       void main() {
         vec3 ray = normalize(point - cameraPosition);
         float rough = min(1.,windSpeed*.075 + .55*rain);
@@ -96,7 +105,7 @@ export function hudson(capture, sky, river) {
           water = mix(water,city.rgb,visible*city.a*(.21+.43*fresnel+.14*phase.z));
         }
         // The second tap stretches highlights only in the distance.
-        if (edge > 0. && nearWater < 1.) {
+        if (tier > .5 && edge > 0. && nearWater < 1.) {
           vec4 trail = textureLod(reflected, vec2(sampleUV.x,.15+.31*abs(slope.y)), 1.5+rough);
           float shine = max(0.,max(trail.r,trail.b)-.11);
           water += trail.rgb * shine * edge * (1.-nearWater) * (.46+1.1*phase.z)

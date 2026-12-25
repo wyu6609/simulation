@@ -2,6 +2,8 @@
 // https://github.com/wyu6609/pearl-garage/tree/main/src/model
 // passengerHead.js, passengerBody.js and passenger.js.
 import * as T from 'three'
+import { addHair } from './companionHair.js'
+import { companionMaterial, joinRings } from './companionSurface.js'
 import { wrapDiffuse } from './characterLight.js'
 import { attachDetail, distantGrid, finishSurface } from './companionLod.js'
 import { islandSeat, laptop, islandCat, islandGlance, typingPause, typingActivity } from './island.js'
@@ -36,17 +38,25 @@ function shape(material, draw, fit) {
     colors = [],
     indices = [],
     distant = []
+  const uv = [], tissue = [], rings = []
   const tint = new T.Color()
   function patch(color, n, m, sample) {
     const offset = vertices.length / 3
+    rings.push([offset,n,m])
+    // Count whole repeats around each pattern piece. Follow the garment
+    // in bind space, so the yarn stays fixed when the elbow rotates.
+    const repeats = Math.max(1, Math.round(n * .18))
     // Preserve every horizontal stripe, seam and limb joint. Only the
     // narrow cord and bracelet tubes can skip longitudinal rings.
     distantGrid(distant, offset, n, m, n === 48 ? 3 : 2, n === 6 ? 2 : 1)
     for (let j = 0; j <= m; j++) {
-      tint.setHex(typeof color === 'function' ? color(j) : color)
+      const dye = typeof color === 'function' ? color(j) : color
+      tint.setHex(dye)
       for (let i = 0; i <= n; i++) {
         const [x, y, z, k = 1] = sample(i / n, j / m)
         vertices.push(x * 0.001, y * 0.001, z * 0.001)
+        tissue.push(dye === skin || dye === 0xf2c4b4 ? 255 : 0)
+        uv.push(i / n * repeats, (y + .24*x) / 84)
         colors.push(tint.r * k, tint.g * k, tint.b * k)
         if (i < n && j < m) {
           const a = offset + j * (n + 1) + i
@@ -81,7 +91,12 @@ function shape(material, draw, fit) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   fit?.(geometry.attributes.position)
+  if (material.normalMap) {
+    geometry.setAttribute('uv', new T.Float32BufferAttribute(uv,2))
+    geometry.setAttribute('skinMask', new T.Uint8BufferAttribute(tissue,1,true))
+  }
   finishSurface(geometry, indices, distant)
+  joinRings(geometry, rings)
   return new T.Mesh(geometry, material)
 }
 
@@ -90,8 +105,8 @@ function torsoSection(x, y, z) {
   const upper = smoothstep(y, 0.1, 0.45)
   const collar = smoothstep(y, 0.354, 0.51)
   const slope = smoothstep(abs(z), 0.038, 0.188)
-  const waist = 1 - smoothstep(y, 0.196, 0.355)
-  const width = 0.955 - 0.065 * upper - 0.045 * collar * slope - 0.054 * waist * smoothstep(y, 0.065, 0.17)
+  const waist = 1 - smoothstep(y, 0.218, 0.346)
+  const width = 0.955 - 0.065 * upper - 0.045 * collar * slope - 0.068 * waist * smoothstep(y, 0.065, 0.17)
   return [x * (0.964 - 0.034 * upper), y - (0.555 - neckHeight) * upper - 0.033 * collar * slope, z * width]
 }
 
@@ -104,6 +119,15 @@ function fitTorso(position) {
 // Build the stripes into the same fabric surface as the folds. Extra rings
 // at the edges of each navy band keep the pattern crisp as the arms move.
 function stripedJersey(patch, rows, first, last, sleeve = false) {
+  // Interpolate the silhouette smoothly between the garment sections.
+  // A monotone tangent prevents the ribs overshooting a cuff or collar.
+  function slope(i, key) {
+    if (i === 0 || i === rows.length - 1) return 0
+    const delta = (a, b) => ((b[key] ?? 0) - (a[key] ?? 0)) / (b[0] - a[0])
+    const l = delta(rows[i - 1], rows[i])
+    const r = delta(rows[i], rows[i + 1])
+    return l * r > 0 ? 2 * l * r / (l + r) : 0
+  }
   const levels = new Set(rows.map(([y]) => y))
   for (let y = first; y <= last; y += 24) {
     for (const edge of [y - 0.5, y, y + 6, y + 6.5]) levels.add(edge)
@@ -118,9 +142,13 @@ function stripedJersey(patch, rows, first, last, sleeve = false) {
       const a = rows[i - 1],
         b = rows[i]
       const t = (y - a[0]) / (b[0] - a[0])
+      function profile(key) {
+        return lerp(a[key] ?? 0, b[key] ?? 0, t * t * (3 - 2 * t)) +
+          (b[0] - a[0]) * t * (1 - t) * ((1 - t) * slope(i - 1, key) - t * slope(i, key))
+      }
       const stripe = y >= first && y <= last + 6 && (y - first) % 24 <= 6
       const color = y >= 540 ? skin : stripe ? navy : cotton
-      return [y, lerp(a[1], b[1], t), lerp(a[2], b[2], t), lerp(a[3] ?? 0, b[3] ?? 0, t), color]
+      return [y, profile(1), profile(2), profile(3), color]
     })
   patch(
     (j) => rings[j][4],
@@ -130,18 +158,29 @@ function stripedJersey(patch, rows, first, last, sleeve = false) {
       const [y, d, w, x] = rings[Math.round(v * (rings.length - 1))]
       const a = tau * u + PI,
         front = cos(a)
-      const lower = sleeve ? 1 - smoothstep(y, -140, 26) : 1 - smoothstep(y, 210, 470)
-      // Compression fans out from the tucked waist and the bent arm.
-      // The folds share each joint's pivot and displace the stripe rings too.
-      const bias = sin(2 * a + y * 0.013)
-      const gather = lower * (sleeve ? 2.5 : 4.4) * sin(y * 0.106 + 2.6 * bias + sin(a))
-      const fold = lower * (3.6 * sin(8 * a + y * 0.025) + 1.6 * sin(13 * a - y * 0.017)) + gather
+      const side = sin(a)
+      const lower = sleeve ? 1 - smoothstep(y, -128, 22) : 1 - smoothstep(y, 194, 335)
+      // Diagonal drag lines travel from the underarm toward the front,
+      // relaxing into wider pleats where the jersey meets the waistband.
+      const bias = sin(2 * a + y * 0.011)
+      const grain = 2.4 * sin(7 * a + y * 0.019) + 1.4 * sin(11 * a - y * 0.018)
+      const gather = lower * (sleeve ? 1.6 : 4.6) * sin(y * 0.102 + 2.2 * bias + side)
+      const tension = sleeve
+        ? smoothstep(y, -142, -52) * (1 - smoothstep(y, -12, 29)) * Math.max(0, -side)
+        : smoothstep(y, 232, 358) * (1 - smoothstep(y, 382, 468)) * abs(side) ** 3
+      const pull = 3.5 * tension * sin(y * 0.095 + front * 5)
+      const fold = lower * grain + gather + pull
       // Level the tucked hem on the inclined torso and scoop the neck in front.
       const hem = sleeve ? 0 : 22 * front * (1 - smoothstep(y, 163, 273))
       const neck = smoothstep(y, 474, 534) * (1 - smoothstep(y, 540, 556))
-      const rise = hem - neck * 23 * Math.max(0, front) ** 2 + lower * (3 * sin(a * 3) + 3.5 * bias)
+      const rise = hem - neck * 23 * Math.max(0, front) ** 2 +
+        lower * (2.5 * sin(a * 3) + 3.5 * bias) + pull * 0.7
       const binding = y > 531 && y < 540 ? 0.89 : 1
-      return [x - (d + fold) * front, y + rise, (w + fold) * sin(a), binding + fold * 0.022 + Math.min(0, gather) * 0.026]
+      const cuff = sleeve && y < -151 ? 0.72 : 1
+      const shade = binding * cuff + fold * 0.018 + Math.min(0, gather + pull) * 0.024
+      // The inner sleeve cap sits under the sloping shoulder seam.
+      const inset = sleeve ? smoothstep(y, 4, 50) * 14 : 0
+      return [x - (d + fold) * front, y + rise, (w + fold) * side - inset, shade]
     },
   )
 }
@@ -154,20 +193,22 @@ function crewNeck(_, patch) {
       [132, 79, 123, -4],
       [155, 89, 141, -4],
       [170, 99, 155, -5],
-      [183, 115, 164, -6],
-      [196, 117, 165, -7],
-      [206, 111, 161, -8],
-      [226, 113, 163, -9],
-      [270, 110, 160, -11],
-      [320, 112, 160, -12],
-      [354, 114, 160, -10],
-      [387, 106, 161, -8],
-      [414, 99, 164, -6],
-      [447, 92, 172, -3],
-      [475, 82, 184, -2],
-      [494, 72, 188, -1],
-      [510, 66, 171],
-      [522, 60, 132],
+      [182, 110, 160, -6],
+      [193, 114, 161, -7],
+      [207, 108, 155, -8],
+      [220, 109, 154, -10],
+      [247, 105, 150, -11],
+      [283, 104, 149, -13],
+      [319, 109, 153, -16],
+      [350, 115, 159, -18],
+      [377, 118, 164, -17],
+      [405, 110, 165, -12],
+      [442, 94, 169, -7],
+      [475, 80, 183, -3],
+      [493, 72, 190, -2],
+      [504, 68, 186],
+      [514, 65, 168],
+      [523, 60, 135],
       [532, 55, 91],
       [534, 57, 89],
       [537, 54, 83],
@@ -188,17 +229,18 @@ function sleeve(_, patch) {
     patch,
     [
       [-154, 32, 30],
-      [-153, 58, 53],
-      [-151, 61, 56],
-      [-145, 61, 56],
-      [-143, 60, 55],
-      [-113, 59, 54],
-      [-64, 57, 54],
-      [-17, 59, 58],
-      [14, 58, 60],
-      [43, 49, 52],
-      [59, 30, 31],
-      [65, 0, 0],
+      [-153, 52, 49],
+      [-151, 55, 51],
+      [-145, 55, 51],
+      [-143, 54, 50],
+      [-113, 52, 50],
+      [-72, 54, 51],
+      [-24, 58, 55],
+      [5, 59, 55],
+      [22, 54, 50],
+      [37, 41, 39],
+      [46, 27, 23],
+      [50, 0, 0],
     ],
     -137,
     31,
@@ -208,15 +250,22 @@ function sleeve(_, patch) {
 
 // Twill folds gather around the knees and ankles. The outer seam follows
 // the same contour on both mirrored legs.
-function joggers(patch, rows) {
+function joggers(patch, rows, thigh = false) {
   patch(camel, 32, rows.length - 1, (u, v) => {
     const [y, d, w, x = 0, fullness = 1] = rows[Math.round(v * (rows.length - 1))]
-    const a = tau * u + PI
-    const crease = Math.max(0, fullness - 0.65) * sin(2 * a + 0.126 * y + sin(a))
-    const fold = 3.2 * crease + fullness * (2.1 * sin(7 * a - y * 0.021) + 1.5 * sin(11 * a + y * 0.03))
-    const ripple = fullness * 4 * sin(2 * a + y * 0.057)
-    const seam = 0.08 * smoothstep(sin(a), 0.985, 1)
-    return [x - (d + fold) * cos(a), y + ripple, (w + fold) * sin(a), 1 + 0.033 * fold - seam]
+    const a = tau * u + PI, front = cos(a), side = sin(a)
+    // The fabric is taut over the kneecap. Compression builds on the
+    // inner bend, with one seam running down the outer leg.
+    const bend = thigh ? smoothstep(-y, 282, 386) : smoothstep(y, -103, -3)
+    const slack = fullness * (1 - 0.75 * bend * Math.max(0, front))
+    const crease = Math.max(0, fullness - 0.6) * sin(y * 0.116 + 2.7 * front + side)
+    const creaseBias = sin(2 * a + y * 0.04)
+    const pleat = 2.1 * sin(7 * a - y * 0.021) + 1.35 * sin(10 * a + y * 0.03)
+    const seam = smoothstep(side, 0.957, 1) * smoothstep(w, 24, 48)
+    const fold = slack * (3.7 * crease + pleat) + seam * 1.25
+    const sag = slack * (4 * creaseBias + 1.6 * side)
+    const shade = 1 + 0.026 * fold + Math.min(0, crease) * 0.057 - 0.098 * seam
+    return [x - (d + fold) * front, y + sag, (w + fold) * side, shade]
   })
 }
 
@@ -226,12 +275,14 @@ function waistband(loft, patch, piping) {
     [-94, 0, 0, 15, 0],
     [-94, 53, 121, 15, 0],
     [-81, 82, 148, 16, 0.3],
-    [-55, 102, 164, 11, 0.6],
-    [-18, 114, 171, 8],
-    [25, 114, 170, 3],
-    [62, 115, 162, -5],
-    [88, 112, 156, -11, 1.5],
-    [105, 109, 146, -17, 1.4],
+    [-60, 105, 165, 9, 0.4],
+    [-34, 115, 172, 8, 0.55],
+    [-8, 118, 174, 7, 0.74],
+    [25, 116, 172, 3, 0.85],
+    [50, 114, 167, -2],
+    [70, 112, 160, -7, 1.2],
+    [85, 110, 154, -12, 1.3],
+    [101, 106, 145, -16, 1.1],
     [115, 103, 137, -22, 0.3],
   ])
   loft(
@@ -302,38 +353,46 @@ function trouserThigh(_, patch) {
     [49, 69, 68, 0, 0.3],
     [5, 94, 88, 0, 0.25],
     [-55, 89, 88, -6, 0.45],
-    [-114, 85, 83, -12, 0.65],
-    [-174, 77, 78, -16, 0.7],
-    [-216, 75, 73, -16],
-    [-264, 73, 69, -8],
-    [-306, 70, 65, -2],
-    [-346, 65, 62, 0, 1.3],
-    [-365, 68, 63, 1, 1.4],
-    [-381, 62, 59, 1],
-    [-409, 61, 58],
-    [-432, 58, 58, 0, 0.65],
-    [-455, 50, 50, 0, 0.5],
-    [-476, 32, 32, 0, 0.3],
-    [-485, 1, 1, 0, 0],
-  ])
+    [-99, 86, 84, -11, 0.75],
+    [-118, 85, 83, -12, 1.16],
+    [-137, 84, 82, -13, 1.11],
+    [-163, 81, 80, -15, 0.84],
+    [-208, 77, 75, -14, 0.63],
+    [-263, 74, 71, -10, 0.79],
+    [-304, 71, 66, -6, 0.88],
+    [-328, 69, 64, -4, 1.07],
+    [-345, 68, 63, -2, 1.25],
+    [-364, 68, 63, -1, 1.37],
+    [-381, 66, 62, 0, 1.23],
+    [-401, 64, 60, 0, 0.86],
+    [-425, 61, 58, 0, 0.56],
+    [-442, 58, 55, 0, 0.42],
+    [-461, 49, 47, 0, 0.36],
+    [-477, 32, 33, 0, 0.22],
+    [-485, 17, 18, 0, 0.12],
+    [-488, 0, 0, 0, 0],
+  ], true)
 }
 
 function trouserLeg(loft, patch) {
   joggers(patch, [
     [54, 2, 2, 0, 0],
     [40, 39, 39, 0, 0.4],
-    [19, 55, 55, 0, 0.5],
-    [-5, 58, 56],
-    [-41, 56, 53, 3, 1.5],
-    [-62, 61, 58, 6, 1.3],
-    [-110, 64, 59, 9],
-    [-151, 63, 58, 9],
-    [-208, 58, 55, 6],
-    [-239, 54, 51, 5, 1.4],
-    [-255, 58, 54, 5, 1.6],
-    [-266, 52, 49, 4, 1.3],
-    [-277, 55, 53, 3, 1.6],
-    [-288, 48, 47, 2, 1.5],
+    [19, 54, 55, 0, 0.32],
+    [-5, 58, 56, 0, 0.64],
+    [-22, 57, 55, 1, 1.13],
+    [-39, 56, 54, 3, 1.32],
+    [-57, 59, 57, 5, 1.23],
+    [-73, 61, 58, 7, 0.98],
+    [-109, 64, 59, 9, 0.78],
+    [-151, 63, 58, 9, 0.67],
+    [-190, 60, 56, 7, 0.82],
+    [-215, 57, 54, 6],
+    [-234, 55, 52, 5, 1.25],
+    [-249, 57, 54, 5, 1.36],
+    [-263, 53, 50, 4, 1.3],
+    [-276, 55, 52, 3, 1.46],
+    [-288, 48, 47, 2, 1.15],
     [-295, 40, 39, 1, 0.5],
   ])
   loft(
@@ -349,124 +408,115 @@ function trouserLeg(loft, patch) {
     camel,
     26,
   )
-  loft([
-    [-311, 30, 27],
-    [-325, 29, 26, 0, 0, 0.84],
-    [-352, 26, 24],
-    [-384, 26, 25],
-    [-406, 20, 20],
-    [-414, 1, 1],
-  ])
 }
 
 function handShape(material) {
   const digits = []
-  const hand = shape(material, (loft, _, piping) => {
+  const hand = shape(material, (loft, patch) => {
+    // Wrist, heel of the palm and a slightly cupped metacarpal fan.
     loft([
-      [24, 3, 3],
-      [14, 16, 21],
-      [0, 17, 23],
-      [-21, 16, 30],
-      [-48, 15, 35],
-      [-72, 13, 36],
-      [-84, 10, 33],
-      [-90, 1, 22],
-    ])
+      [20, 8, 9], [14, 14, 18], [6, 15.5, 20], [0, 16, 21], [-14, 15, 26],
+      [-29, 15, 32, 1, -2], [-47, 14.5, 35, 1, -1], [-62, 13, 36],
+      [-73, 11.5, 36, -1], [-79, 10, 35, -1], [-84, 8, 32, -1], [-87, 3, 22],
+    ], skin, 16)
+    // The four knuckles describe a shallow arc. Each curved finger ends
+    // in a distinct fingertip pad with a short, pearly nail on the back.
     for (const [z, dz, length, r] of [
-      [-24, -4, 67, 8],
-      [-8, 0, 74, 8],
-      [8, 2, 68, 7.7],
-      [23, 6, 54, 7],
+      [-24, -5, 68, 8.1], [-7, -1, 74, 8.2], [10, 2, 68, 7.7], [25, 6, 54, 6.9],
     ]) {
-      const start = loft(
-        [
-          [-69, r, r, 0, z],
-          [-87, r, r, 0, z],
-          [-85 - length * 0.43, r * 0.85, r * 0.96, 3, z + dz * 0.4],
-          [-85 - length * 0.71, r * 0.81, r * 0.88, 10, z + dz * 0.7],
-          [-82 - length, 6, r * 0.8, 20, z + dz],
-          [-85 - length, 0, 0, 24, z + dz],
-        ],
-        skin,
-        8,
-      )
-      digits.push({ start, tip: (82 + length) * 0.001 })
+      const tip = -82 - length
+      const start = loft([
+        [-68, r * .62, r * .66, 0, z],
+        [-77, r * .94, r, -1.3, z],
+        [-81, r + 1, r, -1.7, z],
+        [-89, r, r * .97, -2, z + dz * .1],
+        [-82 - length * .4, r * .93, r * .94, 1.4, z + dz * .4],
+        [-82 - length * .48, r * .82, r * .9, 3.4, z + dz * .5, .96],
+        [-82 - length * .67, r * .82, r * .85, 9, z + dz * .74],
+        [tip + 10, 5.8, r * .8, 16, z + dz],
+        [tip + 4, 5.8, r * .75, 20, z + dz],
+        [tip + 1, 4, r * .56, 21.6, z + dz],
+        [tip - 1, .5, .5, 22, z + dz],
+      ], skin, 8)
+      patch(0xf2c4b4, 4, 3, (u, v) => {
+        const a = (2 * u - 1) * (.57 + .26 * sin(v * PI))
+        return [16 + v * 4 - 6.13 * cos(a), tip + 10 - 6 * v, z + dz + r * .78 * sin(a)]
+      })
+      digits.push({ start, tip:-tip * .001 })
     }
-    const thumb = loft(
-      [
-        [-12, 1, 1, 2, -17],
-        [-28, 14, 14, 6, -24],
-        [-44, 13, 14, 12, -34],
-        [-64, 10, 10, 16, -43],
-        [-79, 8, 8, 18, -46],
-        [-84, 0, 0, 23, -46],
-      ],
-      skin,
-      12,
-    )
+    const thumb = loft([
+      [-12, 1, 1, 2, -17], [-26, 12, 13, 4, -21], [-42, 13, 14, 9, -30],
+      [-54, 11, 11, 14, -38], [-66, 9, 9, 16, -43], [-77, 8, 8, 18, -46],
+      [-82, 6, 6, 19, -46], [-85, 1, 1, 20, -46],
+    ], skin, 12)
     digits.forEach((digit, i) => {
       digit.end = digits[i + 1]?.start ?? thumb
     })
-    piping(
-      thread,
-      Array.from({ length: 13 }, (_, j) => [19 * cos((j * PI) / 6), 5, 25 * sin((j * PI) / 6)]),
-      1.8,
-    )
   })
-  // With the palms down on the keyboard, local +X presses the key.
+  // Local +X presses the key. Curl from the proximal joint, drawing the
+  // pad back toward the palm as it lands. Nails use the same deformation.
   const pos = hand.geometry.attributes.position
   hand.geometry.morphTargetsRelative = true
   hand.geometry.morphAttributes.position = digits.map(({ start, end, tip }) => {
     const delta = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
     for (let i = start; i < end; i++) {
-      const bend = smoothstep(-pos.getY(i), 0.082, tip)
-      delta.setXYZ(i, 0.011 * bend, 0.003 * bend, 0)
+      const bend = smoothstep(-pos.getY(i), .076, tip - .005)
+      delta.setXYZ(i, .011 * bend, .004 * bend * bend, 0)
     }
     return delta
   })
+  hand.name = 'Companion hand'
   hand.updateMorphTargets()
   return hand
 }
 
-// The ankle is the origin. Elliptic sections turn from the heel through
-// the arch into the ball of the foot. Mirror the medial edge at each joint.
-function bareFoot(loft, patch) {
-  loft([
-    [33, 19, 20],
-    [15, 25, 24],
-    [-8, 30, 27],
-    [-28, 37, 29, -5],
-    [-44, 32, 24, -6],
-    [-51, 0, 0],
-  ])
-  // Approximate US women's 8, 241 mm from heel to longest toe.
-  const rows = [
-    [51, -35, 1, 1],
-    [40, -34, 19, 18],
-    [21, -34, 28, 26],
-    [-9, -32, 31, 29],
-    [-46, -31, 26, 30],
-    [-87, -35, 22, 36],
-    [-119, -42, 20, 41],
-    [-139, -44, 18, 41],
-    [-151, -46, 14, 37],
-    [-160, -46, 3, 32],
-  ]
-  patch(skin, 14, rows.length - 1, (u, v) => {
-    const [x, y, d, w] = rows[Math.round(v * (rows.length - 1))]
-    return [x, y - d * cos(u * tau), w * sin(u * tau)]
+function bracelet() {
+  // A single draw for a fine gold bangle, bezel and pearl cabochon.
+  const gold = new T.MeshStandardMaterial({ vertexColors:true, metalness:.68, roughness:.32, side:T.DoubleSide })
+  return shape(gold, (loft, patch, piping) => {
+    piping(0xe4bb71, Array.from({ length: 13 }, (_, j) => {
+      const a = j * PI / 6
+      return [18 * cos(a), 7 + 1.5 * sin(a), 22 * sin(a)]
+    }), 1.28)
+    loft([[12,1,1,-20], [11,3,3,-20], [7,4.6,4.6,-20], [3,3,3,-20], [2,1,1,-20]], thread, 8)
+    loft([[10,1,1,-24], [7,3.6,3.6,-24], [4,1,1,-24]], pearl, 8)
   })
+}
+
+function bareFoot(_, patch) {
+  // One continuous sweep from inside the trouser cuff to the toes.
+  // Each row describes instep (x,y), heel/sole (x,y), half width. The
+  // cross sections turn through the ankle so no joint seam is exposed.
+  const rows = [
+    [-8,89,48,75,26], [-11,74,43,61,26], [-14,55,37,43,24],
+    [-17,35,32,23,23], [-20,20,30,9,24], [-24,10,32,-3,27],
+    [-30,3,38,-12,27], [-37,0,47,-22,27], [-45,-2,51,-35,28],
+    [-55,-4,47,-47,29], [-64,-7,37,-57,29], [-73,-10,19,-62,30],
+    [-82,-13,-5,-61,30], [-90,-16,-32,-56,31], [-98,-18,-61,-54,34],
+    [-104,-19,-88,-57,38], [-111,-21,-107,-60,40],
+    [-119,-22,-119,-62,41], [-133,-24,-133,-62,42], [-146,-28,-146,-60,40],
+    [-155,-34,-155,-57,37], [-162,-44,-162,-50,31],
+  ]
+  patch(skin, 16, rows.length - 1, (u, v) => {
+    const [top, high, bottom, low, width] = rows[Math.round(v * (rows.length - 1))]
+    const a = u * tau, h = (1 - cos(a)) / 2
+    // The medial arch rises on the big-toe side before mirroring.
+    const arch = smoothstep(bottom,-115,-58) * (1 - smoothstep(bottom,-58,10))
+    const inside = Math.max(0,-sin(a)) * arch
+    return [lerp(top,bottom,h), lerp(high,low,h) + 12 * inside * h,
+      width * sin(a) + 5 * inside, (1 - .13 * h) * (.75 + .25 * smoothstep(v,0,.105))]
+  })
+  const profile = [.76,.9,.94,.88,.95,1,.98,.92,.73,0]
   for (const [z, length, radius] of [
-    [-29, 46, 10],
-    [-10.5, 44, 8.5],
-    [6.5, 38, 8],
-    [21.5, 32, 7],
-    [34, 24, 6.5],
+    [-29,44,10.5], [-9.5,41,8.5], [7,35,7.6], [22,29,6.9], [35,23,6.1],
   ]) {
-    patch(skin, 8, 5, (u, v) => {
-      const r = radius * sin(v * PI) ** 0.56
-      return [-144 - v * length, -49 + v * 4 - r * cos(u * tau), z + r * sin(u * tau)]
-    })
+    function toe(a, v, polish = 0) {
+      const r = radius * profile[Math.round(v * 9)] + polish
+      const reach = v + .074 * smoothstep(v,.66,.89) * (1 - smoothstep(v,.89,1))
+      return [-146 - reach * length, -48 + 2 * sin(v * PI) + 2 * v + r * cos(a), z + r * sin(a) - v]
+    }
+    patch(skin, 8, 9, (u, v) => toe(u*tau, v))
+    patch(0xf1c1af, 4, 2, (u, v) => toe((u-.5) * (1.28 + .38 * sin(PI*v)), (5+2*v)/9, .34))
   }
 }
 
@@ -477,19 +527,13 @@ function joint(parent, x, y, z) {
   return pivot
 }
 
-function makePassengerBody(face) {
+function makePassengerBody(face, matte) {
   const root = new T.Group()
   const spine = joint(root, 0, 0, 0)
   spine.scale.setScalar(upperScale)
   const neck = joint(spine, 0, neckHeight, 0)
   face.position.set(-0.076, 0.086, 0)
   neck.add(face)
-  const matte = new T.MeshStandardMaterial({
-    vertexColors: true,
-    side: T.DoubleSide,
-    roughness: 0.78,
-  })
-  matte.onBeforeCompile = shader => wrapDiffuse(shader, true)
   spine.add(shape(matte, crewNeck, fitTorso))
   const arm = shape(matte, (loft) =>
     loft([
@@ -503,25 +547,33 @@ function makePassengerBody(face) {
       [-62, 38, 35],
       [-104, 35, 32],
       [-156, 33, 30],
-      [-206, 31, 28],
-      [-250, 27, 25],
-      [-280, 25, 24],
-      [-289, 25, 24],
-      [-300, 21, 20],
-      [-309, 12, 11],
+      [-194, 31, 28],
+      [-224, 29, 26, .5],
+      [-253, 27, 25, 1],
+      [-270, 26, 25, 1],
+      [-282, 25, 25, 1],
+      [-290, 24, 24, 1],
+      [-298, 21, 21],
+      [-305, 15, 15],
+      [-309, 9, 9],
       [-311, 0, 0],
     ]),
   )
   const lower = shape(matte, (loft) =>
     loft([
       [24, 0, 0],
+      [20, 13, 13],
       [13, 20, 20],
-      [0, 25, 24],
-      [-15, 27, 26],
-      [-42, 29, 28],
-      [-73, 28, 27],
-      [-114, 25, 24],
-      [-167, 20, 21],
+      [6, 24, 24],
+      [0, 25, 25],
+      [-15, 26, 26],
+      [-36, 29, 28, -1],
+      [-53, 30, 28, -1.5],
+      [-78, 28, 27, -1],
+      [-106, 25, 25],
+      [-139, 22, 23],
+      [-170, 20, 21],
+      [-197, 18, 20],
       [-226, 16, 20],
       [-249, 16, 20],
       [-266, 0, 0],
@@ -547,6 +599,7 @@ function makePassengerBody(face) {
       pivot.add(part)
       return part
     }
+    if (s === 1) wrist.add(bracelet())
     segment(shoulder, arm)
     segment(elbow, lower)
     segment(shoulder, sleeves)
@@ -570,7 +623,7 @@ function makePassengerBody(face) {
 
 // Sculpt in millimetres relative to the bridge of the nose. The meshes
 // share a vertex colour palette so even tiny details batch by finish.
-function makePassengerHead() {
+function makePassengerHead(matte) {
   const head = new T.Group()
   head.name = 'passenger-face'
   const { sin, cos, PI, abs, exp } = Math
@@ -586,11 +639,11 @@ function makePassengerHead() {
   const skin = 0xeab599
   const batches = new Map()
   function sheet(nx, ny, point, color, finish = 'matte') {
-    if (!batches.has(finish)) batches.set(finish, { points: [], colors: [], ids: [], distant: [] })
-    const { points, colors, ids, distant } = batches.get(finish)
-    // Keep the eye and mouth contours. The broad cheek surface and loose
-    // locks can also skip alternating rows once smaller than a pixel.
-    const skipRows = nx === 88 || (finish === 'hair' && nx > 1 && nx <= 10)
+    if (!batches.has(finish)) batches.set(finish, { points: [], colors: [], ids: [], distant: [], rings: [] })
+    const { points, colors, ids, distant, rings } = batches.get(finish)
+    rings.push([points.length / 3,nx,ny])
+    // Keep the eye and mouth contours on the mirror LOD.
+    const skipRows = nx === 88
     distantGrid(distant, points.length / 3, nx, ny, finish === 'eyes' ? 1 : 2, skipRows ? 2 : 1)
     for (let j = 0; j <= ny; j++) {
       for (let i = 0; i <= nx; i++) {
@@ -669,7 +722,18 @@ function makePassengerHead() {
     const a = profile[i - 1],
       b = profile[i],
       t = (y - a[0]) / (b[0] - a[0])
-    return [1, 2, 3].map((j) => mix(a[j], b[j], t))
+    // A monotone cubic between samples avoids visible plane changes
+    // along the cheek, jaw and brow without adding any new triangles.
+    const c = profile[Math.max(0,i-2)], d = profile[Math.min(profile.length-1,i+1)]
+    return [1,2,3].map(j => {
+      const slope = (p,q) => 2*p*q / (p+q)
+      const h = b[0]-a[0], sec = (b[j]-a[j])/h
+      const prev = c===a ? sec : (a[j]-c[j])/(a[0]-c[0])
+      const next = b===d ? sec : (d[j]-b[j])/(d[0]-b[0])
+      const m = prev*sec>0 ? h*slope(prev,sec) : 0
+      const n = next*sec>0 ? h*slope(sec,next) : 0
+      return mix(a[j],b[j],t*t*(3-2*t))+t*(1-t)*((1-t)*m-t*n)
+    })
   }
   const bell = (x, scale) => exp(-((x / scale) ** 2))
   function contour(y, angle) {
@@ -682,9 +746,10 @@ function makePassengerHead() {
     if (edge > 0) {
       // Sculpt features directly into the face for a continuous profile.
       x += 2.1 * bell(y, 9) * bell(a - 31, 18) - 1.3 * bell(y - 16, 7) * bell(a - 30, 20)
-      x -= 6.7 * bell(y + 22, 17) * bell(a - 39, 21)
+      x -= 5.85 * bell(y + 22, 19) * bell(a - 39, 21)
       x -= bell(z, 9 + 3 * bell(y + 29, 13)) * (6 * bell(y + 16, 27) + 12 * bell(y + 31, 11))
-      x -= 7.9 * bell(a - 12, 5.7) * bell(y + 35, 6)
+      x -= 6.7 * bell(a - 11, 5.9) * bell(y + 35, 6)
+      x += .88 * bell(y + 46, 7) * bell(z, 3)
       x -= 3.6 * bell(y + 63, 13) * bell(z, 22)
       x -= 2.4 * bell(y + 92, 11) * bell(z, 22)
       x += 1.5 * bell(a - 27, 4) * bell(y + 59, 5)
@@ -701,13 +766,14 @@ function makePassengerHead() {
     },
     (u, v, x, y, z) => {
       const a = abs(z)
-      const cheek = bell(a - 45, 20) * bell(y + 22, 15)
+      const cheek = bell(a - 44, 23) * bell(y + 22, 16)
       const shadow = bell(a - 32, 20) * bell(y - 4, 10)
       const tip = bell(a, 13) * bell(y + 39, 5)
       return scratch
         .copy(paint(skin))
-        .lerp(paint(0xe78390), 0.45 * cheek)
-        .lerp(paint(0x753a39), 0.48 * shadow + 0.39 * tip)
+        .lerp(paint(0xe87479), .32 * cheek)
+        .lerp(paint(0xe5837d), .18 * bell(y + 29,9) * bell(z,14))
+        .lerp(paint(0x753a39), .31 * shadow + .32 * tip)
         .multiplyScalar(1 - 0.16 * soft(a, 45, 70) - 0.3 * soft(-y, 92, 108))
     },
   )
@@ -733,8 +799,18 @@ function makePassengerHead() {
     gaze = []
   for (const s of [-1, 1]) {
     const pt = (y, z, d) => face(y, z * s, d)
-    oval(0xd8937d, [75, -8, s * 72], [12, 25, 8], 14)
-    oval(0xffe4b1, [68, -26, s * 77], [3.6, 3.8, 4], 10, 'gold')
+    oval(0xe4a388, [74, -8, s*72], [12, 25, 8], 14)
+    oval(0xc5816b, [72,-6,s*78], [6.2,13.5,2.2], 10)
+    strand(0xeeb295, [[67,-23,77*s],[62,1,76*s],[70,15,76*s],
+      [81,9,76*s],[85,-4,76*s],[79,-17,76*s]],2.25,17)
+    // Small hinged gold hoops with pearl drops follow the ear on turns.
+    const loop = Array.from({length:11},(_,j)=>{
+      const a = tau*j/10
+      return [68+3.5*cos(a),-32+8.3*sin(a),s*(77+5.8*cos(a))]
+    })
+    strand(0xf5c477,loop,1.15,18,'gold')
+    oval(0xffdc95, [68,-25,79*s],[2.2,2.3,2.4],8,'gold')
+    oval(0xfff1d5, [68,-41,77*s],[3.25,3.65,3.25],10,'gold')
     oval(0x783a32, pt(-37.8, 10.6, 0.45), [1.1, 1.1, 2.5])
     sheet(
       21,
@@ -744,16 +820,16 @@ function makePassengerHead() {
         const inner = 1 - soft(u, 0, 0.68)
         const arch = sin(u * PI)
         const y =
-          14.6 + 4.6 * sin(u * PI * 0.83) - 2.8 * u ** 4 + v * (0.4 + 4.55 * arch ** 0.52) * (1.3 - 0.5 * u)
+          16.8 + .46*s + 3.5 * sin(u * PI * .91) - 2.95 * u ** 4 + v * (.3 + 4.1 * arch ** .57) * (1.26 - .53 * u)
         const furrow = -6.3 * inner + (s === 1 ? 3.6 : -1.3) * arch
         return pt(y + annoyed * furrow, 11 + 47 * u - 2.1 * inner * annoyed, 1.1)
       }),
-      (u, v) => scratch.copy(paint(0x423131)).lerp(paint(0x9b6650), 0.57 * bell(u, 0.12) + 0.15 * v),
+      (u, v) => scratch.copy(paint(0x382524)).lerp(paint(0xa4775b), .52 * bell(u,.138) + .14 * v),
       'expression',
     )
     const eye = (u, v) => {
       const width = sin(PI * u)
-      return pt((v - 0.4) * 9.6 * width ** 0.77 + 3.3 * u - 1.95, 16 + 31 * u, 0.47 + 3.65 * width * sin(v * PI))
+      return pt((v - .435) * 10.65 * width ** .72 + 2.3 * u - 1.18, 16 + 31 * u, 0.47 + 3.65 * width * sin(v * PI))
     }
     const moving = () => batches.get('eyes').points.length
     sheet(
@@ -761,10 +837,11 @@ function makePassengerHead() {
       13,
       eye,
       (u, v, x, y, z) => {
-        const r = Math.hypot(abs(z) - 31.1, y - 0.96)
+        const r = Math.hypot(abs(z) - 31.35, y - .6)
         if (r < 3.2) return 0x130f11
-        if (r < 6.05) return r > 5.35 ? 0x241918 : y > 0 ? 0x39221c : 0x6c402b
-        return v > 0.8 ? 0xd4b7ac : 0xffeee7
+        if (r < 6.15) return r > 5.43 ? 0x241918 : y > 0 ? 0x39221c : 0x74452c
+        const shade = .62*soft(v,.64,1) + .39*(1-soft(sin(PI*u),0,.42))
+        return scratch.copy(paint(0xf5e7de)).lerp(paint(0xae7668),shade)
       },
       'eyes',
     )
@@ -774,7 +851,7 @@ function makePassengerHead() {
     strand(
       0x231519,
       Array.from({ length: 15 }, (_, i) => eye(i / 14, 1)),
-      (t) => 0.24 + sin(t * PI) ** 0.63 * (0.54 + 0.8 * t),
+      (t) => 0.22 + sin(t * PI) ** 0.63 * (.61 + .94 * t),
       16,
       'eyes',
     )
@@ -793,7 +870,7 @@ function makePassengerHead() {
     for (let i = closed.length; i < moving(); i += 3) {
       const z = points[i + 2]
       const u = T.MathUtils.clamp((abs(z) - 16) / 31, 0, 1)
-      const y = 3.3 * u - 1.95 - 2.3 * sin(PI * u)
+      const y = 2.3 * u - 1.18 - 2.3 * sin(PI * u)
       // Shift the painted iris and its two catchlights together over the
       // curved eye. Keep the inner corners, lashes and eyelids stationary.
       if (i < edge) {
@@ -809,15 +886,14 @@ function makePassengerHead() {
     }
   }
 
-  // Separate upper lip, teeth, mouth and lower lip at a common seam.
+  // A soft lip line curves with the small smile when she looks up.
   function mouth(u, v, jaw, rounded, grin, annoyed) {
     const z = (u - 0.5) * (46.5 + 5.8 * jaw - 16 * rounded + 5.8 * grin - 2.5 * annoyed)
     const w = sin(u * PI)
-    // Close the band of teeth into the seam in the pressed-lip target.
     if (annoyed && v > 0.5) v = Math.max(0.5, 1.5 * v - 0.5)
     const press = 1 - annoyed * (0.72 - 0.52 * soft(abs(v - 0.5), 0.07, 0.4))
-    const seam = -63 + (4.2 - 7.4 * annoyed) * (1 - w)
-    const y = seam + press * (v - 0.5) * (14 + 3 * bell(abs(z) - 6, 4)) * w ** 0.72
+    const seam = -62 + (2.25 - 6.5 * annoyed) * (1 - w) + .6 * (u-.5)
+    const y = seam + press * (v - .5) * (12.2 + 2.9 * bell(abs(z) - 5.5, 4)) * w ** .72
     const gap = jaw * w ** 0.55 * (soft(v, 0.31, 0.62) * 12 - 9)
     const pout = sin(PI * v) ** 0.6 + 0.85 * sin(2 * PI * v) ** 2
     const lift = grin * (4.1 * (1 - w) ** 1.25 + 1.3 * v * w)
@@ -829,311 +905,45 @@ function makePassengerHead() {
     expressive(mouth),
     (u, v) => {
       const w = sin(PI * u)
-      if (v < 0.34 || v > 0.62 || w < 0.15) return v < 0.5 ? (v > 0.15 ? 0xd57670 : 0xb65255) : 0xae4d51
-      return w > 0.49 && v >= 0.51 ? 0xffeee3 : 0x5c2229
+      const lip = v < .5 ? 0xd37d76 : 0xb45b5b
+      const seam = bell(v-.5,.073)
+      return scratch.copy(paint(lip)).lerp(paint(0x6d3436),.87*seam)
+        .lerp(paint(skin), .32 * soft(abs(v-.5),.34,.5)+.17*(1-w))
     },
     'expression',
   )
 
-  // Long hair drawn in two sweeps from the part, with a continuous
-  // underlayer behind the shoulders. Heights and depths are in mm.
-  // [height, front, back, radius, angle to the first exposed lock]
-  const flow = [
-    [120, 80, 80, 0, 0],
-    [117, 55, 113, 23, 0],
-    [109, 26, 143, 46, 0],
-    [99, 11, 165, 61, 0],
-    [84, 1, 177, 72, 0],
-    [74, -4, 182, 78, 0.03],
-    [63, -8, 188, 83, 0.27],
-    [46, -11, 190, 87, 0.5],
-    [26, -12, 192, 92, 0.76],
-    [6, -11, 194, 95, 0.92],
-    [-18, -9, 195, 98, 0.99],
-    [-45, -7, 194, 100, 1.04],
-    [-78, -6, 194, 102, 1.11],
-    [-111, 3, 194, 105, 1.35],
-    [-134, 45, 196, 109, 1.65],
-    [-164, 95, 201, 115, 1.93],
-    [-205, 134, 207, 126, 1.99],
-    [-254, 137, 215, 134, 2.02],
-    [-306, 138, 224, 139, 2.02],
-    [-355, 138, 235, 140, 2.06],
-    [-407, 131, 244, 132, 2.12],
-    [-462, 124, 250, 125, 2.22],
-  ]
-  const lastRow = flow.length - 1
-  function curtain(u, v, s, inside = false) {
-    let [y, front, back, w, start] = flow[Math.round(v * lastRow)]
-    const tail = soft(-y, 86, 420)
-    const crown = soft(y, 53, 120)
-    const a = mix(start, PI, u)
-    const spread = (1 - abs(cos(a)) ** 4) * crown
-    y +=
-      spread * 4 * soft(w, 0, 23) +
-      tail ** 3 * (19 * sin(36 * u + 1.3 * s) + 14 * sin(89 * u) + 13 * sin(161 * u) + 63 * (1 - u) ** 2)
-    // Channel highlights from the part to the tips over the solid lining.
-    const part = -4 * (1 - u) ** 2 * soft(w, 0, 23)
-    const curl = 0.98 * sin(56 * u + 2 * v) + 0.57 * sin(107 * u + 3 * v)
-    const r = curl * soft(w, 0, 73) - (inside ? mix(11, 17, tail) * (1 - 0.94 * soft(v, 0.86, 1)) : 0)
-    const x = mix(front, back, (1 - cos(a)) / 2) - r * cos(a) - tail * (20 + 8 * sin(17 * u))
-    const side = w * sin(a) + r * sin(a)
-    const z = part + s * (side + tail * (1 - u) * (33 + sin(7 * v) * 16))
-    return [x, y, z]
-  }
-  const silk = (u, v) => {
-    const shade = 0.46 + 0.13 * sin(231 * u + v) + 0.19 * sin(101 * u + 1.8 * v) + 0.15 * cos(38 * u - 2 * v)
-    return scratch
-      .copy(paint(0x0c0a10))
-      .lerp(paint(0x2a2530), shade)
-      .multiplyScalar(0.78 + 0.27 * bell(v - 0.27, 0.13) + 0.24 * bell(v - 0.67, 0.08))
-  }
-  for (const s of [-1, 1]) {
-    sheet(48, lastRow, (u, v) => curtain(u, v, s), silk, 'hair')
-    sheet(24, lastRow, (u, v) => curtain(u, v, s, true), 0x100d14, 'hair')
-    sheet(1, lastRow, (u, v) => curtain(0, v, s, !!u), 0x17131c, 'hair')
-    sheet(48, 1, (u, v) => curtain(u, 1, s, !!v), 0x141118, 'hair')
-  }
-
-  // Loose, flattened locks frame the face. Stagger their roots and
-  // lengths so one side hangs over the shoulder and one tucks behind.
-  function lock(path, width, thickness, shade, s) {
-    const curve = new T.CatmullRomCurve3(path.map(([x, y, z]) => vec([x, y, z * s - 4 + 2.7 * bell(y - 30, 26)])))
-    const count = 2 * path.length
-    const points = curve.getPoints(count)
-    sheet(
-      width > 4 ? 10 : 6,
-      count,
-      (u, v) => {
-        const i = Math.round(count * v)
-        const point = points[i]
-        const tangent = points[Math.min(count, i + 1)].clone().sub(points[Math.max(0, i - 1)])
-        const angle = Math.atan2(tangent.z * s, -tangent.y)
-        const q = cos(u * PI * 2),
-          h = sin(u * PI * 2)
-        const taper = (0.32 + 0.68 * soft(v, 0, 0.18)) * (1 - soft(v, 0.33, 1) * 0.98)
-        const depth = thickness * taper * q
-        const across = width * taper * h
-        return [point.x + depth, point.y + across * sin(angle), point.z + s * across * cos(angle)]
-      },
-      (u, v) =>
-        scratch.copy(paint(shade)).multiplyScalar(0.85 + 0.24 * cos(8 * PI * u) + 0.24 * bell(v - 0.26, 0.08)),
-      'hair',
-    )
-  }
-  for (const s of [-1, 1]) {
-    lock(
-      [
-        [24, 90, 3],
-        [2, 77, 17],
-        [-2, 54, 37],
-        [0, 29, 61],
-        [10, 4, 77],
-        [20, -32, 86],
-        [26, -79, 94],
-        [50, -115, 103],
-        [99, -136, 110],
-        [167, -151, 112],
-      ],
-      11,
-      5,
-      0x19151e,
-      s,
-    )
-    lock(
-      [
-        [28, 88, 2],
-        [5, 74, 7],
-        [-5, 56, 21],
-        [-7, 29, 42],
-        [0, 10, 61],
-        [10, -12, 74],
-        [19, -33, 79],
-      ],
-      2.9,
-      1.6,
-      0x211b22,
-      s,
-    )
-    lock(
-      [
-        [16, 81, 9],
-        [3, 70, 6],
-        [-7, 53, 14],
-        [-10, 34, 29],
-        [-7, 18, 51],
-        [8, 2, 69],
-      ],
-      1.35,
-      0.59,
-      0x473338,
-      s,
-    )
-    lock(
-      [
-        [19, 84, 8],
-        [1, 70, 12],
-        [-6, 57, 25],
-        [-11, 33, 38],
-        [-5, 15, 54],
-        [9, -1, 69],
-      ],
-      0.91,
-      0.45,
-      0x2f252c,
-      s,
-    )
-    lock(
-      [
-        [20, 87, 2],
-        [6, 73, 3],
-        [-2, 58, 13],
-        [-6, 39, 26],
-        [-3, 21, 42],
-        [3, 7, 57],
-      ],
-      0.71,
-      0.56,
-      0x332835,
-      s,
-    )
-    lock(
-      [
-        [13, 85, 8],
-        [3, 72, 16],
-        [-4, 50, 29],
-        [-5, 32, 45],
-        [0, 13, 62],
-        [7, -16, 77],
-      ],
-      1.15,
-      0.83,
-      0x2c232b,
-      s,
-    )
-    lock(
-      [
-        [12, 81, 20],
-        [8, 65, 44],
-        [12, 42, 65],
-        [17, 10, 81],
-        [21, -42, 89],
-        [33, -78, 94],
-        [45, -112, 103],
-        [84, -134, 106],
-        [156, -145, 116],
-        [201, -258, 130],
-      ],
-      13,
-      9,
-      0x16141c,
-      s,
-    )
-    lock(
-      [
-        [32, 75, 55],
-        [31, 33, 84],
-        [38, -4, 93],
-        [47, -48, 99],
-        [62, -97, 99],
-        [102, -121, 104],
-        [151, -142, 113],
-        [180, -194, 123],
-        [197, -300, 143],
-        [219, -403, 145],
-      ],
-      14,
-      10,
-      0x1c1821,
-      s,
-    )
-    if (s === 1) {
-      lock(
-        [
-          [38, 28, 76],
-          [20, 8, 81],
-          [15, -56, 91],
-          [-1, -103, 95],
-          [-17, -144, 112],
-          [-32, -214, 118],
-          [-45, -282, 130],
-          [-37, -356, 143],
-        ],
-        4.5,
-        2.5,
-        0x342832,
-        s,
-      )
-      lock(
-        [
-          [32, 44, 73],
-          [19, 8, 79],
-          [18, -56, 88],
-          [9, -106, 98],
-          [-9, -142, 119],
-          [-25, -206, 132],
-          [-41, -292, 142],
-          [-32, -363, 146],
-        ],
-        11,
-        5,
-        0x18141d,
-        s,
-      )
-      lock(
-        [
-          [42, -10, 87],
-          [21, -70, 96],
-          [14, -101, 101],
-          [-14, -153, 128],
-          [-27, -210, 144],
-          [-30, -278, 151],
-          [-17, -340, 143],
-        ],
-        3,
-        2,
-        0x282029,
-        s,
-      )
-    } else {
-      lock(
-        [
-          [20, 44, 60],
-          [8, 13, 74],
-          [12, -28, 81],
-          [11, -76, 89],
-          [17, -108, 92],
-          [40, -126, 84],
-          [92, -132, 92],
-        ],
-        7,
-        4,
-        0x18151d,
-        s,
-      )
-    }
-  }
+  addHair(head)
 
   const properties = {
-    matte: { roughness: 0.91 },
-    eyes: { roughness: 0.69 },
+    eyes: { roughness: 0.39 },
     expression: { roughness: 0.73 },
-    hair: { roughness: 0.57, metalness: 0.1 },
-    gold: { roughness: 0.31, metalness: 0.5 },
+    gold: { roughness: 0.26, metalness: 0.68 },
   }
-  for (const [finish, { points, colors, ids, distant }] of batches) {
+  for (const [finish, { points, colors, ids, distant, rings }] of batches) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(points, 3))
     geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
     geo.scale(0.001, 0.001, 0.001)
     finishSurface(geo, ids, distant)
-    const mat = new T.MeshStandardMaterial({
+    joinRings(geo, rings)
+    if (finish === 'matte') {
+      const uv = [], mask = []
+      for (let i=0;i<points.length;i+=3) {
+        uv.push((points[i+2]+.44*points[i])/92, points[i+1]/92)
+        mask.push(255)
+      }
+      geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+      geo.setAttribute('skinMask',new T.Uint8BufferAttribute(mask,1,true))
+    }
+    const mat = finish === 'matte' ? matte : new T.MeshStandardMaterial({
       vertexColors: true,
       side: T.DoubleSide,
       ...properties[finish],
     })
-    if (finish === 'matte' || finish === 'expression') mat.onBeforeCompile = shader => wrapDiffuse(shader, true)
-    const mesh = finish === 'hair' ? new T.SkinnedMesh(geo, mat) : new T.Mesh(geo, mat)
+    if (finish === 'expression') mat.onBeforeCompile = shader => wrapDiffuse(shader, true)
+    const mesh = new T.Mesh(geo, mat)
+    mesh.name = 'Companion ' + finish
     if (finish === 'eyes') {
       // Send two weights per frame instead of uploading all the eye vertices.
       const delta = geo.attributes.position.array.map((p, i) => closed[i] * 0.001 - p)
@@ -1153,60 +963,6 @@ function makePassengerHead() {
         mesh.morphTargetInfluences[1] = round
         mesh.morphTargetInfluences[2] = grin
         mesh.morphTargetInfluences[3] = annoyed
-      }
-    }
-    if (finish === 'hair') {
-      // Weight the loose lengths instead of turning the whole hair cap.
-      // Pull the drape closer to the back when leaning over the keyboard.
-      const still = geo.attributes.position
-      const bones = new T.Uint16BufferAttribute(new Uint16Array(still.count * 4), 4)
-      const weights = new T.Float32BufferAttribute(new Float32Array(still.count * 4), 4)
-      const sway = still.clone(),
-        rest = still.clone(),
-        tuck = still.clone(),
-        lock = still.clone()
-      for (let i = 0; i < still.count; i++) {
-        const end = soft(-still.getY(i), 0.055, 0.45)
-        // Anchor the long sections to the shoulders so a glance cannot
-        // swing the entire drape through the passenger's arm.
-        const shoulder = soft(-still.getY(i), 0.054, 0.177)
-        bones.setY(i, 1)
-        weights.setXY(i, 1 - shoulder, shoulder)
-        const behind = soft(still.getX(i), 0.04, 0.11)
-        // Slide only the loose lock by her left temple, keeping the
-        // centre part, hairline and the far side of the head anchored.
-        const weight =
-          soft(still.getZ(i), 0.037, 0.077) *
-          (1 - soft(still.getX(i), 0.069, 0.151)) *
-          soft(still.getY(i), -0.218, -0.059) *
-          (1 - soft(still.getY(i), 0.024, 0.086))
-        tuck.setXYZ(i, 0.037 * weight, 0.007 * weight, 0.006 * weight)
-        // Only the lock over the left shoulder follows the fingers.
-        const pull =
-          soft(still.getZ(i), 0.077, 0.108) *
-          (1 - soft(still.getX(i), 0, 0.044)) *
-          soft(-still.getY(i), 0.073, 0.175)
-        lock.setXYZ(i, -0.038 * pull, 0.027 * pull, 0.034 * pull)
-        sway.setX(i, 0.028 * end)
-        sway.setY(i, 0.009 * end)
-        sway.setZ(i, 0.047 * end)
-        rest.setX(i, (0.172 - still.getX(i)) * shoulder * behind)
-        rest.setY(i, 0.047 * end * behind)
-        rest.setZ(i, Math.sign(still.getZ(i)) * 0.012 * end * behind)
-      }
-      geo.setAttribute('skinIndex', bones)
-      geo.setAttribute('skinWeight', weights)
-      head.userData.bindHair = (neck, spine) => {
-        mesh.bind(new T.Skeleton([neck, spine]), mesh.matrixWorld)
-      }
-      geo.morphTargetsRelative = true
-      geo.morphAttributes.position = [sway, rest, tuck, lock]
-      mesh.updateMorphTargets()
-      head.userData.motion = (wave, seat, brush = 0, curl = 0) => {
-        mesh.morphTargetInfluences[0] = wave
-        mesh.morphTargetInfluences[1] = seat
-        mesh.morphTargetInfluences[2] = brush
-        mesh.morphTargetInfluences[3] = curl
       }
     }
     head.add(mesh)
@@ -1247,8 +1003,9 @@ function solver() {
 // The rig faces local -X. Turning the stool through a quarter turn puts
 // forward along world +Z and places the hands on opposite sides of the keys.
 export function createCompanion(scene) {
-  const face = makePassengerHead()
-  const { root, spine, neck, left, right } = makePassengerBody(face)
+  const matte = companionMaterial()
+  const face = makePassengerHead(matte)
+  const { root, spine, neck, left, right } = makePassengerBody(face, matte)
   root.name = 'Companion'
   root.position.copy(islandSeat)
   root.rotation.y = islandSeat.yaw
@@ -1272,7 +1029,7 @@ export function createCompanion(scene) {
   // Work back from the sole contact to the ankle in the stool's local frame.
   for (const limb of [left, right]) {
     const side = limb === left ? 1 : -1
-    const ankle = new T.Quaternion().setFromEuler(new T.Euler(0, 0.1 * side, 0.53 + 0.02 * side, 'YZX'))
+    const ankle = new T.Quaternion().setFromEuler(new T.Euler(0, 0.1 * side, 0.548 + 0.018 * side, 'YZX'))
     target.set(0.119, 0.062 + 0.015, 0).applyQuaternion(ankle)
     target.add(vec(islandSeat.z - 4.72, 0.275 - islandSeat.y, 0.1 * side))
     pole.set(-1, 0, 0.07 * side)
@@ -1287,29 +1044,50 @@ export function createCompanion(scene) {
   const handAngle = new T.Euler(0, 0, -PI / 2, 'YZX')
   function type(limb, side, time, beat, active) {
     const step = Math.floor(beat)
-    const press = active * sin(PI * (beat - step)) ** 4
+    const phase = beat - step
+    // A quick downstroke, brief contact, and slower release. Neighboring
+    // fingers curl a little without ever touching the keyboard.
+    const press = active * (smoothstep(phase, .22, .47) - smoothstep(phase, .53, .91))
+    const finger = fingers[step % fingers.length]
     const morphs = limb.hand.morphTargetInfluences
-    morphs.fill(0)
-    morphs[fingers[step % fingers.length]] = press
+    for (let i = 0; i < morphs.length; i++) {
+      const loose = .08 + .05 * sin(2.1 * time + i + side)
+      morphs[i] = lerp(loose, i === finger ? 1 : abs(i - finger) === 1 ? .21 : .04, press)
+    }
+    const sweep = sin(3.1 * time + 2 * side)
+    const settle = 1 - press
+    const relax = 1 - active
     target.set(
-      home.x + 0.094 + active * 0.01 * sin(4.9 * time + side),
-      home.y + 0.054 - press * 0.004,
-      home.z + side * (0.081 + active * 0.012 * sin(3.1 * time + 2 * side)),
+      home.x + .093 + side * .004 + .01 * active * sin(4.9 * time + side) + .008 * relax,
+      // Key face + 36.8 mm of fingertip reach in local units.
+      home.y + .0146 + upperScale * .0368 + settle * (.003 + side * .001 + .0014 * sweep - .006 * relax),
+      home.z + side * (.077 + active * .014 * sweep + .004 * relax) + .004,
     )
     target.applyQuaternion(inverse).multiplyScalar(1 / upperScale)
-    pole.set(0, -1, side * 0.22).applyQuaternion(inverse)
-    handAngle.y = -side * 0.11
+    pole.set(0, -1, side * (.215 + .035 * relax) + .045).applyQuaternion(inverse)
+    handAngle.y = -side * (.106 + .024 * sweep + .055 * relax)
+    handAngle.z = -PI / 2 + settle * (.015 * sweep + .015 * relax)
     hand.setFromEuler(handAngle).premultiply(inverse)
     solve(limb.shoulder, limb.elbow, limb.wrist, target, pole, hand)
+  }
+
+  function lid(time, at) {
+    const t = time - at
+    return smoothstep(t, -.064, 0) - smoothstep(t, .032, .145)
   }
 
   function update(time) {
     const glance = islandGlance(time)
     const pause = typingPause(time)
     const typing = typingActivity(time, pause)
-    const breath = sin(time * 1.77)
-    const shift = sin(time * 0.93)
-    spine.rotation.set(shift * 0.012, 0.055 * glance, 0.21 + 0.008 * breath - 0.034 * pause, 'YXZ')
+    const breath = sin(time * 1.57 + .24 * sin(.61 * time))
+    const shift = sin(time * .93)
+    spine.rotation.set(
+      -.021 + shift * .012 + .025 * pause,
+      .025 + .055 * glance + .008 * sin(.8 * time),
+      .207 + .009 * breath - .034 * pause,
+      'YXZ',
+    )
     inverse.copy(spine.quaternion).invert()
 
     // Solve the gaze in spine space, allowing for the height of the eyes
@@ -1324,19 +1102,38 @@ export function createCompanion(scene) {
       pitch + 0.012 * breath,
       'YZX',
     )
-    const blink = Math.max(0, cos(1.73 * time + 1 + 0.48 * sin(0.9 * time))) ** 194
+    // Rest the eyes between bursts and briefly close them on the turn.
+    const t = time % 13.8
+    const blink = lid(t, 2.13) + lid(t, 5.66) + lid(t, 7.67) + lid(t, 11.73) + .72 * lid(t, 12.01)
     // Lead the turn slightly with the eyes, then settle as the head catches up.
     const lead = islandGlance(time + 0.16) - glance
     face.userData.blink(blink, 0.16 * sin(time * 3.2) * (1 - glance) + 0.9 * lead)
     face.userData.speak(0, 0, 0.16 + 0.27 * glance + 0.04 * shift)
-    face.userData.motion(0.045 * shift, 0.12)
+    face.userData.motion(.042 * shift + .024 * breath - .065 * lead, .12)
 
     const beat = 2.46 * time + 0.18 * sin(3.52 * time) + 0.1 * sin(1.32 * time)
     type(left, 1, time, beat, typing)
-    type(right, -1, time, beat + 3.5, typing)
+    type(right, -1, time, beat + 3.5 + .14 * sin(2.8 * time), typing)
   }
   root.updateMatrixWorld(true)
   face.userData.bindHair(neck, spine)
   update(0)
   return update
+}
+
+// The seated desk camera faces away from the kitchen. Keep just the
+// visibility anchor until the island or its reflection enters view.
+export function kitchenCompanion(scene) {
+  const anchor = new T.Group()
+  anchor.name = 'Companion'
+  scene.add(anchor)
+  let animate
+  return (time, dt, reflection) => {
+    if (!anchor.visible && !reflection) return
+    if (!animate) {
+      animate = createCompanion(anchor)
+      anchor.children[0].name = 'Seated typist'
+    }
+    animate(time, dt)
+  }
 }

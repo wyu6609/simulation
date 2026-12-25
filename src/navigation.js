@@ -100,25 +100,23 @@ export function atFrontDoor({ x, y = 1.62, z, yaw, pitch }) {
 export function movePlayer(player, dx, dz, obstacles) {
   const n = Math.ceil(Math.hypot(dx, dz) / (radius * 0.4))
   for (let i = 0; i < n; i++) {
-    player.x += dx / n
-    for (const { x, z, w, d } of obstacles) {
-      if (
-        !dx ||
-        Math.abs(player.z - z) >= d / 2 + radius - 1e-8 ||
-        Math.abs(player.x - x) >= w / 2 + radius - 1e-8
-      )
-        continue
-      player.x = x - Math.sign(dx) * (w / 2 + radius)
+    if (dx) {
+      player.x += dx / n
+      for (let j = 0; j < obstacles.length; j++) {
+        const { x, z, w, d } = obstacles[j]
+        if (Math.abs(player.z - z) >= d / 2 + radius - 1e-8 ||
+            Math.abs(player.x - x) >= w / 2 + radius - 1e-8) continue
+        player.x = x - Math.sign(dx) * (w / 2 + radius)
+      }
     }
-    player.z += dz / n
-    for (const { x, z, w, d } of obstacles) {
-      if (
-        !dz ||
-        Math.abs(player.x - x) >= w / 2 + radius - 1e-8 ||
-        Math.abs(player.z - z) >= d / 2 + radius - 1e-8
-      )
-        continue
-      player.z = z - Math.sign(dz) * (d / 2 + radius)
+    if (dz) {
+      player.z += dz / n
+      for (let j = 0; j < obstacles.length; j++) {
+        const { x, z, w, d } = obstacles[j]
+        if (Math.abs(player.x - x) >= w / 2 + radius - 1e-8 ||
+            Math.abs(player.z - z) >= d / 2 + radius - 1e-8) continue
+        player.z = z - Math.sign(dz) * (d / 2 + radius)
+      }
     }
   }
 }

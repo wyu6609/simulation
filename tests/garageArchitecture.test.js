@@ -40,20 +40,25 @@ test('B1 batches the garage into seven draws with continuous epoxy and nine lumi
   const scene = new T.Scene()
   const { floor } = buildGarage(scene)
   scene.updateMatrixWorld()
-  let triangles=0
+  let triangles=0, bytes=0
   for (const mesh of scene.children) {
     const {index,attributes} = mesh.geometry
-    triangles+=index.count/3
-    for(const attribute of Object.values(attributes)) {
-      assert.equal(attribute.count,attributes.position.count)
+    triangles+=index.count/3*mesh.count
+    bytes+=index.array.byteLength
+    for(const attribute of [...Object.values(attributes),mesh.instanceMatrix,mesh.instanceColor]) {
+      if (!attribute) continue
+      bytes+=attribute.array.byteLength
+      assert.equal(attribute.count,attribute.isInstancedBufferAttribute ? mesh.count : attributes.position.count)
       assert.ok(attribute.array.every(Number.isFinite))
     }
   }
   assert.ok(triangles<=10500 && scene.children.length<=7)
+  assert.ok(bytes<80000, 'include geometry, instance colours and matrices in the shell budget')
   const size = new T.Box3().setFromObject(floor).getSize(new T.Vector3())
   assert.ok(Math.abs(size.x-20)<1e-5 && Math.abs(size.z-16)<1e-5)
   const ray = new T.Raycaster(new T.Vector3(),new T.Vector3(0,1,0))
   const lamp = scene.getObjectByName('B1 lamp')
+  assert.ok(lamp.isInstancedMesh && lamp.count===lightsX.length*lightsZ.length)
   for (const x of lightsX) for (const z of lightsZ) {
     ray.ray.origin.set(x,0,z)
     assert.ok(Math.abs(ray.intersectObject(lamp)[0].distance-2.901)<.001)
@@ -62,4 +67,44 @@ test('B1 batches the garage into seven draws with continuous epoxy and nine lumi
   floor.material.onBeforeCompile(shader)
   assert.equal(shader.uniforms.aggregateMap.value,scene.getObjectByName('B1 stone').material.map)
   assert.match(shader.fragmentShader,/polish\(outgoingLight\)/)
+})
+
+
+test('B1 shares fixture buffers and preserves the pillar, bumper, sprinkler and stop placements', () => {
+  const scene = new T.Scene()
+  buildGarage(scene)
+  const matrix = new T.Matrix4(), color = new T.Color()
+  function includes(batch,x,y,z,tint) {
+    const mesh = scene.getObjectByName('B1 '+batch)
+    assert.ok(mesh.isInstancedMesh)
+    for (let i=0;i<mesh.count;i++) {
+      mesh.getMatrixAt(i,matrix)
+      const p = matrix.elements
+      if (Math.abs(p[12]-x)>1e-5 || Math.abs(p[13]-y)>1e-5 || Math.abs(p[14]-z)>1e-5) continue
+      mesh.getColorAt(i,color)
+      assert.equal(color.getHex(),tint)
+      return
+    }
+    assert.fail('Missing '+batch+' at '+[x,y,z])
+  }
+  for (const x of dividers.slice(1,-1)) {
+    includes('pipes',x,.565,1.02,0xf7bb27)
+    for (const z of [.19,-6.62]) includes('stone',x,2.105,z,0xe3e1d9)
+  }
+  for (const x of bays) includes('metal',x,.073,-4.97,0x171a1f)
+  for (const z of [-4.38,-.514,4.39]) {
+    includes('pipes',0,2.937,z,0xad392e)
+    for (const x of [-8,-4,0,4,8]) includes('pipes',x,2.737,z,0xc99e69)
+  }
+  const pipes = scene.getObjectByName('B1 pipes')
+  assert.equal(pipes.material,scene.getObjectByName('B1 metal').material)
+  const index = pipes.geometry.index, {position,normal} = pipes.geometry.attributes
+  const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3()
+  for (let i=0;i<index.count;i+=3) {
+    a.fromBufferAttribute(position,index.getX(i))
+    b.fromBufferAttribute(position,index.getX(i+1))
+    c.fromBufferAttribute(position,index.getX(i+2))
+    const face = b.sub(a).cross(c.sub(a))
+    assert.ok(face.dot(a.fromBufferAttribute(normal,index.getX(i)))>0,'outward winding on collar and caps')
+  }
 })

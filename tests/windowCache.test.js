@@ -1,0 +1,190 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import { createWindowPass } from '../src/sky/view.js'
+
+function fixture() {
+  const room = new T.Scene(), exterior = new T.Scene()
+  const hudson = new T.Group(), mask = new T.Object3D(), tower = new T.Group()
+  exterior.add(hudson)
+  hudson.name = 'Hudson'
+  hudson.userData.lowPower = true
+  hudson.userData.buildings = [tower]
+  tower.visible = false
+  mask.name = 'Desk depth mask'
+  hudson.add(mask,tower)
+  const camera = new T.PerspectiveCamera(65,390/844,.018,3000)
+  camera.position.set(0,1.62,.7)
+  const trace = { captures:0, direct:0, sampled:0, rooms:0, width:390, height:844 }
+  const renderer = {
+    shadowMap:{needsUpdate:true},
+    getDrawingBufferSize:v=>v.set(trace.width,trace.height),
+    setScissor() {}, setScissorTest:on=>{trace.clipped=on},
+    getRenderTarget:()=>trace.target,
+    setRenderTarget:target=>{trace.target=target},
+    clearDepth:()=>{trace.cleared=true},
+    render(scene,eye) {
+      if (scene===room) {
+        assert.ok(!trace.clipped && trace.cleared && !trace.target)
+        assert.ok(mask.visible && renderer.shadowMap.needsUpdate)
+        trace.rooms++
+      } else if (scene===exterior && trace.target) {
+        trace.captures++
+        trace.source = eye.clone()
+        trace.image = trace.target
+        assert.ok(!mask.visible && !trace.clipped)
+        assert.equal(trace.target.texture.colorSpace,T.SRGBColorSpace)
+        if (trace.fail) throw Error('capture failed')
+      } else if (scene===exterior) {
+        trace.direct++
+        assert.ok(trace.clipped && mask.visible)
+      } else {
+        assert.ok(!trace.target && trace.clipped)
+        trace.sampled++
+        trace.mapping = scene.material.uniforms.mapping.value
+      }
+    },
+  }
+  const pass = createWindowPass(renderer,room,exterior)
+  function draw(time) {
+    hudson.userData.skyTime = time
+    camera.updateMatrixWorld()
+    trace.cleared = false
+    pass(camera)
+  }
+  return { hudson, mask, camera, tower, renderer, trace, draw, pass }
+}
+
+test('Low only caches distant frames, maps turns to the correct rays and refreshes the waterfront',()=>{
+  const { camera, draw, trace } = fixture()
+  draw(0)
+  for (let i=1; i<60; i++) {
+    camera.rotation.set(.005*Math.sin(i),.008*Math.cos(i),0,'YXZ')
+    draw(i/60)
+    const world = new T.Vector3(17,21,-400)
+    const current = world.clone().project(camera)
+    const expected = world.clone().project(trace.source)
+    const uv = new T.Vector4(current.x,current.y,1,1).applyMatrix4(trace.mapping)
+    assert.ok(Math.abs(uv.x/uv.w-expected.x)<1e-6)
+    assert.ok(Math.abs(uv.y/uv.w-expected.y)<1e-6)
+  }
+  assert.equal(trace.captures,12)
+  assert.equal(trace.sampled,60)
+  assert.equal(trace.rooms,60)
+})
+
+test('Low refreshes for new geometry, parallax and orientation, then bypasses the cache for fast turns and other presets',()=>{
+  const { hudson, camera, tower, trace, draw } = fixture()
+  draw(0)
+  tower.visible = true
+  draw(.01)
+  camera.position.x += .16
+  draw(.02)
+  trace.width = 844
+  trace.height = 390
+  camera.aspect = 844/390
+  camera.updateProjectionMatrix()
+  draw(.03)
+  assert.equal(trace.captures,4)
+  assert.ok(trace.image.width>trace.image.height)
+  camera.rotation.y = .28
+  draw(.04)
+  assert.equal(trace.direct,1)
+  draw(.05)
+  assert.equal(trace.captures,5)
+  let disposed = false
+  trace.image.addEventListener('dispose',()=>{ disposed=true })
+  hudson.userData.lowPower = false
+  draw(.06)
+  assert.ok(disposed)
+  assert.equal(trace.direct,2)
+})
+
+test('a failed waterfront capture restores the main target, mask and shadow state before retry',()=>{
+  const { draw, trace, mask, renderer } = fixture()
+  trace.fail = true
+  assert.throws(()=>draw(0),/capture failed/)
+  assert.ok(mask.visible && !trace.target && !trace.clipped && renderer.shadowMap.needsUpdate)
+  trace.fail = false
+  draw(.01)
+  assert.equal(trace.captures,2)
+  assert.equal(trace.rooms,1)
+})
+
+test('tier zero skips traffic work on reused frames and releases its capture on teardown',()=>{
+  const { hudson, camera, draw, trace, pass } = fixture()
+  let prepared = 0, released = false, reflection = false
+  hudson.userData.tier = 0
+  hudson.userData.prepareOutdoor = () => prepared++
+  hudson.userData.disposeReflection = () => {reflection=true}
+  draw(0)
+  const firstWidth = trace.image.width
+  draw(.10)
+  assert.equal(prepared,1)
+  draw(.13)
+  assert.equal(prepared,2)
+  hudson.userData.tier = 1
+  draw(.14)
+  assert.ok(trace.image.width>firstWidth)
+  camera.rotation.y = .2
+  draw(.15)
+  assert.equal(trace.direct,1)
+  assert.equal(prepared,4)
+  trace.image.addEventListener('dispose',()=>{released=true})
+  pass.dispose()
+  assert.ok(released && reflection)
+})
+
+test('Medium keeps native texel centres, reprojects slow pans and restores the HDR target',()=>{
+  const { trace, camera, renderer, hudson, draw } = fixture()
+  hudson.userData.lowPower = false
+  hudson.userData.tier = 2
+  const hdr = new T.WebGLRenderTarget(390,844,{type:T.HalfFloatType})
+  const previous = renderer.render
+  trace.target = hdr
+  renderer.render = (scene,eye) => {
+    if (trace.target!==hdr) return previous(scene,eye)
+    trace.target = null
+    try { previous(scene,eye) } finally { trace.target = hdr }
+  }
+  draw(0)
+  assert.equal(trace.target,hdr)
+  assert.equal(trace.sampled,1)
+  assert.ok(trace.image.width>trace.width && trace.image.height>trace.height)
+  const xOffset = (trace.image.width-trace.width)/2
+  const yOffset = (trace.image.height-trace.height)/2
+  assert.ok(Number.isInteger(xOffset) && Number.isInteger(yOffset))
+  for (const [x,y] of [[0,0],[109,412],[389,843]]) {
+    const ray = new T.Vector4(2*(x+.5)/trace.width-1,2*(y+.5)/trace.height-1,1,1)
+    ray.applyMatrix4(trace.mapping)
+    assert.ok(Math.abs(.5*(1+ray.x/ray.w)*trace.image.width - (x+.5+xOffset)) < 1e-6)
+    assert.ok(Math.abs(.5*(1+ray.y/ray.w)*trace.image.height - (y+.5+yOffset)) < 1e-6)
+  }
+  for (let i=1; i<60; i++) {
+    camera.rotation.y = .04*Math.sin(i*.15)
+    draw(i/60)
+  }
+  assert.equal(trace.captures,20)
+  assert.equal(trace.sampled,60)
+  assert.equal(trace.rooms,60)
+  assert.equal(trace.target,hdr)
+  hudson.userData.tier = 3
+  draw(1)
+  assert.equal(trace.direct,1)
+  hdr.dispose()
+})
+
+test('a slow capture does not force a phone into recapturing on every slow frame',()=>{
+  const { hudson, draw, trace, camera } = fixture()
+  hudson.userData.lowPower = false
+  hudson.userData.tier = 2
+  for (let i=0; i<16; i++) {
+    camera.rotation.y = .006*i
+    draw(i/16)
+  }
+  assert.equal(trace.captures,8)
+  assert.equal(trace.sampled,16)
+  camera.rotation.y += .4
+  draw(1)
+  assert.equal(trace.direct,1)
+})

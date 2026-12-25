@@ -85,6 +85,9 @@ function crowdMaterial(sky, lanes, stairs) {
       #ifdef STATION
         attribute vec3 trip;
         uniform vec4 stairs;
+        #ifdef FERRY_PERIOD
+          uniform vec4 plate;
+        #endif
         float tread(float z) {
           return -stairs.z * clamp(ceil((-z-stairs.x)/stairs.y),0.,stairs.w);
         }
@@ -109,6 +112,17 @@ function crowdMaterial(sky, lanes, stairs) {
         bool cycling = role == 6.;
         #ifdef STATION
           float progress = fract(trip.x + trip.y*time);
+          #ifdef FERRY_PERIOD
+            // Timed crossings use trip.x as their departure time rather
+            // than an endlessly looping phase. Cull inactive riders here.
+            if (trip.z < -1.5) {
+              progress = (mod(time,FERRY_PERIOD)-trip.x) * trip.y;
+              if (progress <= 0. || progress >= 1.) {
+                gl_Position = vec4(2.,2.,2.,1.);
+                return;
+              }
+            }
+          #endif
           if (moving) route.xy += progress * path.zw;
         #else
         if (moving) {
@@ -224,6 +238,12 @@ function crowdMaterial(sky, lanes, stairs) {
             // the same height, hinge and tide as the boarding canopy.
             float heave = stairs.z + stairs.w*sin(time*.86);
             y += heave*clamp((-center.y-stairs.x)/stairs.y,0.,1.);
+            #ifdef FERRY_PERIOD
+              if (trip.z < -1.5 && -center.y > plate.x) {
+                float along = clamp((-center.y-plate.x)/(plate.y-plate.x),0.,1.);
+                y += mix(plate.z,plate.w,along) - stairs.z;
+              }
+            #endif
           } else if (trip.z > .5) {
             if (part == 0.) center.y = route.y + (t-.5)*stairs.y;
             float base = tread(route.y);

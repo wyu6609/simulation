@@ -50,6 +50,7 @@ export function facadeMaterial(sky) {
       varying vec2 coord;
       flat varying vec4 info;
       uniform vec3 mist;
+      uniform float tier;
 
       float hash(vec2 p) {
         vec3 q = fract(p.xyx * vec3(.1031, .1030, .0973));
@@ -120,6 +121,20 @@ export function facadeMaterial(sky) {
           vec3 crown = style == 9. ? vec3(1.,.41,.08) :
             (style == 10. ? vec3(.62,.86,1.) : vec3(.09,.95,.77));
           radiance = crown * (.4*phase.x + 2.2*(phase.y + phase.z));
+        } else if (style < 5. && abs(N.y) < .75 && style != 4. &&
+                   (tier < .5 || (tier < 1.5 && distanceM > 1700.))) {
+          // At small pixel budgets retain slab bands and one room sample.
+          // Keep the full curtain wall for One WTC and its crown.
+          vec2 pane = grid(p,mix(vec2(.59,.57),vec2(.9,.73),glass),fw);
+          float aperture = pane.x*pane.y;
+          vec3 reflected = ambient * mix(vec3(.12,.16,.19),vec3(.31,.43,.54),glass);
+          radiance = mix(radiance, reflected*exposure, aperture);
+          vec2 slab = grid(p*vec2(.25,.33),vec2(.9,.88),fw*vec2(.25,.33));
+          radiance *= .69+.38*slab.x*slab.y;
+          if (phase.y+phase.z > .01) {
+            vec3 lamps = room(floor(p*vec2(.5,1.)),seed,.18+.25*age,.17+.15*glass);
+            radiance += lamps*aperture*(.85*phase.y+phase.z)*.52;
+          }
         } else if (style < 5. && abs(N.y) < .75) {
           float face = seed + floor(dot(N.xz, vec2(4.,7.)) + .5)*.37;
           vec2 duty = mix(vec2(.68,.62), vec2(.92,.74), glass) - stone*vec2(.13,.07);
@@ -173,7 +188,7 @@ export function facadeMaterial(sky) {
           // and all four adjacent rooms on landmarks and nearer towers.
           vec3 lamps;
           #ifdef USE_INSTANCING
-            if (distanceM>2150. && fw.y>.65) {
+            if ((tier<2.5 && fw.y>.5) || (distanceM>2150. && fw.y>.65)) {
               lamps = room(floor(suite+.5),face,occupied,cool);
             } else if (distanceM>1780. && fw.y>.48) {
               vec2 baseCell = vec2(floor(suite.x+.5),id.y);

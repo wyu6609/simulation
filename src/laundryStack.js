@@ -3,8 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 // Local +Z faces the hall. Bake the molded parts, appliques and lettering
 // into one room-lit mesh so the closed closet can cull everything at once.
-export function createLaundryStack() {
-  const stack = new THREE.Group()
+export function createLaundryStack(stack = new THREE.Group()) {
   stack.name = 'Laundry stack'
   const positions = [], normals = [], colors = [], indices = []
   const tint = new THREE.Color()

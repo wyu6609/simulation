@@ -1,0 +1,165 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { parkingDetail } from '../src/garage/parkingDetail.js'
+import { panelPicker } from '../src/garage/level.js'
+
+test('Low defers small cabin fittings and far wheel hardware, and restores them on approach',()=>{
+  const vehicle = new T.Group(), wheels = new T.Group(), hub = new T.Group()
+  wheels.name = '18-inch SE wheels'
+  const tire = new T.Mesh(), alloy = new T.Mesh(), bolts = new T.Mesh()
+  for (const part of [tire,alloy,bolts]) part.geometry = new T.BoxGeometry()
+  tire.name = 'All-terrain tread and casing'
+  alloy.name = 'Black alloy'
+  bolts.name = 'Lug nuts'
+  hub.position.z = .805
+  hub.add(tire,alloy,bolts)
+  wheels.add(hub)
+  const trim = new T.BoxGeometry(.01,.01,.01).translate(.3,0,0)
+  const seat = new T.SphereGeometry(.25)
+  const g = mergeGeometries([trim,seat])
+  const {position,normal} = g.attributes
+  const indices = g.index.array.slice()
+  g.userData.pieces = [{end:trim.index.count,assembly:'dash'}, {end:g.index.count,assembly:'seats'}]
+  vehicle.add(wheels,new T.Mesh(g))
+  const detail = parkingDetail(vehicle)
+  detail({x:-2.65,z:8.95},true)
+  assert.ok(tire.visible && !bolts.visible && !alloy.visible)
+  assert.equal(g.drawRange.count,seat.index.count)
+  assert.equal(g.attributes.position,position)
+  assert.ok(g.attributes.normal.normalized && g.attributes.normal.array instanceof Int16Array)
+  for (let i=0;i<normal.count;i++) assert.ok(Math.abs(g.attributes.normal.getY(i)-normal.getY(i))<.000016)
+  detail({x:0,z:5},true)
+  assert.equal(g.drawRange.count,seat.index.count)
+  detail({x:2,z:2},true)
+  assert.equal(g.drawRange.count,Infinity)
+  assert.ok(bolts.visible && alloy.visible)
+  assert.deepEqual(g.index.array.slice(seat.index.count),indices.slice(0,trim.index.count))
+  detail({x:-2.65,z:8.95},false)
+  assert.ok(bolts.visible && alloy.visible)
+  assert.equal(g.drawRange.count,Infinity)
+})
+
+test('B1 picking tests the nearest moving panel with its current transform and preserves draw ranges',()=>{
+  const vehicle = new T.Group(), hinge = new T.Group()
+  hinge.userData.panel = 'frontLeft'
+  const grid = new T.PlaneGeometry(1.6,1.6,80,80)
+  grid.setDrawRange(0,90)
+  hinge.add(new T.Mesh(grid))
+  const post = new T.Mesh(new T.BoxGeometry(.2,.2,.2))
+  post.position.z = .4
+  vehicle.add(post,hinge)
+  const assembly = {targets:{},set(k,v){this.targets[k]=v}}
+  const picker = panelPicker(vehicle,assembly,[],()=>{})
+  picker.refresh()
+  const ray = new T.Raycaster(new T.Vector3(0,0,3),new T.Vector3(0,0,-1))
+  assert.equal(picker.hit(ray),null)
+  ray.ray.origin.x = .451
+  const action = picker.hit(ray)
+  assert.equal(action.label,'Open driver door')
+  action.activate()
+  assert.equal(picker.hit(ray).label,'Close driver door')
+  assert.deepEqual(grid.drawRange,{start:0,count:90})
+  assert.equal(ray.far,Infinity)
+  hinge.rotation.y = Math.PI*.45
+  picker.refresh()
+  assert.equal(picker.hit(ray),null)
+})
+
+test('Tier 0 keeps exact panel picking, restores near finishes and releases its coarse trim on switch',()=>{
+  const vehicle = new T.Group(), wheels = new T.Group(), hinge = new T.Group()
+  wheels.name = '18-inch SE wheels'
+  hinge.userData.panel = 'rearRight'
+  vehicle.add(wheels,hinge)
+  const trim = []
+  for (const x of [-.3,.3]) {
+    const g = new T.BoxGeometry(.5,.5,.05,28,28,1).translate(x,0,0)
+    g.userData.pieces = [{end:g.index.count,assembly:'doorCard'}]
+    const mesh = new T.Mesh(g,new T.MeshStandardMaterial())
+    hinge.add(mesh)
+    trim.push(mesh)
+  }
+  const detail = parkingDetail(vehicle)
+  const far = {x:0,z:7}
+  detail(far,true,0)
+  const proxy = hinge.children.find(o=>o.userData.distantTrim)
+  assert.ok(proxy.visible && proxy.geometry.index.count<2*trim[0].geometry.index.count)
+  assert.equal(trim[0].layers.mask,0)
+  const picker = panelPicker(vehicle,{targets:{}},[],()=>{})
+  picker.refresh()
+  const ray = new T.Raycaster(new T.Vector3(.3,0,7),new T.Vector3(0,0,-1))
+  assert.equal(picker.hit(ray).label,'Open right rear door')
+  detail({x:1,z:1},true,0)
+  assert.equal(proxy.visible,false)
+  assert.equal(trim[0].layers.mask,1)
+  detail(far,true,0)
+  assert.equal(proxy.visible,true)
+  assert.equal(hinge.children.length,3)
+  let freed=0
+  for (const resource of [proxy.geometry,proxy.material]) resource.addEventListener('dispose',()=>freed++)
+  detail(far,true,1)
+  assert.equal(freed,2)
+  assert.equal(hinge.children.length,2)
+  assert.equal(trim[0].layers.mask,1)
+})
+
+test('Medium suppresses only far fittings with hysteresis, and High restores them',()=>{
+  const vehicle = new T.Group(), wheels = new T.Group()
+  wheels.name = '18-inch SE wheels'
+  const g = new T.BoxGeometry(.04,.04,.04)
+  g.userData.pieces = [{end:g.index.count,assembly:'dash'}]
+  const fitting = new T.Mesh(g)
+  vehicle.add(wheels,fitting)
+  const detail = parkingDetail(vehicle)
+  for (const [z,tier,visible] of [[7.5,2,true],[7.7,2,false],[7,2,false],[6.8,2,true],[8,2,false],[8,3,true]]) {
+    detail({x:0,z},false,tier)
+    assert.equal(fitting.visible,visible)
+  }
+})
+
+test('opaque finishes share a hinge draw while retaining exact material data and full-resolution picks',()=>{
+  const vehicle = new T.Group(), hinge = new T.Group(), wheels = new T.Group()
+  wheels.name = '18-inch SE wheels'
+  vehicle.add(hinge,wheels)
+  hinge.userData.panel = 'frontLeft'
+  const colors=[0x2d4367,0xac7766]
+  const roughness = [.38,.73], metalness = [.15,.84]
+  for (let i=0;i<2;i++) {
+    const g = new T.BoxGeometry(.4,.4,.08,3,3,2).translate(i-.5,0,0).deleteAttribute('uv')
+    g.userData.pieces = [{end:g.index.count,assembly:'doorCard'}]
+    hinge.add(new T.Mesh(g,new T.MeshStandardMaterial({color:colors[i],roughness:roughness[i],
+      metalness:metalness[i],side:T.DoubleSide})))
+  }
+  const paint = hinge.children[0].clone()
+  paint.geometry = paint.geometry.clone()
+  paint.material = paint.material.clone()
+  paint.material.name = 'pearl-paint'
+  paint.position.y = 1
+  hinge.add(paint)
+  const detail = parkingDetail(vehicle)
+  assert.equal(hinge.children.length,2)
+  assert.ok(hinge.children.includes(paint))
+  const mesh=hinge.children.find(o=>o!==paint)
+  const {index,attributes,userData} = mesh.geometry
+  const shader = {...T.ShaderLib.standard,uniforms:{}}
+  mesh.material.onBeforeCompile(shader)
+  for (let i=0;i<2;i++) {
+    const id = attributes.finish.getX(index.getX(userData.pieces[i].end-1))
+    assert.equal(shader.uniforms.trimColor.value[id].getHex(),colors[i])
+    assert.deepEqual(shader.uniforms.trimSurface.value[id].toArray(),[roughness[i],metalness[i]])
+  }
+  const picker = panelPicker(vehicle,{targets:{}},[],()=>{})
+  const ray = new T.Raycaster(new T.Vector3(.5,0,6),new T.Vector3(0,0,-1))
+  for (const tier of [0,3,1,2,0]) {
+    detail({x:0,z:8},tier<2,tier)
+    picker.refresh()
+    assert.equal(picker.hit(ray).label,'Open driver door')
+    if (tier===0) {
+      const proxy=hinge.children.find(o=>o.userData.distantTrim)
+      const c=proxy.geometry.attributes.color
+      assert.ok(c.getX(0)<c.getX(c.count-1))
+    }
+  }
+  detail.dispose()
+})

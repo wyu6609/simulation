@@ -129,3 +129,40 @@ test('an overloaded phone responds to eight consecutive slow frames after warm-u
   assert.equal(state.sample(0.06), true)
   assert.equal(state.quality, 0.84)
 })
+
+test('phone presets spend more pixels on detail while keeping HUD and camera aspect fixed', () => {
+  const counts = []
+  for (const preset of ['low','medium','high']) {
+    const [w,h] = bufferSize(390,844,3,true,1,preset)
+    counts.push(w*h)
+    assert.ok(Math.abs(w/h-390/844)<.001)
+    assert.deepEqual(bufferSize(844,390,3,true,1,preset),[h,w])
+  }
+  assert.ok(counts[0]<counts[1] && counts[1]<.72*counts[2])
+  assert.equal(counts[0],390*844)
+})
+
+test('mobile adapts under sustained dropped frames, favors detail on High and resets on preset change', () => {
+  const state = createResolution(true)
+  for (let i=0;i<200;i++) state.sample(i%4 ? 1/60 : 1/30,'high')
+  assert.equal(state.quality,1)
+  for (let i=0;i<200;i++) state.sample(i%4 ? 1/60 : 1/30,'medium')
+  assert.equal(state.quality,.82)
+  play(state,60,14)
+  assert.equal(state.quality,1)
+  play(state,40,3)
+  assert.ok(state.quality<1)
+  state.restart()
+  assert.equal(state.quality,1)
+})
+
+test('Low and Ultra-low phones can use the emergency pixel budget during prolonged overload', () => {
+  const state = createResolution(true)
+  for (let i=0;i<105;i++) state.sample(1/18,'low')
+  assert.equal(state.quality,.58)
+  for (let i=0;i<90;i++) state.sample(1/18,'ultra-low')
+  assert.equal(state.quality,.58)
+  assert.deepEqual(bufferSize(375,667,2,true,state.quality,'low'),[217,387])
+  play(state,60,24)
+  assert.equal(state.quality,1)
+})

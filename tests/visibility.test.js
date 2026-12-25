@@ -82,6 +82,24 @@ test('the desk and sill hide separate shoreline sections and restore them when t
   camera.position.y = 1.62
   apply(camera)
   assert.ok(near.visible && partial.visible && far.visible)
+  // At both apartment clip distances the pier and its child batches
+  // remain eligible. The returned frustum must keep its indoor range.
+  const pier = new T.Group()
+  const lamps = new T.Group()
+  pier.boundingBox = lamps.userData.shoreBounds = far.boundingBox
+  pier.add(lamps)
+  exterior.userData.buildings.push(pier)
+  camera.position.set(1.85,1.62,.5)
+  camera.rotation.set(-.88,-.05,0,'YXZ')
+  for (const distance of [48,3000]) {
+    camera.far = distance
+    camera.updateProjectionMatrix()
+    pier.visible = lamps.visible = false
+    const room = apply(camera)
+    assert.equal(room.intersectsBox(pier.boundingBox),distance===3000)
+    assert.ok(exterior.visible && pier.visible && lamps.visible)
+    assert.ok(near.visible && partial.visible && far.visible)
+  }
 })
 
 test('only a fully closed bathroom door hides the fixtures from the hall', () => {
@@ -266,6 +284,48 @@ test('held and perched cats use their current positions until back in their hamm
   done = true
   cat.update(2, 0.1)
   check(false)
+})
+
+test('solid returns hide the bedroom from the hall and the kitchen from the entry landing', () => {
+  const { look, shown, exterior } = room()
+  look(4.35, 5.8, 0)
+  assert.ok(!shown('Bedroom'))
+  look(2.8, 9, 0)
+  assert.ok(!shown('Bedroom') && !shown('Kitchen') && !exterior.visible)
+  look(4.25, 5.5, Math.PI / 2)
+  assert.ok(shown('Kitchen') && shown('Island'))
+})
+
+test('wide bedroom views only include furnishings visible through the doorway', () => {
+  const { camera, look, shown } = room()
+  camera.aspect = 16 / 9
+  camera.updateProjectionMatrix()
+  look(6.15, 3.65, Math.PI / 2)
+  assert.ok(shown('Lounge') && shown('Bedroom') && shown('Cat pole'))
+  assert.ok(!shown('Island') && !shown('Kitchen'))
+  look(6.15, 2.9, Math.PI / 2)
+  assert.ok(shown('Island'))
+})
+
+test('free cats follow the camera and room changes without hiding an interaction', () => {
+  const cat = { root: new T.Group() }
+  const { camera, apply, look } = room(undefined, [cat])
+  cat.root.position.set(0, 0.94, 5)
+  look(0, 1.63, 0)
+  assert.ok(!cat.root.visible)
+  for (const state of ['held', 'returning', 'reacting']) {
+    cat[state] = true
+    apply(camera)
+    assert.ok(cat.root.visible)
+    cat[state] = false
+  }
+  look(0, 1.63, Math.PI)
+  assert.ok(cat.root.visible)
+  cat.root.position.set(4.4, 0, 2.8)
+  look(4.4, 5.8, 0)
+  assert.ok(!cat.root.visible)
+  look(4.4, 4, 0)
+  assert.ok(cat.root.visible)
 })
 
 test('the shadow bake includes offscreen furniture, then only draw rooms in sight', () => {

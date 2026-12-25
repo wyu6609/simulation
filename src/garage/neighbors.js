@@ -501,15 +501,14 @@ function windshield() {
 
 export function buildNeighbors(scene) {
   const coating=paintFinish(), windows=windshield()
-  const obstacles=[]
+  const obstacles=[], parked=[]
   for (const [index,spec] of cars.entries()) {
     const body=panels(), glass=panels()
     bodywork(spec,index,body,glass)
     const car=new THREE.Mesh(body.geometry(),coating)
     car.name=spec.name
     car.position.set(spec.x,0,-2.35)
-    car.receiveShadow=true
-    car.castShadow=true
+    parked.push(car)
     const panes=new THREE.Mesh(glass.geometry(),windows)
     panes.name=spec.name+' glazing'
     car.add(panes)
@@ -517,5 +516,5 @@ export function buildNeighbors(scene) {
     obstacles.push({x:spec.x,z:car.position.z,w:2*(spec.w+.17),d:2*spec.half+.145})
   }
   if (typeof document!=='undefined') scene.add(plates())
-  return {obstacles}
+  return {obstacles,parked}
 }

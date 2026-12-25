@@ -1,12 +1,12 @@
+import { BasicShadowMap, PCFSoftShadowMap } from 'three'
+import { initialTier } from './frameBudget.js'
+
+export const levels = ['ultra-low','low','medium','high']
 export const presets = {
-  low: { shadow: 768, crowd:.60, post:false, ao:false, smaa:false },
+  'ultra-low': { shadow: 0, crowd:.18, post:false, ao:false, smaa:false },
+  low: { shadow: 512, crowd:.36, post:false, ao:false, smaa:false },
   medium: { shadow:1024, crowd:.82, post:true, ao:false, smaa:false },
   high: { shadow:2048, crowd:1, post:true, ao:true, smaa:true },
-}
-
-export function chooseQuality(setting,touch,hdr) {
-  if (!hdr) return 'low'
-  return Object.hasOwn(presets,setting) ? setting : touch ? 'medium' : 'high'
 }
 
 // Interleave the length of each route, keeping a child and accompanying
@@ -48,29 +48,59 @@ export function crowdQuality(exterior) {
 export function qualityMenu(renderer,scene,touch,configure,exterior) {
   const crowd = crowdQuality(exterior)
   const select = document.querySelector('#quality')
-  const hdr = renderer.extensions.has('EXT_color_buffer_float')
+  const hint = document.querySelector('#qualityHint')
+  const hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')
+  const gl = renderer.getContext()
+  const detected = initialTier({
+    touch, dpr:window.devicePixelRatio, cores:navigator.hardwareConcurrency,
+    memory:navigator.deviceMemory, maxTexture:renderer.capabilities.maxTextureSize,
+    renderer:gl.getParameter(gl.RENDERER), userAgent:navigator.userAgent,
+  })
+  const maximum = hdr ? 3 : 1
+  const ceiling = Math.min(maximum,detected+1)
+  for (const option of select.options) option.disabled = levels.indexOf(option.value)>maximum
   let saved
   try { saved = localStorage.getItem('simulation:graphics') } catch {}
-  const url = new URLSearchParams(location.search)
-  select.value = chooseQuality(url.get('quality') || saved,touch,hdr)
-  select.disabled = !hdr
+  const setting = new URLSearchParams(location.search).get('quality') || saved
+  select.value = levels.includes(setting) ? levels[Math.min(maximum,levels.indexOf(setting))] : 'auto'
   const sun = scene.children.find(o => o.isDirectionalLight && o.castShadow)
-  function apply() {
-    const preset = presets[select.value]
+  const weather = scene.getObjectByName('Window weather')
+  let tier
+  function apply(next) {
+    tier = next
+    const preset = presets[levels[tier]]
+    exterior.userData.tier = scene.userData.tier = tier
+    if (weather) weather.userData.tier = tier
+    exterior.userData.lowPower = scene.userData.lowPower = tier <= 1
+    renderer.shadowMap.type = tier <= 1 ? BasicShadowMap : PCFSoftShadowMap
+    const chosen = select.querySelector('[value="'+levels[tier]+'"]')
+    hint.textContent = select.value==='auto' ? 'Auto · '+chosen.textContent : chosen.dataset.hint
+    // Static walls only change when furniture moves. Tier 0 keeps baked
+    // room light and contact masks without allocating a sun depth texture.
     const size = touch ? Math.min(preset.shadow,1024) : preset.shadow
-    if (sun && size!==sun.shadow.mapSize.x) {
+    if (sun && (size!==sun.shadow.mapSize.x || renderer.shadowMap.enabled!==!!size)) {
       sun.shadow.map?.dispose()
       sun.shadow.map = null
-      sun.shadow.mapSize.set(size,size)
-      renderer.shadowMap.needsUpdate = true
+      renderer.shadowMap.enabled = sun.castShadow = !!size
+      if (size) sun.shadow.mapSize.set(size,size)
+      renderer.shadowMap.needsUpdate = !!size
     }
     crowd(preset.crowd)
     configure(preset)
   }
-  apply()
+  function choose() {
+    apply(select.value === 'auto' ? Math.min(maximum,detected) : levels.indexOf(select.value))
+  }
+  choose()
   select.addEventListener('change',()=>{
-    apply()
+    choose()
     try { localStorage.setItem('simulation:graphics',select.value) } catch {}
   })
-  return select
+  return {
+    select, ceiling,
+    get tier() { return tier },
+    get value() { return levels[tier] },
+    get automatic() { return select.value==='auto' },
+    shift(step) { if (select.value==='auto') apply(Math.min(ceiling,Math.max(0,tier+step))) },
+  }
 }

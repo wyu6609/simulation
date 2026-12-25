@@ -14,6 +14,34 @@ test('coarser sheets stop on their own last row and column and retain winding', 
   assert.ok(ids.every(i => i >= 20 && i < 44))
 })
 
+test('packing keeps unit normals at the eyelids and lips, rig weights and bright knit highlights', () => {
+  const scene = new T.Scene()
+  createCompanion(scene)
+  const n = new T.Vector3(), t = new T.Vector3(), tint = new T.Vector3()
+  let brightest = 0, bytes = 0, vertices = 0
+  scene.traverse(mesh => {
+    if (!mesh.isMesh) return
+    const { position, normal, color, tangent, skinWeight } = mesh.geometry.attributes
+    assert.ok(position.array instanceof Float32Array)
+    assert.equal(normal.normalized, true)
+    bytes += normal.array.byteLength + color.array.byteLength
+    vertices += position.count
+    for (let i = 0; i < position.count; i++) {
+      n.fromBufferAttribute(normal, i)
+      assert.ok(Math.abs(n.length() - 1) < .00004, mesh.name)
+      tint.fromBufferAttribute(color, i)
+      brightest = Math.max(brightest, tint.x, tint.y, tint.z)
+      if (mesh.isSkinnedMesh) {
+        t.fromBufferAttribute(tangent, i)
+        assert.ok(Math.abs(n.dot(t)) < .0001)
+        assert.ok(Math.abs(skinWeight.getX(i) + skinWeight.getY(i) - 1) < .0001)
+      }
+    }
+  })
+  assert.ok(brightest > 1 && brightest < 1.2)
+  assert.equal(bytes, vertices * 12)
+})
+
 test('the mirror and a distant lounge view reuse the animated rig and restore close detail', () => {
   const scene = new T.Scene()
   const update = createCompanion(scene)

@@ -171,6 +171,11 @@ export function createMirror(scene, touch, pocket, fixtures) {
     visible: (eye, frustum) => frustum.intersectsBox(bounds) && mirrorInSight(eye, pocket) &&
       visibleGlass(frustum, size, required),
     invalidate,
+    release() {
+      surface.visible = false
+      invalidate()
+      target.dispose()
+    },
     reserveCabinetPass,
     render,
   }

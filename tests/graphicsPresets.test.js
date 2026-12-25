@@ -3,20 +3,15 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as THREE from 'three'
 import { read, KHR_SUPERCOMPRESSION_ZSTD } from 'three/addons/libs/ktx-parse.module.js'
-import { chooseQuality, crowdQuality, presets } from '../src/quality.js'
+import { levels, crowdQuality, presets } from '../src/quality.js'
 import { createPromenadeCrowd } from '../src/sky/promenadeCrowd.js'
 import { indexRigid } from '../src/garage/parkingDetail.js'
 
-test('quality respects device defaults, valid overrides and the HDR fallback', () => {
-  assert.equal(chooseQuality(null,true,true),'medium')
-  assert.equal(chooseQuality('toString',false,true),'high')
-  for (const key of ['low','medium','high']) {
-    for (const touch of [true,false]) {
-      assert.equal(chooseQuality(key,touch,true),key)
-      assert.equal(chooseQuality(key,touch,false),'low')
-    }
-  }
-  assert.ok(!presets.low.post && presets.medium.post && presets.high.ao && presets.high.smaa)
+test('tiers spend progressively more on shadows, crowds and full-screen passes', () => {
+  const values = levels.map(key=>presets[key])
+  assert.deepEqual(values.map(p=>p.shadow),[0,512,1024,2048])
+  assert.ok(values.every((p,i)=>!i || p.crowd>values[i-1].crowd))
+  assert.ok(!values[0].post && !presets.low.post && presets.medium.post && presets.high.ao && presets.high.smaa)
 })
 
 test('crowd presets retain complete families and restore every original instance', () => {
@@ -24,7 +19,7 @@ test('crowd presets retain complete families and restore every original instance
   const crowd = createPromenadeCrowd({},-120.4,meshes)
   const full = meshes.map(m=>m.geometry.instanceCount)
   const resize = crowdQuality(crowd)
-  for (const {crowd:factor} of [presets.low,presets.medium,presets.high]) {
+  for (const {crowd:factor} of Object.values(presets)) {
     resize(factor)
     meshes.forEach(({geometry:g},i)=>{
       const {path,style} = g.attributes
@@ -44,7 +39,7 @@ test('crowd presets retain complete families and restore every original instance
 
 test('baked surface maps ship capped, compressed and mipmapped to 1x1', () => {
   for (const key of ['walnut-albedo','walnut-normal','granite-albedo','subway-albedo',
-    'subway-normal','shore-atlas','transit-signs']) {
+    'subway-normal','shore-atlas','transit-signs','companion-detail','hair-atlas']) {
     const asset = new URL('../src/materials/'+key+'.ktx2',import.meta.url)
     const t = read(readFileSync(asset))
     const size = Math.max(t.pixelWidth,t.pixelHeight)

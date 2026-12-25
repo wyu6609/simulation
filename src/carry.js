@@ -23,8 +23,8 @@ export function createCarry(camera, cats, obstacles, doors, sound) {
       const { i, door } = slide
       if (i < 0 || slide.last === door.offset) continue
       slide.last = door.offset
-      Object.assign(reach[i], bounds(door.obstacle, 0.025))
-      Object.assign(space[i], bounds(door.obstacle, 0.17))
+      bounds(door.obstacle, 0.025, reach[i])
+      bounds(door.obstacle, 0.17, space[i])
     }
   }
   let held = null, others = [], age = 0, meowAt = 0, placing = null, available = null, startYaw = 0
@@ -40,15 +40,14 @@ export function createCarry(camera, cats, obstacles, doors, sound) {
       if (!cat.canCarry) continue
       const p = cat.root.position
       const x = p.x - player.x, z = p.z - player.z
-      const forward = -x * s - z * c, range = hypot(x, z)
+      const forward = -x * s - z * c
       const moving = p.y < 0.05
       const following = moving && focused === prompt
-      if (forward < 0.08 || range > (following ? 1.72 : 1.48)) continue
-      const horizontal = atan2(x * c - z * s, forward)
-      const vertical = atan2(p.y + 0.155 - player.y, range) - player.pitch
+      if (forward < 0.08 || x*x + z*z > (following ? 1.72 ** 2 : 1.48 ** 2)) continue
+      const vertical = atan2(p.y + 0.155 - player.y, hypot(x, z)) - player.pitch
       // A near-floor target moves rapidly across the view on a phone.
       // Measure the horizontal angle at the eye, including downward tilt.
-      const bearing = moving ? atan2(x * c - z * s, hypot(forward, player.y - p.y - 0.155)) : horizontal
+      const bearing = atan2(x * c - z * s, moving ? hypot(forward, player.y - p.y - 0.155) : forward)
       const width = moving ? Math.min(0.49, camera.aspect * (following ? 0.72 : 0.53)) : Math.min(0.44, camera.aspect * 0.58)
       const score = (bearing / width) ** 2 + (vertical / (following ? 0.48 : 0.36)) ** 2
       if (score >= best) continue
@@ -76,7 +75,7 @@ export function createCarry(camera, cats, obstacles, doors, sound) {
 
   // Select only from the side with a clear approach. Never reach across
   // the island sink or through the desk monitors to the other side.
-  function tabletop(player) {
+  function tabletop(player, probe) {
     const s = sin(player.yaw), c = cos(player.yaw)
     for (const surface of tableSpots) {
       const { top, landing } = surface
@@ -85,26 +84,33 @@ export function createCarry(camera, cats, obstacles, doors, sound) {
       if (dist > 1.54 || forward < 0.21 || (top.x - landing.x) * dx + (top.z - landing.z) * dz < 0.34 * dist) continue
       const h = atan2(c * dx - s * dz, forward), v = atan2(top.y - player.y, dist) - player.pitch
       if (Math.abs(h) > Math.min(0.46, camera.aspect * 0.69) || Math.abs(v) > 0.36) continue
-      if (planner.table(top.x, top.z, others)) return surface
+      if (planner.table(top.x, top.z, others, probe.top)) return surface
     }
     return null
   }
-  function spot(player) {
+  // Never overwrite the HUD's proposed landing while validating a tap.
+  // The accepted point remains reserved until the cat touches down.
+  const preview = { top: new T.Vector3(), yaw: 0 }
+  const release = { top: new T.Vector3(), yaw: 0 }
+  function spot(player, probe) {
     const bed = aimHammock(player, camera.aspect)
     if (bed) {
       if (!clear(player, bed.top, partitions)) return null
       // Include in-flight reservations. The neighboring bed is close in
       // plan view but sits on a separate level.
-      if (others.some(p => p.distanceToSquared(bed.top) < 0.46 ** 2)) return null
+      for (const p of others) if (p.distanceToSquared(bed.top) < 0.46 ** 2) return null
       return bed
     }
-    const surface = findPerch(player, camera.aspect, others) ?? tabletop(player)
+    const surface = findPerch(player, camera.aspect, others) ?? tabletop(player, probe)
     if (surface && clear(player, surface.top, partitions)) return surface
     const distance = lerp(1.04, 0.58, smoothstep(-player.pitch, 0.7, 1.4))
     const s = sin(player.yaw), c = cos(player.yaw)
     for (let d = distance; d >= 0.48; d -= 0.09) {
-      const p = planner.place(player.x - s * d, player.z - c * d, others)
-      if (p && clear(player, p, space)) return { top: p, yaw: player.yaw + PI }
+      const p = planner.place(player.x - s * d, player.z - c * d, others, probe.top)
+      if (p && clear(player, p, space)) {
+        probe.yaw = player.yaw + PI
+        return probe
+      }
     }
     return null
   }
@@ -113,7 +119,7 @@ export function createCarry(camera, cats, obstacles, doors, sound) {
   const prep = 0.23
   function putDown(player) {
     if (!held || placing || age < liftTime || !available) return false
-    const target = spot(player)
+    const target = spot(player, release)
     if (!target || target.top.distanceTo(available.top) > 0.15) return false
     placing = target.top
     held.lower(placing)
@@ -173,7 +179,7 @@ export function createCarry(camera, cats, obstacles, doors, sound) {
       sound.meow(held)
       meowAt = age + 8 + Math.random() * 6
     }
-    available = t === 1 ? spot(player) : null
+    available = t === 1 ? spot(player, preview) : null
   }
   return {
     positions, nearby, pickUp, putDown, update,

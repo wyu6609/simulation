@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { fitPearl, pearlCoat } from './pearlCats.js'
+import { fitPearl, irisTextures, pearlCoat } from './pearlCats.js'
 import { hammocks } from './hammocks.js'
 import { islandCat, islandSeat, typingActivity } from './island.js'
 import { createRoamer } from './roaming.js'
@@ -14,16 +14,9 @@ const coats = ['Ninja','Snowball','Loki','Shadow'].map(pearlCoat)
 
 // Model in centimetres. Each part uses a single rigid bone, so the face,
 // limbs, moving tail and pet reaction share one draw. The irises share a second draw.
-function buildRig(material, indicesFor) {
-  const bones = [],
-    vertices = [],
-    colors = [],
-    normals = [],
-    joints = [],
-    triangles = [],
-    spheres = [],
-    parts = [],
-    tufts = []
+function buildRig(material, indicesFor, shapes) {
+  const bones = [], surfaces = [], spheres = [], parts = [], tufts = []
+  let vertexCount = 0, indexCount = 0
   const color = new THREE.Color()
   function joint(parent) {
     const j = new THREE.Bone()
@@ -34,41 +27,75 @@ function buildRig(material, indicesFor) {
   }
 
   function add(bone, paint, shape, keepRows = false) {
-    const { position: pos, normal } = shape.attributes
-    const offset = vertices.length / 3
+    const pos = shape.attributes.position
+    const offset = vertexCount
     const count = shape.index?.count ?? pos.count
     if (shape instanceof THREE.SphereGeometry) {
       const { widthSegments: width, heightSegments } = shape.parameters
       const height = Math.floor(heightSegments)
-      spheres.push({ start: triangles.length, count, offset, width, height, keepRows })
+      spheres.push({ start: indexCount, count, offset, width, height, keepRows })
     }
     for (const grid of shape.userData.grids ?? []) {
-      spheres.push({ ...grid, start:triangles.length+grid.start, offset:offset+grid.offset })
+      spheres.push({ ...grid, start:indexCount+grid.start, offset:offset+grid.offset })
     }
     parts.push({
-      bone: bone.userData.index, start: triangles.length, count,
+      bone: bone.userData.index, start: indexCount, count,
       bounds: new THREE.Box3().setFromBufferAttribute(pos),
     })
-    for (let i = 0; i < count; i++) {
-      triangles.push(offset + (shape.index ? shape.index.getX(i) : i))
-    }
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i),
-        y = pos.getY(i),
-        z = pos.getZ(i)
-      if (paint === null) color.fromBufferAttribute(shape.attributes.color,i)
-      else color.set(typeof paint === 'function' ? paint(x, y, z) : paint)
-      normals.push(Math.round(normal.getX(i) * 32767), Math.round(normal.getY(i) * 32767), Math.round(normal.getZ(i) * 32767))
-      vertices.push(x, y, z)
-      colors.push(Math.round(Math.min(1,color.r)*65535), Math.round(Math.min(1,color.g)*65535), Math.round(Math.min(1,color.b)*65535))
-      joints.push(bone.userData.index)
-    }
+    surfaces.push({shape,paint})
+    indexCount += count
+    vertexCount += pos.count
     return offset
   }
 
+  // Allocate the final packed arrays once. The immutable shapes can share
+  // positions and indices even where two paws have different coats.
+  function pack(solidCount) {
+    const vertices = new Float32Array(vertexCount*3)
+    const normals = new Int16Array(vertexCount*3)
+    const colors = new Uint16Array(vertexCount*3)
+    const triangles = new Uint16Array(indexCount)
+    const joints = new Uint8Array(vertexCount)
+    let offset = 0
+    for (let k=0;k<surfaces.length;k++) {
+      const {shape,paint} = surfaces[k]
+      const {bone,start,count} = parts[k]
+      const {position,normal,color:tint} = shape.attributes
+      const n = position.count, ix = shape.index?.array
+      for (let i=0;i<count;i++) triangles[start+i] = offset+(ix ? ix[i] : i)
+      vertices.set(position.array,offset*3)
+      joints.fill(bone,offset,offset+n)
+      const procedural = typeof paint === 'function'
+      if (!procedural && paint !== null) color.set(paint)
+      for (let i=0;i<n*3;i+=3) {
+        if (paint===null) color.fromArray(tint.array,i)
+        else if (procedural) color.set(paint(position.array[i],position.array[i+1],position.array[i+2]))
+        const j = offset*3+i
+        for (let c=0;c<3;c++) normals[j+c] = Math.round(normal.array[i+c]*32767)
+        colors[j] = Math.round(Math.min(1,color.r)*65535)
+        colors[j+1] = Math.round(Math.min(1,color.g)*65535)
+        colors[j+2] = Math.round(Math.min(1,color.b)*65535)
+      }
+      offset += n
+    }
+    const geo = new THREE.BufferGeometry()
+    const { full, distant, skinIndex, skinWeight } = indicesFor(triangles, spheres, joints, solidCount)
+    geo.setIndex(full)
+    geo.setAttribute('position', new THREE.BufferAttribute(vertices,3))
+    geo.setAttribute('color', new THREE.BufferAttribute(colors,3,true))
+    geo.setAttribute('skinIndex', skinIndex)
+    geo.setAttribute('skinWeight', skinWeight)
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals,3,true))
+    return {geo,distant}
+  }
+
   function oval(bone, paint, x, y, z, w, h, d, angle = 0, detail = 8) {
-    const geo = new THREE.SphereGeometry(1, detail, Math.max(5, detail / 2))
-    add(bone, paint, geo.scale(w, h, d).rotateZ(angle).translate(x, y, z))
+    const key = [x,y,z,w,h,d,angle,detail].join(',')
+    if (!shapes.has(key)) {
+      const geo = new THREE.SphereGeometry(1, detail, Math.max(5, detail / 2))
+      shapes.set(key,geo.scale(w,h,d).rotateZ(angle).translate(x,y,z))
+    }
+    add(bone,paint,shapes.get(key))
   }
 
   function line(bone, paint, radius, start, end) {
@@ -87,20 +114,11 @@ function buildRig(material, indicesFor) {
   }
 
   function finish(parent) {
-    const solidCount = triangles.length
-    material.userData.furStart = vertices.length / 3
+    const solidCount = indexCount
+    material.userData.furStart = vertexCount
     tufts.sort((a,b)=>a.bone.userData.index-b.bone.userData.index)
     for (const {bone,paint,surface,region} of tufts) furCards(add,bone,paint,surface,region)
-    const geo = new THREE.BufferGeometry()
-    const { full, distant, skinIndex, skinWeight } = indicesFor(triangles, spheres, joints, solidCount)
-    geo.setIndex(full)
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
-    geo.setAttribute('color', new THREE.Uint16BufferAttribute(colors, 3, true))
-    // One rigid influence per vertex. A normalized byte represents 0 and 1
-    // exactly and four byte-sized indices accommodate the entire skeleton.
-    geo.setAttribute('skinIndex', skinIndex)
-    geo.setAttribute('skinWeight', skinWeight)
-    geo.setAttribute('normal', new THREE.Int16BufferAttribute(normals, 3, true))
+    const {geo,distant} = pack(solidCount)
     const mesh = new THREE.SkinnedMesh(geo, material)
     for (const bone of bones) if (!bone.parent) mesh.add(bone)
     mesh.bind(new THREE.Skeleton(bones))
@@ -114,7 +132,7 @@ function buildRig(material, indicesFor) {
   return { joint, add, oval, line, fringe, finish }
 }
 
-function sculpt(rig, id) {
+function sculpt(rig, id, irisMap) {
   const { joint, add, oval, line } = rig
   const { fur:base, bib, stripes, socks } = coats[id]
   const torso = joint(),
@@ -186,7 +204,7 @@ function sculpt(rig, id) {
   const mouth = joint(head), tongue = joint(head)
   mouth.name = 'Mouth'
   tongue.name = 'Tongue'
-  const expression = fitPearl(rig,coats[id],torso,head,ears,mouth)
+  const expression = fitPearl(rig,coats[id],torso,head,ears,mouth,irisMap)
   oval(tongue, 0xff8095, 0, -0.65, 0, 1.04, 1.28, 0.38, 0, 12)
   line(tongue, 0xbd526c, 0.065, [0, -0.09, 0.38], [0, -1.17, 0.38])
   return { torso, head, ears, lids, legs, tail, heart, mouth, tongue, expression }
@@ -317,9 +335,10 @@ function cradle({ torso, head, legs, tail, ears, lids, heart }, t, age, root, ey
     const tilt = i < 4 ? -0.19 : 0.12 + 0.06 * sin(t + i * 0.24)
     tail[i].position.set(x, y, z)
     tail[i].rotation.set(tilt, yaw, 0, 'YXZ')
-    x -= 2.9 * sin(yaw) * cos(tilt)
+    const horizontal = cos(tilt)
+    x -= 2.9 * sin(yaw) * horizontal
     y += 2.9 * sin(tilt)
-    z -= 2.9 * cos(yaw) * cos(tilt)
+    z -= 2.9 * cos(yaw) * horizontal
   }
   heart.position.copy(head.position)
   heart.scale.setScalar(0.001)
@@ -358,7 +377,7 @@ function shadowMaterial() {
   return new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
 }
 
-function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, indicesFor) {
+function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, shared) {
   const root = new THREE.Group()
   const others = []
   const { name, size, tilt: headTilt, ear: earAngle } = coats[id]
@@ -367,8 +386,8 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
   const watching = id === 0,
     onIsland = id === 1,
     bellyUp = id === 3
-  const rig = buildRig(material, indicesFor)
-  const parts = sculpt(rig, id)
+  const rig = buildRig(material, shared.indicesFor, shared.shapes)
+  const parts = sculpt(rig, id, shared.irises[coats[id].index])
   const { torso, head, ears, lids, legs, tail, heart, mouth, tongue } = parts
   const { bones, setDetail, position } = rig.finish(root)
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.64), id === 2 ? contact : contact.clone())
@@ -397,6 +416,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     reserve(id, reservation, position)
     reservation = position
   }
+  const idle = { walk: 0, sit: onIsland ? 1 : 0, phase: 0 }
   const landing = { walk: 1, sit: 0, phase: 0, planted: true, leap: 0, bend: 0 }
   let impact = 0
   let held = false, lowering = false, carriedTime = 0, returning = null, blend = null, grounded = true
@@ -487,9 +507,26 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
         return move(root, 0)
       }
     }
-    return move ? move(root, dt, love, others) : { walk: 0, sit: onIsland ? 1 : 0, phase: 0 }
+    return move ? move(root, dt, love, others) : idle
   }
-  function update(time, dt = 0, eye) {
+  // Visibility is resolved after movement. A mirror or the main camera
+  // can expose a resting cat on this very frame. Complete its pending pose
+  // just before the scene walks that rig, without advancing its gaze twice.
+  let pending = null
+  if (!move) {
+    const updateWorld = root.updateMatrixWorld
+    root.updateMatrixWorld = function (force) {
+      if (pending !== null) {
+        const time = pending, t = time + id * 4.41
+        pending = null
+        animate(time, 0, null, t, idle)
+        parts.expression(t, 1 - lids.scale.y, 0, position)
+      }
+      updateWorld.call(this, force)
+    }
+  }
+  function update(time, dt = 0, eye, low) {
+    pending = null
     sincePet += dt
     const t = time + id * 4.41
     love = lerp(startLove, 1, smoothstep(sincePet, 0, 0.24)) * (1 - smoothstep(sincePet, 1.18, 1.93))
@@ -502,7 +539,12 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     } else {
       const pose = travel(dt)
       grounded = !move || (root.position.y < 0.05 && !pose.leap)
-      animate(time, dt, eye, t, pose)
+      const defer = pose === idle && !root.visible && !blend && !love && !heartLift && meowAge === 1
+      animate(time, dt, eye, t, pose, defer)
+      if (defer) {
+        setDetail(eye, low)
+        return
+      }
       if (pose === landing && !impact) blend = poseBlend(bones, 0.16)
     }
     meowAge = Math.min(1, meowAge + dt / meowDuration)
@@ -514,9 +556,9 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     tongue.scale.setScalar(Math.max(0.001, lick, 0.39 * open))
     if (blend?.(dt)) blend = null
     parts.expression(t,1-lids.scale.y,jaw,position)
-    setDetail(held || love > 0 ? null : eye)
+    setDetail(held || love > 0 ? null : eye, low)
   }
-  function animate(time, dt, eye, t, pose) {
+  function animate(time, dt, eye, t, pose, defer = false) {
     const atHome = !lowering && !returning
     const watching = id === 0 && atHome
     const onIsland = id === 1 && atHome
@@ -539,21 +581,14 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     const sleep = watching ? 0 : bellyUp ? 1 : rest * smoothstep(sin(t * 0.39), -0.88, -0.29) * (1 - love) * (1 - stretch)
     const breath = sin(t * (bellyUp ? 1.63 : 2.68 - id * 0.12))
     const bob = (0.53 + scurry * 0.32) * walk * sin(phase * 2) * (1 - leap)
-    torso.position.y = lerp(9.1 + 8.65 * walk + 4.86 * sit + bob - bend * 2.2, 13.74, stretch) + 0.19 * breath
-    torso.rotation.set(lerp(-0.49 * sit + bend * 0.055, 0.405, stretch), 0, bellyUp ? PI - 0.15 : 0)
-    torso.scale.y = 1 + 0.018 * breath
-    if (bellyUp) sleepingPaws(legs, breath, time, love)
-    else poseLegs(legs, walk, sit, phase, watching, leap, scurry, bend, stretch, pose.planted)
     head.position.set(
       0,
       lerp(14.6 + 7.9 * walk + 10.62 * sit - 2.65 * sleep + bob + 2.28 * love - bend * 2.8, 12.1, stretch) + 0.23 * breath,
       lerp(14.35 - sit * 2.9, 16.35, stretch),
     )
     if (scratch) {
-      scratchPaws(legs, scratch, scratchReach / (0.01 * size), scratchTime)
       head.position.y += 2.2 * scratch
       head.position.x = 0.68 * scratch * sin(scratchTime * 4 * PI)
-      torso.rotation.z = -0.03 * scratch * sin(scratchTime * 4 * PI)
     }
     // Snowball follows the keys, lifting her head just after the typist pauses.
     const glance = onIsland ? typingActivity(time - 0.19) : 0
@@ -582,6 +617,19 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
       gaze = lerp(gaze, weight * (targetYaw - baseYaw), rate)
       elevation = lerp(elevation, weight * (targetPitch - basePitch), rate)
     }
+    if (defer) {
+      pending = time
+      return
+    }
+    torso.position.y = lerp(9.1 + 8.65 * walk + 4.86 * sit + bob - bend * 2.2, 13.74, stretch) + 0.19 * breath
+    torso.rotation.set(lerp(-0.49 * sit + bend * 0.055, 0.405, stretch), 0, bellyUp ? PI - 0.15 : 0)
+    torso.scale.y = 1 + 0.018 * breath
+    if (bellyUp) sleepingPaws(legs, breath, time, love)
+    else poseLegs(legs, walk, sit, phase, watching, leap, scurry, bend, stretch, pose.planted)
+    if (scratch) {
+      scratchPaws(legs, scratch, scratchReach / (0.01 * size), scratchTime)
+      torso.rotation.z = -0.03 * scratch * sin(scratchTime * 4 * PI)
+    }
     const pitch = basePitch + elevation
     const yaw = baseYaw + gaze
     head.rotation.set(
@@ -594,13 +642,13 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
       head.position.set(0.6, 11.8 + 0.18 * breath, 15.3)
       head.rotation.set(-0.54 + 0.025 * breath, 1.78, 1.24 + 0.08 * love, 'YXZ')
     }
-    ears.forEach((ear, i) => {
-      const s = i * 2 - 1
+    for (let i = 0; i < ears.length; i++) {
+      const ear = ears[i], s = i * 2 - 1
       const twitch = Math.max(0, sin(t * 1.31 + i * 3)) ** 50
-      ear.rotation.y = s * (0.28 * twitch + 0.36 * love) - 0.16 * gaze
       ear.position.set(5.04 * s, 3.5, .14)
-      ear.rotation.z = -s * (earAngle + 0.21 * sleep + 0.27 * twitch + 0.34 * love)
-    })
+      ear.rotation.set(ear.rotation.x, s * (0.28 * twitch + 0.36 * love) - 0.16 * gaze,
+        -s * (earAngle + 0.21 * sleep + 0.27 * twitch + 0.34 * love))
+    }
     const blink = smoothstep(cos(1.54 * t - 3.4 + 0.41 * sin(t * 0.74)), 0.97, 0.998)
     lids.scale.y = Math.max(0.003, 1 - Math.max(blink, sleep, love, 0.84 * stretch))
     const raised = walk + stretch
@@ -611,16 +659,17 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
       const part = tail[i]
       const wave = sin(t * 1.71 - i * 0.28)
       const curl = watching ? -0.56 - 0.208 * i : -0.68 - 0.26 * i
-      const tip = smoothstep(i, 7, 11) * sin(t * 4 - i * 0.48) * (0.06 + love * 0.24)
+      const tip = i <= 7 ? 0 : smoothstep(i, 7, 11) * sin(t * 4 - i * 0.48) * (0.06 + love * 0.24)
       const yaw = lerp(curl + 0.057 * wave, 0.24 * wave, raised) + tip
       const low = i < 6 ? -0.51 + i * 0.084 : -0.02
       const high = i < 7 ? 0.78 + 0.133 * i : 1.58 - (i - 6) * 0.21
       const tilt = lerp(low, high, raised) + 0.05 * (wave + 1) * love
       part.position.set(x, y, z)
       part.rotation.set(tilt, yaw, 0, 'YXZ')
-      x -= 2.9 * sin(yaw) * cos(tilt)
+      const horizontal = cos(tilt)
+      x -= 2.9 * sin(yaw) * horizontal
       y += 2.9 * sin(tilt)
-      z -= 2.9 * cos(yaw) * cos(tilt)
+      z -= 2.9 * cos(yaw) * horizontal
     }
     heartLift = love > 0 ? Math.min(13.5, heartLift + dt * 7) : 0
     heart.position.copy(head.position)
@@ -685,8 +734,8 @@ export function createCats(scene, random = Math.random, pocket, bedroomPocket) {
       `)
   }
   const contact = shadowMaterial()
-  const indicesFor = catIndices()
-  const cats = coats.map((_, id) => makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, indicesFor))
+  const shared = { indicesFor:catIndices(), shapes:new Map(), irises:irisTextures() }
+  const cats = coats.map((_, id) => makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, shared))
   // Active return routes keep their array. Protect both the cat taking
   // off and her landing spot until she has all four paws on the ground.
   function reserve(id, previous, next) {
@@ -702,8 +751,8 @@ export function createCats(scene, random = Math.random, pocket, bedroomPocket) {
   }
   return {
     cats,
-    update(time, dt, eye) {
-      for (const cat of cats) cat.update(time, dt, eye)
+    update(time, dt, eye, low) {
+      for (const cat of cats) cat.update(time, dt, eye, low)
     },
   }
 }

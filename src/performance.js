@@ -1,4 +1,4 @@
-// Optional local instrumentation, loaded only with ?debug=performance.
+// Optional local instrumentation, loaded via the settings checkbox or ?debug=performance.
 import { RedFormat, RGFormat, UnsignedByteType, HalfFloatType } from 'three'
 
 // Estimate attached mesh buffers and image storage. A shared attribute,
@@ -75,10 +75,14 @@ export function timer(gl) {
       active = false
       return ms
     },
+    dispose() {
+      if (query) gl.deleteQuery(query)
+      query = null
+    },
   }
 }
 
-export function performancePanel(renderer, scenes, resolution, frames, effects, garage) {
+export function performancePanel(renderer, scenes, resolution, frames, effects, garage, quality, budget) {
   const panel = document.createElement('div')
   panel.id = 'performance'
   panel.setAttribute('aria-hidden', 'true')
@@ -97,9 +101,16 @@ export function performancePanel(renderer, scenes, resolution, frames, effects, 
   const gpu = timer(renderer.getContext())
   const history = new Float32Array(graph.width)
   const mib = n => (n / 1048576).toFixed(1)
-  let last, start, count = 0, index = 0
+  const priorReset = renderer.info.autoReset
+  let last, start, count = 0, index = 0, nextMemory = 0, memory
+  let draws = 0, triangles = 0
   renderer.info.autoReset = false
   return {
+    dispose() {
+      gpu.dispose()
+      renderer.info.autoReset = priorReset
+      panel.remove()
+    },
     begin() {
       renderer.info.reset()
       gpu.start()
@@ -109,27 +120,34 @@ export function performancePanel(renderer, scenes, resolution, frames, effects, 
       if (last == null || now - last > 500) {
         start = last = now
         history.fill(0)
-        count = 0
+        count = draws = triangles = 0
         return
       }
       history[index++ % history.length] = now - last
       last = now
       count++
+      draws += renderer.info.render.calls
+      triangles += renderer.info.render.triangles
       if (now - start < 500) return
       const dt = (now - start) / count
-      count = 0
       start = now
-      const { calls, triangles } = renderer.info.render
-      const { width, height } = renderer.domElement
-      const { geometry, textures, visible, hidden } = resources(garage?.scene ? [...scenes,garage.scene] : scenes)
+      const { width, height, clientWidth } = renderer.domElement
+      if (now >= nextMemory || !memory) {
+        memory = resources(garage?.scene ? [...scenes,garage.scene] : scenes)
+        nextMemory = now+2500
+      }
+      const { geometry, textures, visible, hidden } = memory
       label.data = [
-        `${Math.round(1000 / dt)} FPS  ${dt.toFixed(1)} ms  GPU ${ms == null ? 'n/a' : ms.toFixed(2) + ' ms'}`,
+        `Tier ${quality.tier} · ${quality.value} · ${quality.automatic ? 'Auto' : 'Manual'}`,
+        `${Math.round(1000 / dt)} FPS  ${dt.toFixed(1)} ms  GPU ${ms == null ? 'n/a' : ms.toFixed(2)+' ms'}`,
+        `Active p95 ${budget.p95 ? budget.p95.toFixed(1)+' ms' : '...'}  DPR ${(width/clientWidth).toFixed(2)}`,
         `${width}×${height}  ${Math.round(resolution.quality * 100)}%  ${frames.idle ? 'Idle' : 'Active'}`,
-        `${calls} draws  ${triangles.toLocaleString('en-US')} triangles`,
+        `${Math.round(draws/count)} draws  ${Math.round(triangles/count).toLocaleString('en-US')} triangles`,
         `Scene  ${visible} enabled  ${hidden} hidden`,
-        `Est. MiB  ${mib(geometry)} mesh  ${mib(textures)} maps`,
+        `Est. MiB  ${mib(geometry)} mesh  ${mib(textures)} textures`,
         `Post  ${mib(effects.bytes())} MiB`,
       ].join('\n')
+      count = draws = triangles = 0
       ctx.clearRect(0, 0, graph.width, graph.height)
       for (let x = 0; x < history.length; x++) {
         const t = history[(index + x) % history.length]

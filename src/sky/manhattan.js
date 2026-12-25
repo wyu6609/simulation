@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { trimCoast } from './coastRanges.js'
 import { trimTowers } from './towerRanges.js'
 import { facadeMaterial, cityLights } from './facade.js'
 
@@ -278,7 +279,20 @@ export function createManhattan(sky, river, mobile = false) {
   geometry.setAttribute('building', new THREE.Float32BufferAttribute(surfaces, 4))
   geometry.computeVertexNormals()
   geometry.computeBoundingBox()
+  // Retain a face only if some eye in the apartment or the river
+  // reflection can see its front. This bounding volume includes the full
+  // room, both cameras and slack for changes to eye height or position.
+  const { position, normal } = geometry.attributes
+  const ids = []
+  for (let i=0; i<position.count; i+=3) {
+    const x=normal.getX(i), y=normal.getY(i), z=normal.getZ(i)
+    const nearest = 12*Math.abs(x) + (Math.abs(river)+6)*Math.abs(y) + 16*Math.abs(z)
+    const plane = x*position.getX(i) + y*position.getY(i) + z*position.getZ(i)
+    if (plane <= nearest+.01) ids.push(i,i+1,i+2)
+  }
+  geometry.setIndex(ids)
   const featured = new THREE.Mesh(geometry, material)
+  trimCoast(featured)
   featured.name = 'Manhattan landmarks'
   group.add(featured, cityLights(sky, lights))
   return group

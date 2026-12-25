@@ -77,13 +77,15 @@ function* routes(random, position, pocket, bedroomPocket) {
 }
 
 // Ease the paws over the sills and bathroom tiles.
+function patch(x, z, cx, cz, w, d) {
+  return smoothstep(Math.min(w / 2 - Math.abs(x - cx), d / 2 - Math.abs(z - cz)), -0.06, 0.06)
+}
 export function ground(x, z) {
-  const patch = (cx, cz, w, d) =>
-    smoothstep(Math.min(w / 2 - Math.abs(x - cx), d / 2 - Math.abs(z - cz)), -0.06, 0.06)
+  if (x < bedroomDoorX - .14) return 0
   return Math.max(
-    0.0165 * patch(bedroomDoorX, 2.9, 0.15, 1.3),
-    0.018 * patch(bathroomDoorX, 5.99, 0.155, 1.06),
-    0.014 * patch(bathroomDoorX + 1.225, (4.35 + layout.bathBack) / 2, 2.33, layout.bathBack - 4.35),
+    0.0165 * patch(x, z, bedroomDoorX, 2.9, 0.15, 1.3),
+    0.018 * patch(x, z, bathroomDoorX, 5.99, 0.155, 1.06),
+    0.014 * patch(x, z, bathroomDoorX + 1.225, (4.35 + layout.bathBack) / 2, 2.33, layout.bathBack - 4.35),
   )
 }
 
@@ -93,6 +95,14 @@ const shortestTurn = (from, to) => atan2(sin(to - from), cos(to - from))
 function* animate(pose, random, pocket, bedroomPocket) {
   const { position } = pose
   const tangent = new THREE.Vector3()
+  const before = new THREE.Vector3()
+  // Same finite difference as Curve.getTangent. Keep the endpoints and
+  // reuse the arc-length search for both the position and heading.
+  function direction(curve, t) {
+    curve.getPoint(Math.max(0, t - .0001), before)
+    curve.getPoint(Math.min(1, t + .0001), tangent)
+    return heading(tangent.sub(before).normalize())
+  }
   let landing = 0
 
   // Take the shortest turn while settling or getting up.
@@ -172,7 +182,7 @@ function* animate(pose, random, pocket, bedroomPocket) {
       start = ramp + random() * (duration - 2 * ramp - burst)
     const ease = (s) => (s < ramp ? (s * s) / (2 * ramp) : s - ramp / 2)
     const phase = pose.phase
-    const yaw = heading(curve.getTangentAt(0, tangent))
+    const yaw = direction(curve, 0)
     if (pose.yaw === undefined) pose.yaw = yaw
     else yield turn(yaw, 1, 0)
     const turnedBack = yield {
@@ -186,9 +196,10 @@ function* animate(pose, random, pocket, bedroomPocket) {
         const slow = speed * ease(Math.min(t, 1 - t) * duration)
         const normal = t < 0.5 ? slow : distance - extra - slow
         const fraction = clamp((normal + fast) / distance, 0, 1)
-        curve.getPointAt(fraction, position)
+        const progress = curve.getUtoTmapping(fraction)
+        curve.getPoint(progress, position)
         pose.surface = position.y = ground(position.x, position.z)
-        pose.yaw += shortestTurn(pose.yaw, heading(curve.getTangentAt(fraction, tangent)))
+        pose.yaw += shortestTurn(pose.yaw, direction(curve, progress))
         pose.scurry = 4 * u * (1 - u)
         pose.phase = phase + 2 * PI * (normal / 0.32 + fast / 0.47)
       },
@@ -263,6 +274,9 @@ export function createRoamer(shadow, random = Math.random, pocket, bedroomPocket
   }
   start(random)
   shadow.material = shadow.material.clone()
+  // One live animation sample per roamer. The pose consumed by the
+  // skeleton is independent of the generator's route and collision state.
+  const sample = {}
   function move(root, dt, pet = 0, others) {
     // Finish a jump even when petted. Hold still on the landing instead.
     // The door may have been shut after this path was chosen. Brake on
@@ -325,16 +339,17 @@ export function createRoamer(shadow, random = Math.random, pocket, bedroomPocket
     // A tap in midair must never fold all four legs in a single frame.
     sinceFlight = step.airborne ? 0 : sinceFlight + dt
     const pause = Math.max(waiting, pet * smoothstep(sinceFlight, 0, 0.24))
-    return {
-      walk: pose.walk * (1 - pause),
-      sit: lerp(pose.sit, 1, pause),
-      phase: pose.phase,
-      leap: pose.leap,
-      bend: pose.bend * (1 - pause),
-      stretch: pose.stretch * (1 - pause),
-      scurry: pose.scurry * (1 - pause),
-      scratch, scratchReach, thanks,
-    }
+    sample.walk = pose.walk * (1 - pause)
+    sample.sit = lerp(pose.sit, 1, pause)
+    sample.phase = pose.phase
+    sample.leap = pose.leap
+    sample.bend = pose.bend * (1 - pause)
+    sample.stretch = pose.stretch * (1 - pause)
+    sample.scurry = pose.scurry * (1 - pause)
+    sample.scratch = scratch
+    sample.scratchReach = scratchReach
+    sample.thanks = thanks
+    return sample
   }
   // The return route ends facing the window tree. Match that first
   // heading, then let subsequent stops use the normal random sequence.

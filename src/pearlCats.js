@@ -54,10 +54,13 @@ export function pearlCoat(name) {
 
 // Radial iris fibers, the dark limbus, a pair of window reflections, and
 // a different pupil dilation for each of the four cats.
-function irisTexture(eye, pupil) {
+export function irisTextures() {
   const n = 128
-  const data = new Uint8Array(n * n * 4)
-  const tint = rgb(eye)
+  // Sample shared fibres and window reflections just once. Only the
+  // tint and pupil aperture differ between the four original portraits.
+  const pixels = coats.map(() => new Uint8Array(n*n*4))
+  const tint = coats.map(coat => rgb(coat.eyes))
+  const pupils = [4.12, 4.83, 5.84, 4.27]
   const dark = rgb(0x151413),
     glint = rgb(0xffffff)
   const tone = new T.Color()
@@ -72,14 +75,8 @@ function irisTexture(eye, pupil) {
         0.052 * cos(64 * angle + sin(r * 1.55)) +
         0.047 * cos(109 * angle + r) +
         0.04 * cos(23 * angle + 0.5 * r)
-      const opening = Math.hypot(x / pupil, y / 8.85)
-      tone
-        .copy(tint)
-        .multiplyScalar(
-          fibers * (1.23 - 0.52 * smooth(y, -4, 8)) * (0.73 + 0.27 * smooth(opening, 0.82, 1.44)),
-        )
-        .lerp(dark, smooth(r, 7.82, 10.72))
-        .lerp(dark, 1 - smooth(opening, 0.937, 1))
+      const brightness = fibers * (1.23 - 0.52 * smooth(y, -4, 8))
+      const rim = smooth(r, 7.82, 10.72)
       // The same high window is reflected in both corneas. A soft upper
       // reflection sits behind the two much smaller, sharper catchlights.
       const shine =
@@ -87,20 +84,30 @@ function irisTexture(eye, pupil) {
         0.48 * gaussian((x - 0.86) / 0.58) * gaussian((y - 3.41) / 0.88) +
         0.064 * gaussian((x - 2.2) / 6) * gaussian((y - 4.22) / 2.7) +
         0.12 * gaussian((x + 4.8) / 0.99) * gaussian((y + 3.3) / 0.84)
-      tone.lerp(glint, Math.min(1, shine))
       const k = 4 * (j * n + i)
-      tone.convertLinearToSRGB()
-      data[k] = Math.min(255, 255 * tone.r)
-      data[k + 1] = Math.min(255, 255 * tone.g)
-      data[k + 2] = Math.min(255, 255 * tone.b)
-      data[k + 3] = 255
+      for(let c=0;c<coats.length;c++) {
+        const opening = Math.hypot(x / pupils[c], y / 8.85)
+        tone.copy(tint[c])
+          .multiplyScalar(brightness * (0.73 + 0.27 * smooth(opening, 0.82, 1.44)))
+          .lerp(dark, rim)
+          .lerp(dark, 1 - smooth(opening, 0.937, 1))
+          .lerp(glint, Math.min(1,shine))
+          .convertLinearToSRGB()
+        const data = pixels[c]
+        data[k] = Math.min(255, 255 * tone.r)
+        data[k + 1] = Math.min(255, 255 * tone.g)
+        data[k + 2] = Math.min(255, 255 * tone.b)
+        data[k + 3] = 255
+      }
     }
-  const map = new T.DataTexture(data, n, n)
-  map.colorSpace = T.SRGBColorSpace
-  map.minFilter = T.LinearMipmapLinearFilter
-  map.magFilter = T.LinearFilter
-  map.generateMipmaps = map.needsUpdate = true
-  return map
+  return pixels.map(data => {
+    const map = new T.DataTexture(data,n,n)
+    map.colorSpace = T.SRGBColorSpace
+    map.minFilter = T.LinearMipmapLinearFilter
+    map.magFilter = T.LinearFilter
+    map.generateMipmaps = map.needsUpdate = true
+    return map
+  })
 }
 
 // Bake all of the coat, pads and small details into one mesh per joint.
@@ -110,8 +117,11 @@ function batch(pivot = [0, 0, 0]) {
     uv = [],
     idx = []
   const grids = []
+  const solid = new T.Color()
 
   function sheet(n, m, point, paint, tile = 0) {
+    const varying = typeof paint === 'function'
+    if (!varying) solid.set(paint)
     grids.push({ start:idx.length, count:6*n*m, offset:pos.length/3, width:n, height:m, sheet:true })
     for (let j = 0; j <= m; j++)
       for (let i = 0; i <= n; i++) {
@@ -119,7 +129,7 @@ function batch(pivot = [0, 0, 0]) {
           v = j / m
         const [x, y, z] = point(u, v)
         const k = pos.length / 3
-        const color = typeof paint === 'function' ? paint(x, y, z, u, v) : paint
+        const color = varying ? paint(x, y, z, u, v) : solid
         const { r, g, b } = color.isColor ? color : rgb(color)
         tint.push(r, g, b)
         pos.push(x - pivot[0], y - pivot[1], z - pivot[2])
@@ -181,7 +191,7 @@ function fit(geometry, size) {
   return geometry.rotateY(-PI/2).scale(size,size,size)
 }
 
-export function fitPearl(rig, coat, torso, skull, ears, mouth) {
+export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
   const { index } = coat
   const slate = rgb(coat.fur).multiplyScalar(1.1),
     white = rgb(coat.bib).multiplyScalar(1.11),
@@ -435,7 +445,6 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth) {
 
   // The iris texture is computed once. Use the same image for both eyes,
   // projected in head space so that their catchlights point the same way.
-  const irisMap = irisTexture(coat.eyes, [4.12, 4.83, 5.84, 4.27][index])
   const eyeMaterial = new T.MeshBasicMaterial({
     map: irisMap,
     vertexColors: true,

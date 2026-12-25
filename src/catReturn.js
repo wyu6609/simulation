@@ -31,30 +31,37 @@ export const tableSpots = [
   besideLaptop,
 ]
 function tableAt(x, z) {
-  return tableSpots.find(s => x >= s.left && x <= s.right && z >= s.near && z <= s.far)
+  for (const s of tableSpots) {
+    if (x >= s.left && x <= s.right && z >= s.near && z <= s.far) return s
+  }
 }
-function table(x, z, others = []) {
+function table(x, z, others = [], target) {
   const surface = tableAt(x, z)
   if (!surface) return null
-  const p = new Vector3(x, surface.top.y, z)
-  if (others.some(q => p.distanceToSquared(q) < 0.48 ** 2)) return null
+  const p = (target ?? new Vector3()).set(x, surface.top.y, z)
+  for (const q of others) if (p.distanceToSquared(q) < 0.48 ** 2) return null
   return p
 }
 
 // A cat's turning clearance expands each rectangle into a forbidden area
 // for its center. Segment tests keep diagonals from cutting through corners.
-export function bounds({ x, z, w = 0, d = 0 }, radius) {
-  return { left: x - w / 2 - radius, right: x + w / 2 + radius,
-    near: z - d / 2 - radius, far: z + d / 2 + radius }
+export function bounds({ x, z, w = 0, d = 0 }, radius, target = {}) {
+  target.left = x - w / 2 - radius
+  target.right = x + w / 2 + radius
+  target.near = z - d / 2 - radius
+  target.far = z + d / 2 + radius
+  return target
 }
 function inside(p, box) {
   return p.x > box.left && p.x < box.right && p.z > box.near && p.z < box.far
 }
 export function clear(a, b, walls) {
   const dx = b.x - a.x, dz = b.z - a.z
-  for (const box of walls) {
-    if (Math.max(a.x, b.x) <= box.left || Math.min(a.x, b.x) >= box.right ||
-        Math.max(a.z, b.z) <= box.near || Math.min(a.z, b.z) >= box.far) continue
+  const left = Math.min(a.x, b.x), right = Math.max(a.x, b.x)
+  const near = Math.min(a.z, b.z), far = Math.max(a.z, b.z)
+  for (let i = 0; i < walls.length; i++) {
+    const box = walls[i]
+    if (right <= box.left || left >= box.right || far <= box.near || near >= box.far) continue
     if (!dx || !dz) return false
     const x0 = (box.left - a.x) / dx, x1 = (box.right - a.x) / dx
     const z0 = (box.near - a.z) / dz, z1 = (box.far - a.z) / dz
@@ -133,18 +140,30 @@ export function createCatReturn(obstacles, doors) {
       if (clear(reachable[i], points[j], walls)) reachable.push(...points.splice(j, 1))
     }
   }
-  function place(x, z, others = []) {
+  // During aiming, a single frame can test seven different distances.
+  // Reuse the caller's preview vector while independent placements keep
+  // their own position for the entire return trip.
+  function place(x, z, others = [], target) {
     const right = z < bedroom.back ? bedroom.right : 7.35
     if (!Number.isFinite(x) || !Number.isFinite(z) || x < -3.4 || z < 0 || x > right || z > layout.exitWall) return null
-    const p = floor(x, z)
-    if (walls.some(box => inside(p, box))) return null
-    if (gates.some(g => Math.abs(g.x - x) < 0.5 && z > g.near - 0.28 && z < g.far + 0.28)) return null
+    const p = (target ?? new Vector3()).set(x, 0, z)
+    for (const box of walls) if (inside(p, box)) return null
+    for (const g of gates) {
+      if (Math.abs(g.x - x) < 0.5 && z > g.near - 0.28 && z < g.far + 0.28) return null
+    }
     for (const q of others) {
       if (q.y < 0.36 && distance(p, q) < 0.54) return null
       // Once Loki has taken off, her descent can't be interrupted.
-      if (q.y > 0.08 && treeLandings.some(spot => distance(p, spot) < 0.54 && distance(q, spot) < 1.5)) return null
+      if (q.y > 0.08) {
+        for (const spot of treeLandings) {
+          if (distance(p, spot) < 0.54 && distance(q, spot) < 1.5) return null
+        }
+      }
     }
-    return reachable.some(q => clear(p, q, walls)) ? p : null
+    for (const q of reachable) {
+      if (clear(p, q, walls)) return p.setY(ground(x, z))
+    }
+    return null
   }
 
   let hopping = false

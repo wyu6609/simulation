@@ -113,5 +113,9 @@ export function createCabinetDoor(scene, touch, mirror) {
     pane.visible = true
     return true
   }
-  return { nearby, toggle() { opened = !opened }, update, render }
+  function release() {
+    pane.visible = false
+    target?.dispose()
+  }
+  return { nearby, release, toggle() { opened = !opened }, update, render }
 }

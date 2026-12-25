@@ -5,7 +5,9 @@ import { createServer } from 'vite'
 import { resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 
+const trips = process.env.PROFILE_TRIPS==='1'
 const basement = process.env.PROFILE_GARAGE==='1'
+const portrait = process.env.PROFILE_COMPANION === '1'
 const newport = process.env.PROFILE_NEWPORT === '1'
 const mirrors = process.env.PROFILE_MIRRORS === '1'
 const gpu = process.env.PROFILE_GPU === '1'
@@ -29,6 +31,9 @@ const server = await createServer({
   plugins: [{
     name: 'render-workload',
     transform(code, id) {
+      if (trips && id.endsWith('/src/controls.js')) {
+        return code.replace('async function enterGarage()', 'window.enterB1 = enterGarage; async function enterGarage()')
+      }
       if (!id.endsWith('/src/main.js')) return
       return code
         // Scene construction allocates UUIDs. Seed roaming independently
@@ -54,8 +59,14 @@ const browser = await chromium.launch({
   args: gpu ? [] : ['--enable-unsafe-swiftshader'],
 })
 const views = basement ? {
-  bay:null, side:[-1.94,-1.42,-1.57,-.3], liftgate:[0,-6.7,Math.PI,-.24],
+  bay:null, nose:[0,.95,0,-.39], side:[-1.94,-1.42,-1.57,-.3], liftgate:[0,-6.7,Math.PI,-.24],
   lobby:[-2.65,2,Math.PI,-.12],
+} : portrait ? {
+  face: [-.9,5.37,0,-.26],
+  side: [-1.9,5.05,-1.14,-.39],
+  back: [-1.19,3.52,Math.PI+.4,-.46],
+  rail: [-1.72,4.58,-1.44,-.82],
+  wide: [1.8,3,2.02,-.22],
 } : newport ? {
   desk: null,
   window: [-1.48, .74, .2, -.18],
@@ -88,6 +99,8 @@ try {
       reducedMotion: 'reduce',
     })
     const errors = []
+    let downloads = 0
+    if (trips) page.on('request',r=>{ if (r.url().includes('/src/garage/level.js')) downloads++ })
     page.on('pageerror', e => errors.push(String(e)))
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
     await page.route('https://api.open-meteo.com/**', route => route.fulfill({
@@ -111,8 +124,47 @@ try {
     if (basement) await page.waitForFunction(()=>window.measure.basement.active)
     // Exclude the independently timed iframe handoff from pixel comparisons.
     if (process.env.PROFILE_SHOTS) await page.addStyleTag({ content: '#monitor { visibility: hidden !important }' })
-    for (const [name, pose] of Object.entries(views)) {
-      if (name === (newport ? 'window' : mirrors ? 'vanity' : 'lounge')) await page.keyboard.press('f')
+    if (trips) {
+      await page.evaluate(()=>{
+        const {renderer,basement,scene,outside} = window.measure
+        const render = renderer.render
+        renderer.render = function(world,camera) {
+          if (basement.active && (world===scene || world===outside)) throw Error('Hidden apartment rendered')
+          if (!basement.active && world.name==='B1') throw Error('Hidden garage rendered')
+          return render.call(this,world,camera)
+        }
+      })
+      // Run the door handler and E return on the same live renderer. A fresh
+      // page each time would conceal retained GPU resources.
+      const sample = async name => {
+        const data = await page.evaluate(async () => {
+          const {renderer, basement, step} = window.measure
+          for (let frame=0;frame<5;frame++) step(1000/60)
+          const {render, memory, programs} = renderer.info
+          return { b1:!!basement.scene, ...memory, programs:programs.length,
+            calls:render.calls, triangles:render.triangles }
+        })
+        data.downloads = downloads
+        console.log(JSON.stringify({device,name,...data}))
+        return data
+      }
+      if ((await sample('initial')).downloads) throw Error('Garage was preloaded')
+      let prior
+      for (let i=1;i<=3;i++) {
+        await page.evaluate(()=>window.enterB1())
+        await page.waitForFunction(()=>window.measure.basement.active)
+        await sample('garage'+i)
+        await page.keyboard.press('e')
+        await page.waitForFunction(()=>!window.measure.basement.active)
+        const back = await sample('desk'+i)
+        if (back.b1 || back.downloads !== 1) throw Error('Garage lifetime mismatch')
+        if (prior && (back.geometries>prior.geometries || back.textures>prior.textures))
+          throw Error('GPU resources accumulated across garage visits')
+        prior = back
+      }
+    }
+    for (const [name, pose] of Object.entries(trips ? {} : views)) {
+      if (name === (portrait ? 'face' : newport ? 'window' : mirrors ? 'vanity' : 'lounge')) await page.keyboard.press('f')
       const report = await page.evaluate(async ({ pose, detail, gpu, mirrors }) => {
         const { game, renderer, scene, outside, step } = window.measure
         if (pose) {

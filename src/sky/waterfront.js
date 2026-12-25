@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { trimCoast } from './coastRanges.js'
 import { cityLights } from './facade.js'
+import { manhattanBerth } from './ferrySchedule.js'
 
 // Metres relative to mean water level. From across the Hudson the bulkhead
 // is only a few pixels high. Keep its wet toe, masonry and coping in broad
@@ -75,6 +76,7 @@ export function createWaterfront(sky, river, mobile = false) {
     [556,102,206], [752,51,-94], [1094,70,183], [1455,60,-163],
     [1870,116,244], [2245,50,-116], [2655,64,158], [3140,88,201],
   ]
+  const bridge = manhattanBerth.x + 13
   const walls = [0x746765, 0x867e72, 0x65534e, 0x575760, 0x928776]
   for (let a = -3500; a < 3500;) {
     const b = Math.min(3500, a + 93 + 157*random())
@@ -86,7 +88,9 @@ export function createWaterfront(sky, river, mobile = false) {
     front(coping, a,b,3.4,level,-1250)
     face(path, [a,level,-1279], [b,level,-1279], [b,level,-1250], [a,level,-1250])
     if (!modern) {
-      for (let x = a+5; x < b-2; x += 15) front(timber, x,x+1.8,0,4.55,-1249.4)
+      for (let x = a+5; x < b-2; x += 15) {
+        if (Math.abs(x-bridge)>6) front(timber, x,x+1.8,0,4.55,-1249.4)
+      }
     }
     const gap = modern ? 42 : 33
     const park = random() < 0.47
@@ -192,6 +196,62 @@ export function createWaterfront(sky, river, mobile = false) {
     if (width > 62) shed(x, width-27, end-24, width < 90)
     else if (wood) {
       for (let z = end-29; z > -1234; z -= 18) grove(x+3*Math.sin(z), z, 8+random()*4)
+    }
+  }
+
+  // Brookfield Place ferry terminal. The gangway climbs to the gap in
+  // the promenade railing. Keep the whole float behind the fender line
+  // so the shuttle can leave either end of this broadside berth.
+  {
+    const { x, depth } = manhattanBerth
+    const lip = -(depth+4.75+.6), back = lip-54, deck = 1.74
+    const left = x-35, right = x+35
+    const enamel = 0xe3e9ed, rubber = 0x273142, glass = 0x436680
+    face(0xb4b5aa,[left,deck,lip],[left,deck,back],[right,deck,back],[right,deck,lip])
+    front(0x355577,left,right,-.45,deck,lip)
+    for (const u of [x-29,x-13,x-5,x+6,x+29]) {
+      front(rubber,u-1.25,u+1.25,-.38,deck+.54,lip+.6)
+    }
+    for (const side of [-1,1]) {
+      const edge = x+side*35, u = bridge+side*5
+      face(iron,[edge,-.45,lip],[edge,deck,lip],[edge,deck,back],[edge,-.45,back])
+      face(iron,[u,deck-1.2,back],[u,deck,back],[u,level,-1250],[u,level-1.2,-1250])
+      face(iron,[u,deck+1,back],[u,deck+1.48,back],[u,level+1.48,-1250],[u,level+1,-1250])
+      front(iron,edge-1,edge+1,0,8,lip-1)
+      front(enamel,edge-1,edge+1,8,9,lip-1)
+      lights.push([edge,9,lip,side<0 ? 0 : 3,9])
+    }
+    face(coping,[bridge-5,deck,back],[bridge+5,deck,back],[bridge+5,level,-1250],[bridge-5,level,-1250])
+    for (let z = back-22; z > -1250; z -= 37) {
+      const y = THREE.MathUtils.lerp(deck,level,(back-z)/(1250+back))
+      front(iron,bridge-5.5,bridge-4.5,-.4,y+5,z)
+      front(iron,bridge+4.5,bridge+5.5,-.4,y+1.5,z)
+      lights.push([bridge-5,y+5,z,1,7])
+    }
+
+    // Paired shallow sail roofs, translucent blue waiting bays and
+    // warm boarding gates. All share the coastline draw and reflection.
+    const hall = lip-13, eaves = 9.4
+    front(iron,x-30,x+30,deck,eaves,hall)
+    for (let i=0;i<12;i++) {
+      const u = x-29.5+i*5
+      front(glass,u,u+4,deck+.36,eaves-.6,hall+.24,i%4===0 ? 31 : 112)
+    }
+    for (const side of [-1,1]) {
+      const post = x+side*15
+      front(enamel,post-0.72,post+.72,deck,22,hall+2)
+      lights.push([post,22,hall+2,1,7],[post,6.4,hall+3,0,8])
+      front(0x34749d,post-3.5,post+3.5,deck,6.4,hall+2.2)
+      front(enamel,post-3.5,post+3.5,6.4,7.25,hall+2.2,175)
+      const edge = x+side*30
+      face(glass,[edge,deck,hall],[edge,eaves,hall],[edge,eaves,back+5],[edge,deck,back+5])
+      for (const wing of [-1,1]) {
+        const a = post+wing*15
+        face(wing>0 ? 0xafbfce : enamel,[post,eaves,hall+6],[a,14,hall+6],
+          [a,14,back+5],[post,eaves,back+5])
+        face(0xf4f6f3,[post,eaves,hall+6],[post,eaves-1,hall+6],[a,13,hall+6],[a,14,hall+6])
+        face(coping,[post,22,hall+2],[post,21,hall+2],[a,13,hall+6],[a,14,hall+6])
+      }
     }
   }
 

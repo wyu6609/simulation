@@ -1,10 +1,13 @@
 import * as THREE from 'three'
+import { ferrySchedule, jerseyBerth as berth } from './ferrySchedule.js'
 import { stationCrowd, stationRoles } from './promenadeCrowd.js'
 
 // Plan coordinates match the promenade. Y = 0 at the quay, -2 at water.
 // The long straight side of the ferry makes contact at d=160.6.
-export const berth = { x: 68, depth: 165.35, tide: .052 }
 const deck = -.62
+// Near/far depth and elevation, shared by the moving bridge and its riders.
+const plate = new THREE.Vector4(157.53,161.97,deck+.025,-.235)
+const SLIDING = 128
 const blue = 0x235474, white = 0xe3e8e6, steel = 0x8299a3, rubber = 0x242932, gold = 0xf6af3a
 const DECK = 2, LIGHT = 6, GLASS = 7, METAL = 9
 
@@ -70,13 +73,13 @@ function pier({ top, wall, box, face }, mobile) {
   }
 
   // Transfer plate bridges the height difference to the open aft deck.
-  const p = (x,far,h=0) => [x,far ? 161.97 : 157.53,(far ? -.235 : deck+.025)+h]
-  face(steel,METAL,p(52.2,false),p(54.4,false),p(54.4,true),p(52.2,true))
+  const p = (x,far,h=0) => [x,far ? plate.y : plate.x,(far ? plate.w : plate.z)+h]
+  face(steel,SLIDING+METAL,p(52.2,false),p(54.4,false),p(54.4,true),p(52.2,true))
   for (const x of [52.2,54.4]) {
-    face(gold,0,p(x,false,-.14),p(x,true,-.14),p(x,true,.06),p(x,false,.06))
-    face(white,0,p(x,false,1),p(x,true,1),p(x,true,1.1),p(x,false,1.1))
+    face(gold,SLIDING,p(x,false,-.14),p(x,true,-.14),p(x,true,.06),p(x,false,.06))
+    face(white,SLIDING,p(x,false,1),p(x,true,1),p(x,true,1.1),p(x,false,1.1))
     for (const far of [true,false]) {
-      face(blue,0,p(x-.07,far),p(x+.07,far),p(x+.07,far,1.05),p(x-.07,far,1.05))
+      face(blue,SLIDING,p(x-.07,far),p(x+.07,far),p(x+.07,far,1.05),p(x-.07,far,1.05))
     }
   }
 }
@@ -86,17 +89,22 @@ function pier({ top, wall, box, face }, mobile) {
 function shelter({ face, box, wall }, falloff, mobile) {
   const y = 3.38
   for (let i=0;i<3;i++) {
+    // The boarding court between the two covered waiting bays stays
+    // open to the sky, so the queue is visible from the apartments.
+    const panels = i===1 ? [[149.55,151.1,white,METAL]] : [
+      [149.55,152.68,white,METAL],[152.68,154.16,0x8da4b5,GLASS],[154.16,157.25,white,METAL],
+    ]
     const l = 35+i*13.6, r = l+13.6
     const arc = t => y + 1.62*Math.sin(t*Math.PI)
     const ribs = mobile ? 6 : 10
     for (let j=0;j<ribs;j++) {
       const a = l+(r-l)*j/ribs, b = l+(r-l)*(j+1)/ribs
       const h = arc(j/ribs), k = arc((j+1)/ribs)
-      for (const [d,e,col,kind] of [[149.55,152.68,white,METAL],[152.68,154.16,0x8da4b5,GLASS],[154.16,157.25,white,METAL]]) {
+      for (const [d,e,col,kind] of panels) {
         face(col,kind,[a,d,h],[b,d,k],[b,e,k],[a,e,h])
       }
       face(blue,0,[a,149.55,h-.3],[b,149.55,k-.3],[b,149.55,k],[a,149.55,h])
-      if (j%2) wall(steel,0,a,149.55,a,157.25,h,h+.13)
+      if (j%2) wall(steel,0,a,149.55,a,panels.at(-1)[1],h,h+.13)
     }
     for (const x of [l+.45,r-.45]) {
       box(blue,x,153.4,y-.19,.3,7.63,.22)
@@ -136,10 +144,10 @@ function passengers(sky) {
   const { WALK, COMMUTE, WAIT } = stationRoles
   const people = []
   const coats = [0xe3b77d,0x1e3751,0xb64626,0x313643,0x257a89,0x88436d,0x224d67,0xe3e2e7]
-  function add(x,d,dx,dd,offset,speed,role) {
+  function add(x,d,dx,dd,offset,speed,role,transfer=false) {
     const i = people.length
     people.push({
-      path:[x,-d,dx,-dd], trip:[offset,speed/Math.hypot(dx,dd),-1],
+      path:[x,-d,dx,-dd], trip:[offset,speed/Math.hypot(dx,dd),transfer ? -2 : -1],
       style:[role,.99+.08*Math.cos(i*2.7),.5+.45*Math.sin(i),i*1.84],
       jacket:new THREE.Color(coats[i%coats.length]).toArray(),
       hair:new THREE.Color(i%3 ? 0x362526 : 0x9b7755).toArray(),
@@ -151,14 +159,28 @@ function passengers(sky) {
   }
   for (let i=0;i<12;i++) {
     add(45,154.4+.41*Math.sin(i),35,0,i/12,1.2,COMMUTE)
-    add(36.7+i*1.21,157.74+.28*Math.cos(i),.12,1,0,0,WAIT)
+    if (i<8) add(36.7+i*1.61,157.74+.28*Math.cos(i),.12,1,0,0,WAIT)
   }
-  for (const x of [68,72.3,77.1,79.5]) {
+  for (const x of [68,77.1]) {
     add(x,151.96,.9,.22,0,0,WAIT)
     add(x+1.04,152.27,-1,-.32,0,0,WAIT)
   }
-  const bounds = new THREE.Box3(new THREE.Vector3(36,-.75,-159),new THREE.Vector3(81,2.32,-131))
-  return stationCrowd(sky,[132,18,deck,berth.tide],people,bounds)
+  // Two lanes across the aft ramp. Unload before boarding, staggered
+  // in pairs. Each group disappears under cover or into the cabin.
+  for (let i=0;i<6;i++) {
+    const x = i%2 ? 53.74 : 52.86
+    const pair = Math.floor(i/2)
+    add(x,164.6,0,-8.8,2+.72*pair+.10*(i%2),1.63,COMMUTE,true)
+    add(x,155.8,0,8.8,9.1+1.06*pair+.16*(i%2),1.39,COMMUTE,true)
+  }
+  // Lower graphics levels reduce the tail of the instance list. Preserve
+  // the twelve timed transfers before thinning the general foot traffic.
+  people.unshift(...people.splice(-12))
+  const bounds = new THREE.Box3(new THREE.Vector3(36,-.75,-166),new THREE.Vector3(81,2.32,-131))
+  const mesh = stationCrowd(sky,[132,18,deck,berth.tide],people,bounds)
+  mesh.material.defines.FERRY_PERIOD = ferrySchedule.period.toFixed(1)
+  mesh.material.uniforms.plate = { value: plate }
+  return mesh
 }
 
 export function buildFerryLanding({ batch, sky, surfaces, falloff, mobile, material }) {
@@ -170,10 +192,23 @@ export function buildFerryLanding({ batch, sky, surfaces, falloff, mobile, mater
     batch.box(white,x,149.4,2.48,.81,.81,.68)
     batch.box(blue,x,149.4,3.16,.84,.84,.15)
   }
+  const { period, dwell } = ferrySchedule
   const afloat = new THREE.ShaderMaterial({
     side: material.side, toneMapped: false, uniforms: material.uniforms,
     vertexShader: 'uniform float time;\n' + material.vertexShader.replace(
       'point = (modelMatrix * p).xyz;', `
+      // The high bit of the finish byte tags telescoping bridge pieces.
+      // Their outer end slides clear of the hull before departure.
+      if (surface > 127.5) {
+        surface -= 128.;
+        if (p.z < -160.) {
+          float localTime = mod(time,${period.toFixed(1)});
+          float folded = 1. - smoothstep(0.,1.5,localTime)
+                       + smoothstep(${(dwell-3).toFixed(1)},${(dwell-1).toFixed(1)},localTime);
+          p.z += folded * ${plate.y - 159.65};
+          p.y -= folded * ${plate.w - plate.z};
+        }
+      }
       p.y += ${berth.tide}*sin(time*.86)*clamp((-p.z-132.)/18.,0.,1.);
       point = (modelMatrix * p).xyz;`),
     fragmentShader: material.fragmentShader,

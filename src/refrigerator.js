@@ -268,11 +268,22 @@ export function createRefrigerator(scene) {
   box(charcoal, 0, 0.545, -0.086, 0.744, 0.023, 0.052)
   const body = cabinet.finish('Refrigerator shell and freezer')
   body.castShadow = true
-  const shelves = interior(), doors = [-1, 1].map(door)
+  const doors = [-1, 1].map(door)
+  // Keep the cabinet, prompts and collision planes live while closed.
+  // The large interior batches are needed only once the doors separate.
+  let shelves
+  function stock() {
+    if (!shelves) {
+      shelves = interior()
+      shelves.visible = false
+      root.add(shelves)
+    }
+    return shelves
+  }
   const light = new THREE.SpotLight(0xffe8be, 0, 1.36, Math.PI * 0.43, 0.38, 2)
   light.position.set(0, 1.96, 0.36)
   light.target.position.set(0, 0.77, 0.28)
-  root.add(body, shelves, ...doors, light, light.target)
+  root.add(body, ...doors, light, light.target)
   scene.add(root)
   // Door sweep follows the player's collision solver. When closed these
   // narrow bounds stay within the existing refrigerator footprint.
@@ -298,10 +309,11 @@ export function createRefrigerator(scene) {
   const clear = player => player.z < fridge.z - 0.69 || Math.abs(player.x - fridge.x) > half + 0.23
   function pose() {
     const angle = Math.PI * 0.5 * THREE.MathUtils.smoothstep(progress, 0, 1)
-    shelves.visible = progress > 0.001
+    const inside = progress > 0.001
+    if (inside || shelves) stock().visible = inside
     for (const [i, pivot] of doors.entries()) {
       const [panel, bins] = pivot.children
-      bins.visible = shelves.visible
+      bins.visible = inside
       panel.geometry.setDrawRange(0, bins.visible ? Infinity : panel.userData.closedIndexCount)
       const side = i * 2 - 1
       pivot.rotation.y = -side * angle
@@ -309,7 +321,7 @@ export function createRefrigerator(scene) {
       const z = fridge.z - 0.25 * Math.sin(angle)
       Object.assign(obstacles[i], { x, z, w: Math.cos(angle) * 0.50 + 0.12 + 0.13 * Math.sin(angle), d: Math.sin(angle) * 0.50 + 0.12 })
     }
-    light.visible = shelves.visible
+    light.visible = inside
     light.intensity = 0.22 * THREE.MathUtils.smoothstep(progress, 0, 0.42)
     root.updateMatrixWorld(true)
   }
@@ -350,5 +362,5 @@ export function createRefrigerator(scene) {
     const next = instant ? Number(open) : THREE.MathUtils.clamp(progress + (open ? 1 : -1) * dt / 0.55, 0, 1)
     if (next !== progress) { progress = next; pose() }
   }
-  return { root, doors, shelves, light, obstacles, nearby, toggle, activate, update, get open() { return open }, get progress() { return progress } }
+  return { root, doors, get shelves() { return stock() }, light, obstacles, nearby, toggle, activate, update, get open() { return open }, get progress() { return progress } }
 }

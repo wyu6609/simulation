@@ -35,7 +35,7 @@ export function parkedHybrid(scene,body,dashboard,floor,sound,reduced,random=Mat
     body.updateMatrix()
   }
 
-  function update(dt,angle,height) {
+  function update(dt,angle,height,visible=true,exhaust=true) {
     if (!phase.next) return
     elapsed += dt
     if (elapsed>=duration) change(phase.next)
@@ -43,7 +43,7 @@ export function parkedHybrid(scene,body,dashboard,floor,sound,reduced,random=Mat
     audio.update(phase,elapsed)
     const gas = phase.mode==='gas'
     const load = gas && !reduced.matches ? Math.min(elapsed*2.5,1) : 0
-    if (gas || stopping) {
+    if (visible && (gas || stopping)) {
       const kick = reduced.matches ? 0 : Math.exp(-4*elapsed)
       idle(.42*load+1.9*kick)
       if (!gas && kick<.0001) {
@@ -53,10 +53,12 @@ export function parkedHybrid(scene,body,dashboard,floor,sound,reduced,random=Mat
     }
     // Powered, low beams, Park, no brake/turn or reverse signal. The
     // original daytime guides sweep first, then the projectors come on.
-    lamps(true,false,angle,height,'exterior',awake/1.9)
+    // Keep the floor beam and audio synchronized while looking away.
+    if (visible || awake < 1.9 || spill.x < 1) lamps(true,false,angle,height,'exterior',awake/1.9)
     spill.set(projector.uniforms.beam.value,1)
-    dashboard(phase.mode,awake,false,null)
-    vapor.update(dt,load)
+    if (visible) dashboard(phase.mode,awake,false,null)
+    if (exhaust && !reduced.matches) vapor.update(dt,load)
+    else vapor.clear()
   }
 
   function stop() {

@@ -1,5 +1,9 @@
 import * as THREE from 'three'
 
+// Use a stable prefix of each seeded population. Renormalizing its
+// ranks preserves the weather API's intensity curve across preset changes.
+const population = [.25, .5, .8, 1]
+
 // One instanced draw for both windows. Each pair contains a drop and a
 // flake, so a weather transition can fade the two populations independently.
 export function createPrecipitation(scene, compact) {
@@ -41,6 +45,7 @@ export function createPrecipitation(scene, compact) {
     time: { value: 0 },
     drift: { value: 0 },
     wind: { value: 0 },
+    rankScale: { value: 1 },
     density: { value: new THREE.Vector2() },
     light: { value: new THREE.Vector3() },
   }
@@ -50,7 +55,7 @@ export function createPrecipitation(scene, compact) {
     depthWrite: false,
     vertexShader: `
       attribute vec4 particle;
-      uniform float time, drift, wind;
+      uniform float time, drift, wind, rankScale;
       uniform vec2 density;
       uniform vec3 light;
       varying vec4 tint;
@@ -58,7 +63,7 @@ export function createPrecipitation(scene, compact) {
       varying float flake;
       void main() {
         flake = step(0., particle.w);
-        float begin = abs(particle.w) * .86;
+        float begin = abs(particle.w) * .86 * rankScale;
         float amount = mix(density.x, density.y, flake);
         if (amount <= begin) {
           gl_Position = vec4(2., 2., 2., 1.);
@@ -128,7 +133,9 @@ export function createPrecipitation(scene, compact) {
   const field = new THREE.Mesh(geometry, material)
   field.name = 'Precipitation'
   field.visible = false
-  field.frustumCulled = false
+  // Instances are placed in the vertex shader, not at the unit quad.
+  // Cover the maximum 109 x 40 m span and 24 m depth of the weather field.
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(1.775,1.425,-12.8),61)
   field.renderOrder = -1
   field.raycast = () => {}
   scene.add(field)
@@ -144,15 +151,19 @@ export function createPrecipitation(scene, compact) {
     const breeze = wind / (1 + 0.1 * Math.abs(wind))
     if (field.visible) uniforms.drift.value += (time - previous) * breeze
     previous = time
+    // Preserve wind displacement while the room hides both windows.
+    field.visible = true
+    if (!scene.visible) return
+    const budget = Math.round(count * population[scene.userData.tier ?? 3])
+    uniforms.rankScale.value = count / budget
     uniforms.time.value = time
     uniforms.wind.value = breeze
     uniforms.light.value.set(day, dusk, night)
     const density = uniforms.density.value.set(Math.sqrt(rain), Math.sqrt(snow))
     // The shader rejects a particle until density exceeds rank * .86.
-    const first = 0.5 / count * 0.86
+    const first = 0.5 / budget * 0.86
     select(density.y < first ? 'rain' : density.x < first ? 'snow' : 'mixed')
-    const active = Math.ceil(count * Math.min(1, Math.sqrt(peak) / 0.86))
+    const active = Math.ceil(budget * Math.min(1, Math.sqrt(peak) / 0.86))
     geometry.instanceCount = layout === 'mixed' ? active * 2 : active
-    field.visible = true
   }
 }

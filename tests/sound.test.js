@@ -113,3 +113,17 @@ test('stopping, pushing on walls and resuming audio never replay a suppressed st
   assert.equal(footsteps(3, 3, true), undefined)
   assert.equal(footsteps(4, 3.25, true), 'step1')
 })
+
+test('one timed horn before each departure, quieter in NYC and silent for missed departures', async () => {
+  const { departureSignal } = await import('../src/ferryHorn.js')
+  const signal = departureSignal()
+  const cues = []
+  for(let tick=0;tick<=5450;tick++) {
+    const t = tick/10
+    const cue = signal(t, t<270 || t>400)
+    if (cue) cues.push([Math.round(t),cue])
+  }
+  assert.deepEqual(cues,[[20,1],[150,.21],[410,.21],[540,1]])
+  assert.equal(signal(540.3,true),0)
+  assert.equal(signal(900,true),0)
+})

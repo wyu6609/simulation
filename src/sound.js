@@ -1,3 +1,4 @@
+import { departureSignal, ferryHorn } from './ferryHorn.js'
 import { footfall, windowAcoustics } from './audioAcoustics.js'
 
 const ambience = ['city', 'wind', 'rain']
@@ -50,7 +51,7 @@ function webAudio(context, preloaded) {
     tile: filter('highshelf', 650, 4.5),
     rug: filter('lowpass', 450, 0),
   }
-  let levels, lastField
+  let levels, lastField, stopHorn
   function play(name, gain, output = context.destination, rate = 1) {
     if (!buffers[name]) return
     const voice = context.createBufferSource()
@@ -80,6 +81,14 @@ function webAudio(context, preloaded) {
   for (const name of [...steps, ...ambience]) load(name)
   return {
     context,
+    horn(volume) {
+      stopHorn?.()
+      stopHorn = ferryHorn(context, windows, volume)
+    },
+    hush() {
+      stopHorn?.()
+      stopHorn = null
+    },
     async say(name, signal, started, volume = remarkVolume) {
       if (!buffers[name]) await load(name, signal)
       // A mute or tab change may have happened during the decode.
@@ -198,6 +207,8 @@ export function createSound() {
     ? Object.fromEntries(steps.map(name => [name, readClip(name)]))
     : null
   const footsteps = createFootsteps()
+  const departure = departureSignal()
+  const quiet = { city:0, rain:0, wind:0 }, enclosed = { pan:0, cutoff:9600 }
   let mixer, remark, catVoice, nextMix = 0
   let listener = {}
   function setListener(camera, pocket, bedroomPocket) {
@@ -220,6 +231,7 @@ export function createSound() {
     else {
       remark?.abort()
       catVoice?.abort()
+      mixer?.hush?.()
       mixer?.pause()
     }
   }
@@ -292,7 +304,7 @@ export function createSound() {
     if (mixer) sync()
   })
 
-  function update({ walking, gait, transition, player, garage }, outside, time) {
+  function update({ walking, gait, transition, player, garage }, outside, time, sceneTime) {
     const enabled = mixer && audible()
     const step = footsteps(gait.steps, time, enabled && walking && !transition)
     if (!enabled) return
@@ -301,11 +313,16 @@ export function createSound() {
     nextMix = time + 0.1
     // B1 has no windows. Fade the outdoor layers without evaluating
     // apartment doors and weather acoustics at basement coordinates.
-    if (garage) return mixer.mix({ city:0, rain:0, wind:0 }, { pan:0, cutoff:9600 })
+    const horn = departure(sceneTime,!garage)
+    if (garage) {
+      mixer.hush?.()
+      return mixer.mix(quiet,enclosed)
+    }
     const { camera, pocket, bedroomPocket } = listener
     const ear = camera?.position ?? player
     const field = windowAcoustics(ear, camera?.rotation.y ?? player.yaw, pocket, bedroomPocket)
     const levels = outdoorLevels(outside, ear.z)
+    if (horn) mixer.horn?.(.055 * horn * field.level / (1 + .19 * Math.max(0,ear.z-1)))
     for (const name of ambience) levels[name] *= field.level
     mixer.mix(levels, field)
   }

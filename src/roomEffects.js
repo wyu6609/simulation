@@ -143,6 +143,8 @@ export function roomEffects(renderer) {
     }
   }
   function draw(camera,render) {
+    // Rebuild the active preset on the first frame back from B1.
+    if (!target && preset?.post) configure(preset)
     if (!target) return render(camera)
     renderer.getDrawingBufferSize(size)
     const {x:w,y:h} = size
@@ -174,5 +176,5 @@ export function roomEffects(renderer) {
   function bytes() {
     return target ? target.width*target.height*(12+1+(smaa ? 12 : 0)) : 0
   }
-  return {configure,draw,bytes,ready:()=>pending,get level(){return preset}}
+  return {configure,draw,bytes,dispose:release,ready:()=>pending,get level(){return preset}}
 }

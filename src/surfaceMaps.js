@@ -5,14 +5,105 @@ import * as THREE from 'three'
 const packed = new Map()
 export const surfaceMaps = (key, fallback) => packed.get(key) ?? fallback()
 
-export async function loadSurfaces(renderer) {
+export function addSurface(groups,key,kind,t) {
+  t.name = key+'-'+kind
+  t.anisotropy = key==='walnut' ? 8 : key==='shore' ? 1 : 4
+  if (key!=='walnut' && key!=='transit') t.wrapS = t.wrapT = THREE.RepeatWrapping
+  if (!groups.has(key)) groups.set(key,{})
+  groups.get(key)[kind==='normal'?'normalMap':'map'] = t
+}
+
+// One JSON line, then complete mip chains. Each 4x4 ASTC or BC7 block is 16
+// bytes. Views share the decompressed storage, with no per-mip copies.
+export function unpackSurfaces(bytes,format) {
+  const end = bytes.indexOf(10)
+  const manifest = JSON.parse(new TextDecoder().decode(bytes.subarray(0,end)))
+  const groups = new Map()
+  let offset = end+1
+  for (const [name,width,height,levels,transfer] of manifest) {
+    const mips = []
+    for (let i=0;i<levels;i++) {
+      const w = Math.max(1,width>>i), h = Math.max(1,height>>i)
+      const size = 16*Math.ceil(w/4)*Math.ceil(h/4)
+      mips.push({width:w,height:h,data:bytes.subarray(offset,offset+size)})
+      offset += size
+    }
+    const texture = new THREE.CompressedTexture(mips,width,height,format)
+    texture.colorSpace = transfer===2 ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace
+    texture.needsUpdate = true
+    const [key,kind] = name.split('-')
+    addSurface(groups,key,kind,texture)
+  }
+  if (offset!==bytes.length) throw Error('Incomplete surface atlas')
+  return groups
+}
+
+async function nativeBundle({url,size},format,progress) {
+  const response = await fetch(url)
+  if (!response.ok) throw Error('Missing surface bundle')
+  let stream = response.body, received = 0
+  if (typeof TransformStream==='function') {
+    stream = stream.pipeThrough(new TransformStream({transform(chunk,controller) {
+      received += chunk.length
+      progress(Math.floor(18*Math.min(1,received/size))/20)
+      controller.enqueue(chunk)
+    }}))
+  }
+  const raw = stream.pipeThrough(new DecompressionStream('gzip'))
+  return unpackSurfaces(new Uint8Array(await new Response(raw).arrayBuffer()),format)
+}
+
+export async function loadSurfaces(renderer, onProgress) {
   if (!['WEBGL_compressed_texture_astc','EXT_texture_compression_bptc',
-    'WEBGL_compressed_texture_etc','WEBGL_compressed_texture_s3tc'].some(s=>renderer.extensions.has(s))) return
+    'WEBGL_compressed_texture_etc','WEBGL_compressed_texture_s3tc'].some(s=>renderer.extensions.has(s))) {
+    onProgress?.(1)
+    return
+  }
+  // Pick the same native GPU format as Three's UASTC transcoder. Only
+  // request the selected bundle. Older clients retain the KTX2 fallback.
+  const bundles = import.meta.surfaceBundles
+  const astc = renderer.extensions.has('WEBGL_compressed_texture_astc')
+  const atlas = bundles && (astc ? bundles.astc : renderer.extensions.has('EXT_texture_compression_bptc') && bundles.bc7)
+  let floor = 0
+  if (atlas && typeof DecompressionStream==='function') {
+    try {
+      const format = astc ? THREE.RGBA_ASTC_4x4_Format : THREE.RGBA_BPTC_Format
+      const groups = await nativeBundle(atlas, format, f=>{
+        if (f<=floor) return
+        floor = f
+        onProgress?.(f)
+      })
+      for (const [key,maps] of groups) packed.set(key,maps)
+      onProgress?.(1)
+      return
+    } catch (error) {
+      console.warn('Using KTX2 fallback',error)
+    }
+  }
+  const requests = new AbortController()
   try {
-    const { readSurfaces } = await import('./readSurfaces.js')
-    for (const [key, maps] of await readSurfaces(renderer)) packed.set(key,maps)
+    // The entry chunk carries URLs only. Start the atlases alongside
+    // the loader, yielding priority to its JS and WASM on slow links.
+    const reader = import('./readSurfaces.js')
+    const assets = import.meta.glob('./materials/*.ktx2', {query:'?url',import:'default',eager:true})
+    const files = Object.entries(assets)
+    let finished = 0
+    const advance = () => {
+      if (!requests.signal.aborted) onProgress?.(floor + (1-floor)*++finished / (2*files.length+1))
+    }
+    const pending = files.map(([path,url]) => ({
+      path,
+      data:fetch(url,{signal:requests.signal,priority:'low'})
+        .then(r => r.ok ? r.arrayBuffer() : null).catch(()=>null).finally(advance),
+    }))
+    const { readSurfaces } = await reader
+    for (const [key, maps] of await readSurfaces(renderer,pending,advance)) packed.set(key,maps)
   } catch (error) {
     console.warn('Using local material generators',error)
+  } finally {
+    // A missing decoder can fail before the transfers have settled.
+    requests.abort()
+    onProgress?.(1)
   }
 }
 

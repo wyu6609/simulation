@@ -1,6 +1,8 @@
+import { garageSight } from './visibility.js'
+import { disposeRooms } from '../disposeRooms.js'
 import { prepareTransforms } from '../sceneTransforms.js'
 import { parkedHybrid } from './startup.js'
-import { parkingDetail } from './parkingDetail.js'
+import { boundsOfRun, parkingDetail } from './parkingDetail.js'
 import * as THREE from 'three'
 import { buildGarage } from './architecture.js'
 import { buildNeighbors } from './neighbors.js'
@@ -16,21 +18,38 @@ const labels = {
   rearRight:'right rear door', hood:'hood', hatch:'liftgate',
 }
 
-function lightBay(scene,renderer) {
-  const map = studioMap()
-  const pmrem = new THREE.PMREMGenerator(renderer)
-  const probe = pmrem.fromEquirectangular(map)
-  scene.environment = probe.texture
+function lightBay(scene,renderer,tier) {
+  let probe, width
+  // Half-float PMREM needs a renderable floating-point attachment. The
+  // direct key, rim and ambient lights work even on WebGL2 without one.
+  const hdr = renderer.extensions.has('EXT_color_buffer_float') ||
+    renderer.extensions.has('EXT_color_buffer_half_float')
+  function update(tier) {
+    const size = tier===0 ? 128 : tier===1 ? 256 : 512
+    if (!hdr || width===size) return
+    const map = studioMap(size)
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    try {
+      const next = pmrem.fromEquirectangular(map)
+      scene.environment = next.texture
+      probe?.dispose()
+      probe = next
+      width = size
+    } finally {
+      map.dispose()
+      pmrem.dispose()
+    }
+  }
   scene.environmentRotation.y = turn
   scene.environmentIntensity = .81
-  map.dispose()
-  pmrem.dispose()
+  update(tier)
   // Match the stock Pearl studio rig in the car's local coordinates.
   const key = new THREE.DirectionalLight(0xfffcf8,.89)
   const rim = new THREE.DirectionalLight(0xf7f9ff,.82)
   key.position.set(9,4.2,4)
   rim.position.set(-9,4.55,-4)
   scene.add(key,rim,new THREE.HemisphereLight(0xf4f6ff,0xd5d1cb,.51))
+  return {update,dispose() { scene.environment = null; probe?.dispose() }}
 }
 
 // Follow the actual swept door leaf with short collision segments. When a
@@ -59,47 +78,92 @@ function doorStops(obstacles) {
   }
 }
 
-function panelPicker(vehicle,assembly,blockers,onChange) {
+// One paint batch can span the entire car. Bound consecutive runs of
+// triangles in local space once so turning the camera doesn't test every
+// triangle on the car. Raycast the candidate ranges with Three's normal
+// sidedness, UV and transform logic, then restore the current render LOD.
+const runSize = 96*3
+function pickRuns(g) {
+  const index = g.index?.array
+  if (!index || index.length<8*runSize) return
+  const boxes = [], bounds = new THREE.Box3()
+  for (let start=0;start<index.length;start+=runSize) {
+    const box = boundsOfRun(g,start,Math.min(start+runSize,index.length),new THREE.Box3())
+    boxes.push(box)
+    bounds.union(box)
+  }
+  g.boundingBox = bounds
+  return boxes
+}
+
+export function panelPicker(vehicle,assembly,blockers,onChange) {
   const barriers = blockers.map(({x,z,w,d})=>new THREE.Box3().setFromCenterAndSize(
     new THREE.Vector3(x,.91,z),new THREE.Vector3(w,1.82,d)))
   const prev = new THREE.Ray(), bounds = new THREE.Box3()
-  const point = new THREE.Vector3()
-  const meshes = []
+  const point = new THREE.Vector3(), extent = new THREE.Vector3(4.5,5.8,7.2)
+  const meshes = [], runs = new Map()
+  const local = new THREE.Ray(), inverse = new THREE.Matrix4()
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
+  // A given panel can only have two actions. Reuse them on pointer moves.
+  const actions = new Map()
+  for (const name of allPanels) {
+    actions.set(name,[false,true].map(open=>({
+      label:(open ? 'Open ' : 'Close ')+labels[name],
+      activate() {
+        assembly.set(name,open)
+        valid = false
+        onChange()
+      },
+    })))
+  }
   let result, valid = false
+  function collect(o) {
+    if (!o.isMesh || o.userData.distantTrim || !o.material.visible || (!o.userData.plate && o.material.map?.isCanvasTexture)) return
+    if (!runs.has(o.geometry)) runs.set(o.geometry,pickRuns(o.geometry))
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox()
+    meshes.push(o)
+  }
   function refresh() {
     valid = false
     meshes.length = 0
     vehicle.updateMatrixWorld(true)
-    vehicle.traverseVisible(o=>{
-      if (!o.isMesh || !o.material.visible || (!o.userData.plate && o.material.map?.isCanvasTexture)) return
-      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox()
-      meshes.push(o)
-    })
-    bounds.setFromCenterAndSize(vehicle.position,new THREE.Vector3(4.5,5.8,7.2))
+    vehicle.traverseVisible(collect)
+    bounds.setFromCenterAndSize(vehicle.position,extent)
   }
   function pick(raycaster) {
     const {ray} = raycaster
     if (!ray.intersectBox(bounds,point) || point.distanceToSquared(ray.origin)>100) return null
-    raycaster.far = 10
-    // Intersect the painted panels themselves, including the moving plate
-    // and handle. The closest opaque surface blocks the opposite door.
-    const hit = raycaster.intersectObjects(meshes,false)[0]
+    // Match Mesh.raycast for these rigid, single-material surfaces, but
+    // stop at the closest hit without allocating UVs, faces or hit lists.
+    // The hidden high-res source remains the picking surface at every LOD.
+    let hit, distanceSq = 100
+    for (const mesh of meshes) {
+      const g = mesh.geometry, boxes = runs.get(g)
+      local.copy(ray).applyMatrix4(inverse.copy(mesh.matrixWorld).invert())
+      if (!local.intersectsBox(g.boundingBox)) continue
+      const pos = g.attributes.position, index = g.index?.array, side = mesh.material.side
+      for (let i=0, count=boxes?.length ?? 1;i<count;i++) {
+        if (boxes && !local.intersectsBox(boxes[i])) continue
+        const end = boxes ? Math.min(index.length,(i+1)*runSize) : index?.length ?? pos.count
+        for (let k=i*runSize;k<end;k+=3) {
+          a.fromBufferAttribute(pos,index ? index[k] : k)
+          b.fromBufferAttribute(pos,index ? index[k+1] : k+1)
+          c.fromBufferAttribute(pos,index ? index[k+2] : k+2)
+          const found = side === THREE.BackSide ? local.intersectTriangle(c,b,a,true,point) :
+            local.intersectTriangle(a,b,c,side !== THREE.DoubleSide,point)
+          if (!found) continue
+          const d = point.applyMatrix4(mesh.matrixWorld).distanceToSquared(ray.origin)
+          if (d<distanceSq) { hit = mesh; distanceSq = d }
+        }
+      }
+    }
     if (!hit) return null
     for (const barrier of barriers) {
-      if (ray.intersectBox(barrier,point) && point.distanceTo(ray.origin)<hit.distance) return null
+      if (ray.intersectBox(barrier,point) && point.distanceToSquared(ray.origin)<distanceSq) return null
     }
-    for (let node=hit?.object;node;node=node.parent) {
+    for (let node=hit;node;node=node.parent) {
       const name = node.userData.panel
-      if (!name) continue
-      const open = !assembly.targets[name]
-      return {
-        label:(open ? 'Open ' : 'Close ')+labels[name],
-        activate() {
-          assembly.set(name,open)
-          valid = false
-          onChange()
-        },
-      }
+      if (name) return actions.get(name)[assembly.targets[name] ? 0 : 1]
     }
     return null
   }
@@ -116,7 +180,8 @@ function panelPicker(vehicle,assembly,blockers,onChange) {
   }
 }
 
-export function buildLevel(renderer,sound) {
+export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2) {
+  await stage('Building the parking bay', 40)
   const scene = new THREE.Scene()
   scene.name = 'B1'
   scene.background = new THREE.Color(0x33383a)
@@ -124,12 +189,18 @@ export function buildLevel(renderer,sound) {
   const neighbors = buildNeighbors(scene)
   // Freeze the shell and neighboring cars in place before adding Pearl.
   scene.updateMatrixWorld(true)
-  scene.traverse(part => { part.matrixAutoUpdate = false })
+  scene.traverse(part => {
+    part.matrixAutoUpdate = part.matrixWorldAutoUpdate = false
+    if (part.isInstancedMesh) part.computeBoundingSphere()
+    else if (part.geometry && !part.geometry.boundingSphere) part.geometry.computeBoundingSphere()
+  })
   const beginTransforms = prepareTransforms(scene)
   const obstacles = [...room.obstacles,...neighbors.obstacles,{x:0,z:centerZ,w:1.91,d:4.62}]
   const stops = doorStops(obstacles)
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
-  const {body,updateDashboard} = makePearl()
+  await stage('Preparing the RAV4', 62)
+  const {body,updateDashboard} = makePearl(low)
+  await stage('Fitting wheels and panels', 76)
   const vehicle = new THREE.Group()
   const preset = buildPresets[0]
   vehicle.name = preset.name
@@ -140,34 +211,59 @@ export function buildLevel(renderer,sound) {
   const pose = rig(body)
   const assembly = createPanels()
   const mirrors = createMirrors(body,scene,renderer)
+  const targets = []
+  body.traverse(o=>{
+    if (o.material?.name!=='rear-facing-mirror') return
+    const target = o.material.uniforms.reflection.value.renderTarget
+    targets.push({target,width:target.width,height:target.height})
+  })
+  let mirrorScale = 1
   makeBodyPaint(body,mirrors.invalidate).setPaint(preset.build.paint)
   const ignition = parkedHybrid(scene,body,updateDashboard,room.floor,sound,reduced)
   let moving = false
   const detail = parkingDetail(vehicle)
+  const sight = garageSight(vehicle,neighbors.parked)
   const blockers = [...room.obstacles.filter(o=>o.d>.55),...neighbors.obstacles]
   const picker = panelPicker(vehicle,assembly,blockers,()=>{
     moving = true
     sound.click()
   })
-  lightBay(scene,renderer)
+  await stage('Lighting the garage', 85)
+  const lighting = lightBay(scene,renderer,tier)
+  // The avatar subsequently joins B1 but is owned by the apartment.
+  const roots = scene.children.slice()
+  function dispose() {
+    ignition.stop()
+    detail.dispose()
+    mirrors.dispose()
+    lighting.dispose()
+    disposeRooms(...roots)
+  }
   function arrive() {
     ignition.start()
     assembly.closeImmediately(allPanels)
     pose(assembly.positions)
     moving = true
-    picker.refresh()
   }
-  function update(camera,player,dt) {
+  function update(camera,player,dt,low=false,tier=low ? 1 : 2) {
+    const scale = tier===0 ? .125 : low ? .25 : 1
+    if (scale!==mirrorScale) {
+      mirrorScale = scale
+      lighting.update(tier)
+      for (const {target,width,height} of targets) target.setSize(width*scale,height*scale)
+      mirrors.invalidate()
+    }
+    const moved = moving
     if (moving) {
       moving = assembly.step(performance.now())
       pose(assembly.positions)
       stops(assembly.positions,player)
       camera.position.x = player.x
-      picker.refresh()
     }
-    detail(player)
+    sight.update(camera)
+    if ((sight.car && detail(player,low,tier)) || moved) picker.refresh()
     const angle = Math.atan2(player.x,player.z-centerZ)
-    ignition.update(dt,angle,renderer.domElement.height)
+    ignition.update(dt,angle,renderer.domElement.height,sight.car,sight.exhaust)
   }
   function draw(camera,avatar) {
     beginTransforms()
@@ -184,17 +280,19 @@ export function buildLevel(renderer,sound) {
       const visible = avatar.visible
       avatar.visible = false
       try {
-        mirrors.update(camera,assembly.positions,false,false,false)
+        if (sight.car) mirrors.update(camera,assembly.positions,false,false,false)
       } finally {
         avatar.visible = visible
       }
+      sight.apply()
       renderer.render(scene,camera)
     } finally {
+      sight.restore()
       renderer.setRenderTarget(null)
       renderer.toneMapping = tone
       renderer.toneMappingExposure = exposure
       renderer.shadowMap.needsUpdate = shadow
     }
   }
-  return { scene, obstacles, arrive, leave:ignition.stop, update, draw, hit:picker.hit, get moving() { return moving || ignition.starting } }
+  return { scene, obstacles, arrive, dispose, leave:ignition.stop, update, draw, hit:picker.hit, get moving() { return moving || ignition.starting } }
 }

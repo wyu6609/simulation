@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { windowCache } from './windowCache.js'
 import { bedroom } from '../bedroomLayout.js'
 
 // Project the full wall of glass to a conservative scissor rectangle. Clip
@@ -43,7 +44,8 @@ export function createWindowPass(renderer, scene, exterior) {
   const far = new THREE.PerspectiveCamera(58, 1, 6, 16000)
   const rect = new THREE.Vector4()
   const size = new THREE.Vector2()
-  return camera => {
+  let cache
+  function renderWindow(camera) {
     renderer.getDrawingBufferSize(size)
     windowRect(camera, size.x, size.y, rect)
     if (!rect.z || !rect.w) return renderer.render(scene, camera)
@@ -57,10 +59,18 @@ export function createWindowPass(renderer, scene, exterior) {
     const bake = renderer.shadowMap.needsUpdate
     const backdrop = scene.background
     try {
+      renderer.shadowMap.needsUpdate = false
+      const hudson = exterior.getObjectByName('Hudson')
+      if (hudson?.userData.lowPower || hudson?.userData.tier===2) cache ??= windowCache(hudson)
+      else if (cache) {
+        cache.dispose()
+        cache = null
+      }
+      const reusable = cache?.prepare(renderer, exterior, camera, size, rect)
       renderer.setScissor(rect)
       renderer.setScissorTest(true)
-      renderer.shadowMap.needsUpdate = false
-      renderer.render(exterior, far)
+      if (reusable) cache.draw(renderer)
+      else renderer.render(exterior, far)
     } finally {
       renderer.setScissorTest(false)
       renderer.shadowMap.needsUpdate = bake
@@ -77,4 +87,10 @@ export function createWindowPass(renderer, scene, exterior) {
       renderer.autoClear = true
     }
   }
+  renderWindow.dispose = () => {
+    exterior.getObjectByName('Hudson')?.userData.disposeReflection?.()
+    cache?.dispose()
+    cache = null
+  }
+  return renderWindow
 }

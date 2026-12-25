@@ -50,7 +50,10 @@ export function setupControls({
   const carry = createCarry(camera, pets.cats, obstacles, panels.map(({ pocket }) => pocket), sound)
   const catPositions = carry.positions
   const landingLabel = putDown.querySelector('span')
-  const stick = { x: 0, y: 0, id: null }
+  const promptLabel = restButton.querySelector('span')
+  const promptIcon = restButton.querySelector('path')
+  const thumb = joy.firstElementChild
+  const stick = { x: 0, y: 0, id: null, dirty: false }
   const gait = { steps: 0, pace: 0, stride: 0 }
   let walking = false,
     resting = null,
@@ -88,6 +91,7 @@ export function setupControls({
   }
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
+  const hits = []
   const lastAim = new THREE.Quaternion()
   const lastPosition = new THREE.Vector3()
   let checkPanel = true, panelInMotion = false, aimDelay = 0
@@ -113,11 +117,18 @@ export function setupControls({
   const hitTargets = [desk.screen, desk.glass, ...pets.cats.map((cat) => cat.root), tub, ...doors.map(door => door.panel)]
   let tubOpen = false, tubProgress = 0
   const touch = window.matchMedia('(pointer: coarse)')
-  function resize(aspect) {
+  // Read layout only at startup / resize. A fast drag can otherwise force
+  // synchronous layout after every update of the joystick or action prompt.
+  let viewWidth = view.clientWidth, viewHeight = view.clientHeight
+  let lookScale = 0
+  function resize(aspect, width = viewWidth, height = viewHeight) {
+    viewWidth = width
+    viewHeight = height
+    lookScale = 3.8 / Math.max(590, Math.min(1350, width))
     if (stick.id !== null) stopStick()
     camera.aspect = aspect
     const narrow = clamp((1.65 - aspect) / 1.2, 0, 1)
-    const mobile = touch.matches || view.clientWidth <= 680 || view.clientHeight <= 510 || aspect < 1
+    const mobile = touch.matches || width <= 680 || height <= 510 || aspect < 1
     // Fit the curved edges with the lens. Rotating a phone must not
     // change the distance from the seated shoulders to the keyboard.
     const { geometry } = desk.screen
@@ -144,7 +155,8 @@ export function setupControls({
   function stopStick() {
     stick.id = null
     stick.x = stick.y = 0
-    joy.firstElementChild.style.transform = ''
+    stick.dirty = false
+    if (thumb.style.transform) thumb.style.transform = ''
   }
   function clear() {
     hover = null
@@ -165,10 +177,15 @@ export function setupControls({
   }
   // A tap may land off the crosshair. Project the tap onto exactly the
   // same panel and apply the same height and reach tests as the F prompt.
+  const tapAim = {}
   function hitsExit({ direction }) {
-    return canExit() && direction.z > 0 && atFrontDoor({
-      ...player, yaw: Math.atan2(-direction.x, -direction.z), pitch: Math.asin(direction.y),
-    })
+    if (!canExit() || direction.z <= 0) return false
+    tapAim.x = player.x
+    tapAim.y = player.y
+    tapAim.z = player.z
+    tapAim.yaw = Math.atan2(-direction.x, -direction.z)
+    tapAim.pitch = Math.asin(direction.y)
+    return atFrontDoor(tapAim)
   }
   function locationLabel(inGarage) {
     byId('floor').textContent = inGarage ? 'B1' : 'Floor 38'
@@ -399,6 +416,7 @@ export function setupControls({
   window.addEventListener('keyup', (e) => keys.delete(e.code))
 
   function look(x, y) {
+    if (!x && !y) return
     const speed = Number(sensitivity.value)
     if (inspectingPC) return pcView.turn(x * speed, y * speed)
     player.yaw -= x * speed
@@ -438,7 +456,7 @@ export function setupControls({
   }
   function hit(x, y) {
     if (garage.busy || transition || restMotion || carry.busy || inspectingPC) return null
-    cursor.set((x / view.clientWidth) * 2 - 1, 1 - (y / view.clientHeight) * 2)
+    cursor.set((x / viewWidth) * 2 - 1, 1 - (y / viewHeight) * 2)
     ray.setFromCamera(cursor, camera)
     ray.far = Infinity
     if (garage.active) return garage.hit(ray)
@@ -450,23 +468,29 @@ export function setupControls({
       if (lamp) return lamp
     }
     ray.far = 3.75
-    const found = ray.intersectObjects(hitTargets, true)[0]
+    const found = ray.intersectObjects(hitTargets, true, hits)[0]
+    hits.length = 0
     if (!found) return null
     // Block interaction through walls, the chair or other opaque furnishings.
     ray.far = found.distance - 0.005
     if (walking || found.object === desk.glass) {
       for (const mesh of blockers) {
-        if (mesh.visible && mesh.parent.visible && ray.intersectObject(mesh, false).length) return null
+        if (mesh.visible && mesh.parent.visible && ray.intersectObject(mesh, false, hits).length) {
+          hits.length = 0
+          return null
+        }
       }
     }
     if (found.object === desk.glass) return !carry.cat && !resting && found.distance < 2.2 ? desk.glass : null
     if (found.object === desk.screen) return resting || carry.cat ? null : desk.screen
     let obj = found.object
     while (obj.parent && !hitTargets.includes(obj)) obj = obj.parent
-    const door = doors.find(({ panel }) => obj === panel)
-    if (door) return walking && !resting && found.distance < 1.46 && door.pocket.canToggle(player, catPositions) ? door : null
+    for (const door of doors) {
+      if (door.panel === obj) return walking && !resting && found.distance < 1.46 && door.pocket.canToggle(player, catPositions) ? door : null
+    }
     if (obj === tub) return walking && !resting && player.x > 5.02 && player.z > 5.17 && found.distance < 2.3 ? tub : null
-    return pets.cats.find((cat) => cat.root === obj)
+    for (const cat of pets.cats) if (cat.root === obj) return cat
+    return null
   }
   view.addEventListener('pointerleave', () => {
     hover = null
@@ -488,11 +512,12 @@ export function setupControls({
     if (e.pointerId !== drag.id) return
     const dx = e.clientX - drag.x,
       dy = e.clientY - drag.y
-    if (!drag.moved && Math.hypot(dx, dy) < 5) return
-    drag.moved = true
-    view.classList.remove('action')
-    const factor = 3.8 / Math.max(590, Math.min(1350, view.clientWidth))
-    look(dx * factor, dy * factor)
+    if (!drag.moved) {
+      if (Math.hypot(dx, dy) < 5) return
+      drag.moved = true
+      view.classList.remove('action')
+    }
+    look(dx * lookScale, dy * lookScale)
     drag.x = e.clientX
     drag.y = e.clientY
   })
@@ -524,9 +549,9 @@ export function setupControls({
   }
   const stickMove = (e) => {
     if (e.pointerId !== stick.id) return
+    const { x, y } = stick
     steer(stick, e.clientX - stick.cx, e.clientY - stick.cy)
-    const radius = stick.radius
-    joy.firstElementChild.style.transform = 'translate(' + stick.x * radius + 'px,' + stick.y * radius + 'px)'
+    if (stick.x !== x || stick.y !== y) stick.dirty = true
   }
   // A quick joystick release can start Chromium's fling gesture, swallowing
   // the next button click even with touch-action: none. Keep pointer capture
@@ -583,17 +608,23 @@ export function setupControls({
       if (target) {
         restButton.classList.toggle('pickup', target.id === 'cat')
         restButton.classList.toggle('cabinet', target.id === 'cabinet' || target.id === 'closet' || target.id === 'fridge' || target.id === 'car')
-        restButton.querySelector('span').textContent = target.label
-        restButton.querySelector('path').setAttribute('d', restIcons[target.id])
+        if (promptLabel.textContent !== target.label) promptLabel.textContent = target.label
+        if (promptIcon.getAttribute('d') !== restIcons[target.id]) promptIcon.setAttribute('d', restIcons[target.id])
       }
-      restButton.hidden = !target
+      if (restButton.hidden !== !target) restButton.hidden = !target
     }
   }
   function update(dt) {
     if (garage.busy) return
+    // Input may arrive much faster than the display. Publish only the
+    // final thumb position, once per frame, without quantizing steering.
+    if (stick.dirty) {
+      thumb.style.transform = 'translate(' + stick.x * stick.radius + 'px,' + stick.y * stick.radius + 'px)'
+      stick.dirty = false
+    }
     if (!garage.active) updateApartment(dt)
     if (inspectingPC) {
-      if (!manual.open) look(axis('ArrowRight', 'ArrowLeft') * dt * 1.4, axis('ArrowDown', 'ArrowUp') * dt)
+      if (keys.size && !manual.open) look(axis('ArrowRight', 'ArrowLeft') * dt * 1.4, axis('ArrowDown', 'ArrowUp') * dt)
       pcView.apply(camera)
       return
     }
@@ -604,18 +635,21 @@ export function setupControls({
       hover = null
     }
     if (!manual.open && !computer.zoomed && !carry.busy) {
-      look(axis('ArrowRight', 'ArrowLeft') * dt * 1.9, axis('ArrowDown', 'ArrowUp') * dt * 1.4)
+      if (keys.size) look(axis('ArrowRight', 'ArrowLeft') * dt * 1.9, axis('ArrowDown', 'ArrowUp') * dt * 1.4)
       if (walking && !resting && !restMotion && !transition) {
-        const forward = axis('KeyW', 'KeyS') - stick.y
-        const side = axis('KeyD', 'KeyA') + stick.x
-        const speed = (dt * walkSpeed) / Math.max(1, Math.hypot(forward, side))
-        const sin = Math.sin(player.yaw),
-          cos = Math.cos(player.yaw)
-        const { x, z } = player
-        movePlayer(player, (side * cos - forward * sin) * speed, (-forward * cos - side * sin) * speed, garage.active ? garage.obstacles : obstacles)
-        const walked = Math.hypot(x - player.x, z - player.z)
-        distance += walked
-        advanceGait(gait, walked, dt)
+        const forward = (keys.size ? axis('KeyW', 'KeyS') : 0) - stick.y
+        const side = (keys.size ? axis('KeyD', 'KeyA') : 0) + stick.x
+        let walked = 0
+        if (forward || side) {
+          const speed = (dt * walkSpeed) / Math.max(1, Math.hypot(forward, side))
+          const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw)
+          const { x, z } = player
+          movePlayer(player, (side * cos - forward * sin) * speed, (-forward * cos - side * sin) * speed,
+            garage.active ? garage.obstacles : obstacles)
+          walked = Math.hypot(x - player.x, z - player.z)
+          distance += walked
+        }
+        if (walked || gait.pace || gait.stride) advanceGait(gait, walked, dt)
       }
     }
     if (!garage.active) updateApartmentPrompt(dt)
@@ -635,11 +669,13 @@ export function setupControls({
       camera.position.set(player.x, player.y + offset, player.z)
       if (!walking) {
         const yaw = deskSwivel(Math.atan2(Math.sin(player.yaw), Math.cos(player.yaw)))
-        desk.cushion.rotation.y = yaw
+        if (desk.cushion.rotation.y !== yaw) desk.cushion.rotation.y = yaw
         camera.position.x = deskChair.x - seatedEyeOffset * Math.sin(yaw)
         camera.position.z = deskChair.z - seatedEyeOffset * Math.cos(yaw)
       }
-      camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ')
+      if (camera.rotation.x !== player.pitch || camera.rotation.y !== player.yaw || camera.rotation.z !== 0) {
+        camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ')
+      }
       // Leave room for both sleeves in portrait when looking down.
       let fov = walking ? baseFov + 11 * portrait * down : lerp(baseFov, 70 + 18 * portrait, down)
       if (carry.cat) {
@@ -653,8 +689,9 @@ export function setupControls({
           pose.disabled = true
           window.setTimeout(() => { pose.disabled = false }, 400)
         } else if (!carry.busy) {
-          if (landingLabel.textContent !== carry.action) landingLabel.textContent = carry.action
-          if (putDown.disabled === carry.canPlace) putDown.disabled = !carry.canPlace
+          const { action, canPlace } = carry
+          if (landingLabel.textContent !== action) landingLabel.textContent = action
+          if (putDown.disabled === canPlace) putDown.disabled = !canPlace
         }
       }
       if (camera.fov !== fov) {
@@ -664,7 +701,7 @@ export function setupControls({
     }
     if (garage.active) updateGaragePrompt(dt)
   }
-  resize(view.clientWidth / view.clientHeight)
+  resize(viewWidth / viewHeight)
   const initial = new URLSearchParams(location.search).get('view')
   if (initial === 'pc') togglePC()
   else if (initial === 'garage') enterGarage()

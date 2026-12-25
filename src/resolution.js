@@ -1,8 +1,20 @@
 // Change the WebGL drawing buffer only. The camera, HUD and the desktop
 // browser on the monitor always use the full CSS viewport.
-export function bufferSize(width, height, dpr, touch, quality) {
-  const budget = touch ? 850_000 : 1_670_000
-  const scale = quality * Math.min(dpr, Math.sqrt(budget / (width * height)), touch ? 1.45 : 1)
+const mobile = {
+  'ultra-low': { cap:.87, budget:245_000 },
+  low:    { cap:1,    budget:440_000 },
+  medium: { cap:1.22, budget:640_000 },
+  high:   { cap:1.45, budget:850_000 },
+}
+const desktop = {
+  'ultra-low': { cap:.8, budget:465_000 },
+  low: { cap:1, budget:880_000 },
+  medium: { cap:1, budget:1_400_000 },
+  high: { cap:1, budget:1_670_000 },
+}
+export function bufferSize(width, height, dpr, touch, quality, preset = touch ? 'medium' : 'high') {
+  const { budget, cap } = (touch ? mobile : desktop)[preset]
+  const scale = Math.min(2, quality * Math.min(dpr, Math.sqrt(budget / (width * height)), cap))
   return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))]
 }
 
@@ -49,32 +61,39 @@ export function createFrameClock(touch = false) {
 // mirror visit). Ignore the period immediately following a resize or resume.
 export function createResolution(touch) {
   let percent = 100
-  let warmup, frames, elapsed, fast, slow
+  let warmup, frames, elapsed, fast, slow, headroom
   function reset() {
     warmup = 0.45
-    frames = elapsed = fast = slow = 0
+    frames = elapsed = fast = slow = headroom = 0
   }
   reset()
-  function sample(dt) {
+  function sample(dt, preset = 'medium') {
     if (dt <= 0) return false
     if (warmup > 0) {
       warmup -= dt
       return false
     }
     frames++
+    if (dt < .021) headroom++
     elapsed += Math.min(dt, 0.12)
     // Protect struggling devices before the normal sampling window fills.
     // One shader compile, tab switch or isolated dropped frame cannot trip it.
     slow = dt > 0.045 ? slow + 1 : 0
     if (slow < 8 && (elapsed < 1.5 || frames < 16)) return false
     const fps = frames / elapsed
-    frames = elapsed = 0
-    // Require more headroom to raise the resolution than to maintain it.
-    // Leave 30 Hz devices at full resolution when they're keeping pace.
-    fast = fps > 51 ? fast + 1 : 0
+    // An iPhone in Low Power Mode may only deliver 30 Hz. Look for
+    // evidence of faster frames before spending resolution on a 60 Hz
+    // target. Idle and portfolio-reader frames never enter this sampler.
+    const active60 = headroom >= 4 || fps > 34
+    frames = elapsed = headroom = 0
+    fast = fps > (touch ? 57 : 51) ? fast + 1 : 0
     let next = percent
     if (slow >= 8 || fps < (touch ? 28 : 25)) {
-      next = Math.max(touch ? 68 : 82, percent - (touch ? 16 : 9))
+      const floor = touch ? (preset === 'low' || preset === 'ultra-low' ? 58 : 68) : 82
+      if (percent > floor) next = Math.max(floor, percent - (touch ? 16 : 9))
+    } else if (touch && active60 && fps < (preset==='high' ? 46 : 53)) {
+      const floor = preset==='high' ? 88 : preset==='medium' ? 82 : 76
+      if (percent > floor) next = Math.max(floor,percent-9)
     } else if (fast >= 2) {
       next = Math.min(100, percent + (touch ? 8 : 9))
     }
@@ -83,5 +102,5 @@ export function createResolution(touch) {
     reset()
     return true
   }
-  return { reset, sample, get quality() { return percent / 100 } }
+  return { reset, restart() { percent = 100; reset() }, sample, get quality() { return percent / 100 } }
 }

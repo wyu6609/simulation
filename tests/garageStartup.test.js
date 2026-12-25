@@ -117,3 +117,19 @@ test('B1 shares the mute switch and never plays a late cue after returning upsta
   audio.stop()
   assert.ok(stopped.includes('stop.mp3'))
 })
+
+test('looking away skips the instrument display and hidden vapor until the tailpipe returns',()=>{
+  const {ignition,dash,vapor} = setup(false)
+  ignition.start()
+  ignition.update(8,0,900,true,true)
+  ignition.update(.1,0,900,true,true)
+  assert.ok(vapor.visible)
+  const count = dash.length
+  ignition.update(.15,0,900,false,false)
+  assert.equal(dash.length,count)
+  assert.equal(vapor.visible,false)
+  ignition.update(.1,0,900,true,true)
+  assert.ok(vapor.frustumCulled && vapor.visible)
+  assert.ok(vapor.geometry.boundingSphere.radius > 1)
+  assert.equal(dash.length,count+1)
+})

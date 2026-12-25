@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { vestibule, lobbyFinishes } from './vestibule.js'
 import { aggregate, bays, concrete, dividers, epoxy, lightsX, lightsZ, signs } from './architecturalSurfaces.js'
 
@@ -6,105 +7,120 @@ const ivory = 0xe3e1d9, charcoal = 0x343b43, amber = 0xeab239
 const iron = 0x222934, zinc = 0xadb7bd, rubber = 0x171a1f, fire = 0xad392e
 const half = Math.PI/2
 
-// Reuse unit primitives. Positions, concrete UVs, local ambient contact
-// and colors go directly into a single indexed batch per finish.
+// Boxes face the standing viewer. Flip the open side toward the floor
+// on stops, trim and column guards, and toward the slab on ceiling work.
+function openBox() {
+  const g = new T.BoxGeometry()
+  const top = g.groups[2], index = Array.from(g.index.array)
+  index.splice(top.start,top.count)
+  g.clearGroups()
+  g.setIndex(index)
+  return g
+}
+
+// The unit collar is shared by pipe fittings, sprinkler heads and bollards.
+// A ring fan needs neither duplicated centres nor seams on its two caps.
+function collar() {
+  const sides = 8
+  const g = new T.CylinderGeometry(1,1,1,sides)
+  const index = Array.from(g.index.array.slice(0,g.groups[0].count))
+  for (const group of g.groups.slice(1)) {
+    const first = g.index.getX(group.start)
+    const bottom = g.attributes.normal.getY(first)<0
+    const base = bottom ? first-1 : first
+    for (let i=1;i<sides-1;i++) {
+      if (bottom) index.push(base,base+i+1,base+i)
+      else index.push(base,base+i,base+i+1)
+    }
+  }
+  g.clearGroups()
+  g.setIndex(index)
+  g.deleteAttribute('uv')
+  return g
+}
+
+// Store placements, not transformed copies of every fixture. Upper and
+// lower columns share one concrete prototype. Box and round fixtures use
+// the same brushed metal shader with one byte per instance for paint.
 function workshop(scene,grain) {
   const materials = {
     stone: concrete(grain),
-    black: new T.MeshStandardMaterial({vertexColors:true,roughness:.69,metalness:.13}),
-    metal: new T.MeshStandardMaterial({vertexColors:true,roughness:.34,metalness:.62}),
-    lamp: new T.MeshBasicMaterial({vertexColors:true,toneMapped:false}),
+    metal: new T.MeshStandardMaterial({roughness:.34,metalness:.62}),
+    lamp: new T.MeshBasicMaterial({color:0xfaffff,toneMapped:false}),
     glass: new T.MeshStandardMaterial({color:0x9cbbcb,metalness:.21,roughness:.17,transparent:true,opacity:.25,depthWrite:false}),
     sign: signs(),
   }
   lobbyFinishes(materials,grain)
-  const cube = new T.BoxGeometry()
-  const disc = new T.CylinderGeometry(1,1,1,10)
-  const fitting = new T.CylinderGeometry(1,1,1,8)
-  const pipe = new T.CylinderGeometry(1,1,1,10,1,true)
-  const plane = new T.PlaneGeometry()
+  const stone = [], metal = [], pipes = [], lights = [], atlas = []
+  const matrix = new T.Matrix4(), rotation = new T.Euler(), scale = new T.Vector3()
   const color = new T.Color()
-  const matrix = new T.Matrix4(), euler = new T.Euler()
-  const p = new T.Vector3(), n = new T.Vector3()
-  const groups = new Map()
-  const remap = new Int16Array(128)
-  function stamp(g,k,x,y,z,w,h,d,c,rx=0,ry=0,rz=0,index=0) {
-    if (!groups.has(k)) groups.set(k,{points:[],normals:[],colors:[],uv:[],faces:[]})
-    const {points,normals,colors,uv,faces} = groups.get(k)
-    const attrs = g.attributes
-    const rotation = rx || ry || rz
-    if (rotation) matrix.makeRotationFromEuler(euler.set(rx,ry,rz))
-    color.set(c)
-    for(let i=0;i<attrs.position.count;i++) {
-      p.fromBufferAttribute(attrs.position,i)
-      n.fromBufferAttribute(attrs.normal,i)
-      p.set(p.x*w,p.y*h,p.z*d)
-      if (rotation) {
-        p.applyMatrix4(matrix)
-        n.applyMatrix4(matrix)
-      }
-      p.x+=x
-      p.y+=y
-      p.z+=z
-      // A standing camera remains inside the bay. Strip invisible
-      // horizontal caps and outward wall faces from the merged geometry.
-      const flat = g===cube || Math.abs(attrs.normal.getY(i))>.999
-      if (flat && ((n.y>.999 && p.y>1.9) || (n.y<-.999 && p.y<1.3) ||
-          (n.z>.999 && p.z>7.64) || (n.z<-.999 && p.z<-7.98) ||
-          (Math.abs(n.x)>.999 && n.x*p.x>9.98))) {
-        remap[i]=-1
-        continue
-      }
-      remap[i]=points.length/3
-      points.push(p.x,p.y,p.z)
-      if(k==='sign') {
-        const u = attrs.uv.getX(i), v = attrs.uv.getY(i)
-        const span = index===0 ? 107 : index>=3 ? 142 : 252
-        uv.push((index%2*512+256+(2*u-1)*span)/1024,1-(Math.floor(index/2)*128+125-122*v)/512)
-        continue
-      }
-      if(k!=='lamp') normals.push(n.x,n.y,n.z)
-      if(k==='stone') uv.push((p.x+p.z)*.53,(p.y+p.z*Math.abs(n.y))*.53)
-      if(k==='glass') continue
-      const edge = Math.max(0,1-Math.min(p.y,3.15-p.y)/.84)
-      const ambient = k==='lamp' ? 1 : (.99-.39*edge)*(.92+.08*n.y)
-      colors.push(color.r*ambient,color.g*ambient,color.b*ambient)
+  function place(list,x,y,z,w,h,d,c,k,rx=0,ry=0,rz=0) {
+    matrix.makeRotationFromEuler(rotation.set(rx,ry,rz,'YXZ')).scale(scale.set(w,h,d)).setPosition(x,y,z)
+    list.push({transform:matrix.clone(),color:c,painted:k==='black'})
+  }
+  function add(mesh,name) {
+    mesh.name = 'B1 '+name
+    mesh.matrixAutoUpdate = false
+    scene.add(mesh)
+  }
+  function instances(list,name,g,m) {
+    const mesh = new T.InstancedMesh(g,m,list.length)
+    mesh.receiveShadow = m===materials.stone
+    const paint = m===materials.metal ? new T.InstancedBufferAttribute(new Uint8Array(list.length),1) : null
+    for (let i=0;i<list.length;i++) {
+      const item = list[i]
+      mesh.setMatrixAt(i,item.transform)
+      if (list!==lights) mesh.setColorAt(i,color.set(item.color))
+      if (paint) paint.setX(i,Number(item.painted))
     }
-    const indices=g.index.array
-    for (let i=0;i<indices.length;i+=3) {
-      const a=remap[indices[i]], b=remap[indices[i+1]], c=remap[indices[i+2]]
-      if (a>=0 && b>=0 && c>=0) faces.push(a,b,c)
+    if (paint) g.setAttribute('painted',paint)
+    add(mesh,name)
+  }
+
+  // Small elevator indicators and wall lights share the unlit sign atlas.
+  // The top-left white swatch lies outside all sign rectangles.
+  function unlit(g,c) {
+    g.deleteAttribute('normal')
+    const uv = g.attributes.uv, rgb = new T.Uint16BufferAttribute(new Uint16Array(uv.count*3),3,true)
+    color.set(c ?? 0xffffff)
+    for (let i=0;i<uv.count;i++) {
+      if (c!==undefined) uv.setXY(i,.0625,.875)
+      rgb.setXYZ(i,color.r,color.g,color.b)
     }
+    g.setAttribute('color',rgb)
+    atlas.push(g)
   }
   function box(x,y,z,w,h,d,c,k='stone',ry=0) {
-    stamp(cube,k,x,y,z,w,h,d,c,0,ry)
+    if (k==='glass') {
+      add(new T.Mesh(new T.BoxGeometry(w,h,d).translate(x,y,z),materials.glass),'glass')
+    } else if (k==='lamp') {
+      unlit(new T.BoxGeometry(w,h,d).rotateY(ry).translate(x,y,z),c)
+    } else {
+      place(k==='stone' ? stone : metal,x,y,z,w,h,d,c,k,y<1.62 ? Math.PI : 0,ry)
+    }
   }
   function cylinder(x,y,z,r,l,c,k='metal',axis='y') {
-    const shape = l>=3.15 ? pipe : r<.1 && y>2.6 ? fitting : disc
-    stamp(shape,k,x,y,z,r,l,r,c,axis==='z' ? half : 0,0,axis==='x' ? half : 0)
+    const rx = axis==='z' ? half : 0, rz = axis==='x' ? half : 0
+    if (k==='lamp') unlit(new T.CylinderGeometry(r,r,l,8).rotateX(rx).rotateZ(rz).translate(x,y,z),c)
+    else place(pipes,x,y,z,r,l,r,c,k,rx,0,rz)
   }
   function sign(index,x,y,z,w,h,yaw=0) {
-    stamp(plane,'sign',x,y,z,w,h,1,ivory,0,yaw,0,index)
+    const g = new T.PlaneGeometry(w,h).rotateY(yaw).translate(x,y,z)
+    const uv = g.attributes.uv, span = index===0 ? 107 : index>=3 ? 142 : 252
+    for (let i=0;i<uv.count;i++) {
+      const u = uv.getX(i), v = uv.getY(i)
+      uv.setXY(i,(index%2*512+256+(2*u-1)*span)/1024,1-(Math.floor(index/2)*128+125-122*v)/512)
+    }
+    unlit(g)
   }
   function bake() {
-    for(const [name,{points,normals,colors,uv,faces}] of groups) {
-      const g = new T.BufferGeometry()
-      g.setIndex(faces)
-      g.setAttribute('position',new T.Float32BufferAttribute(points,3))
-      if (normals.length) g.setAttribute('normal',new T.Int16BufferAttribute(normals.map(n=>Math.round(n*32767)),3,true))
-      if (colors.length) g.setAttribute('color',new T.Uint16BufferAttribute(colors.map(c=>Math.round(c*65535)),3,true))
-      if (uv.length) g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
-      const mesh = new T.Mesh(g,materials[name])
-      mesh.name='B1 '+name
-      mesh.matrixAutoUpdate=false
-      mesh.receiveShadow=name==='stone'
-      scene.add(mesh)
-    }
-    cube.dispose()
-    disc.dispose()
-    fitting.dispose()
-    pipe.dispose()
-    plane.dispose()
+    instances(stone,'stone',openBox(),materials.stone)
+    instances(metal,'metal',openBox(),materials.metal)
+    instances(pipes,'pipes',collar(),materials.metal)
+    for (const x of lightsX) for (const z of lightsZ) place(lights,x,2.925,z,2.974,.048,.194)
+    instances(lights,'lamp',openBox(),materials.lamp)
+    add(new T.Mesh(mergeGeometries(atlas),materials.sign),'sign')
+    for (const part of atlas) part.dispose()
   }
   return {box,cylinder,sign,bake}
 }
@@ -255,7 +271,6 @@ function overhead({box,cylinder}) {
   for (const x of lightsX) for (const z of lightsZ) {
     for(const s of [-1,1]) box(x+s*1.17,3.094,z,.085,.113,.127,zinc,'metal')
     box(x,2.994,z,3.08,.09,.256,0xd7dfe1,'metal')
-    box(x,2.925,z,2.974,.048,.194,0xfaffff,'lamp')
   }
 }
 

@@ -76,9 +76,9 @@ export function catDetail(mesh, distant) {
       mesh.geometry = far
     }
   }
-  return eye => {
+  return (eye, low = false) => {
     // Hysteresis prevents bobbing and small camera moves switching meshes.
-    const limit = mesh.geometry === far ? 2.5 : 2.9
+    const limit = low ? (mesh.geometry === far ? 1.1 : 1.4) : (mesh.geometry === far ? 2.5 : 2.9)
     if (mesh.geometry === near || mesh.geometry === far) {
       mesh.geometry = eye && mesh.parent.position.distanceToSquared(eye) > limit * limit ? far : near
     }

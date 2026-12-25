@@ -7,6 +7,7 @@ const front = { x: fridge.x, y: 1.62, z: fridge.z - 1.23, yaw: Math.PI, pitch: -
 
 test('both French doors open around their hinges, with bins and photographs attached', () => {
   const unit = createRefrigerator(new THREE.Scene())
+  assert.equal(unit.root.getObjectByName('Modeled groceries'),undefined)
   const { doors, root, light, shelves } = unit
   assert.equal(doors.length, 2)
   assert.ok(doors.every(door => door.parent === root && door.children.length === 2))

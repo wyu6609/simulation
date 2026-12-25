@@ -22,6 +22,7 @@ export function createSkyline(scene, renderer, mobile) {
     windSpeed: { value: 0 },
     phase: { value: new THREE.Vector3() },
     time: { value: 0 },
+    tier: { value: 3 },
     bearing: { value: SUN },
     drift: { value: 0 },
     clouds: { value: 0 },
@@ -57,6 +58,23 @@ export function createSkyline(scene, renderer, mobile) {
     object.matrixWorldAutoUpdate = false
   })
   scene.add(surroundings)
+  // Reprojecting tiers retain old frames. Advance absolute-time traffic,
+  // rotor uploads and weather-dependent reflections only for new captures
+  // or direct draws, always sampling the current simulation time.
+  let report
+  function prepareOutdoor(width,height) {
+    if (!report) return
+    const time = sky.time.value
+    flights(time,report)
+    boats(time,report)
+    renderer.getDrawingBufferSize(sky.resolution.value)
+    capture.refresh(renderer)
+    // Point light radii depend on the actual render target height.
+    if (width) sky.resolution.value.set(width,height)
+    report = null
+  }
+  scene.userData.prepareOutdoor = prepareOutdoor
+  scene.userData.disposeReflection = capture.dispose
   return function update(time, dt, weather, visible = true) {
     const { day, dusk, night, clouds, fog, wind, windSpeed, rain, snow } = weather
     // Time and wind must advance offscreen. Flight and ferry poses are
@@ -68,7 +86,8 @@ export function createSkyline(scene, renderer, mobile) {
     sky.windSpeed.value = windSpeed
     sky.phase.value.set(day, dusk, night)
     sky.time.value = time
-    flights(time, weather)
+    sky.tier.value = scene.userData.tier ?? 3
+    scene.userData.skyTime = time
     sky.clouds.value = clouds
     sky.fog.value = fog
     sky.gloom.value = gloom
@@ -77,8 +96,7 @@ export function createSkyline(scene, renderer, mobile) {
       0.81 * day + 0.69 * dusk + 0.26 * night,
       0.88 * day + 0.68 * dusk + 0.42 * night,
     )
-    renderer.getDrawingBufferSize(sky.resolution.value)
-    capture.refresh(renderer)
-    boats(time, weather)
+    report = weather
+    if (!scene.userData.lowPower && sky.tier.value!==2) prepareOutdoor()
   }
 }

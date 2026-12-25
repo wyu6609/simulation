@@ -1,0 +1,73 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { initialTier, frameBudget } from '../src/frameBudget.js'
+import { disposeRooms } from '../src/disposeRooms.js'
+import { Scene, Mesh, BoxGeometry, MeshBasicMaterial, WebGLRenderTarget } from 'three'
+
+test('tier hints tolerate missing memory, masked renderers and a range of WebGL limits',()=>{
+  assert.equal(initialTier({touch:true,cores:8,memory:4,dpr:2,maxTexture:8192,userAgent:'Android'}),0)
+  assert.equal(initialTier({touch:true,cores:8,renderer:'Adreno (TM) 506'}),0)
+  assert.equal(initialTier({touch:true,cores:6,userAgent:'iPhone OS 16_7'}),1)
+  assert.equal(initialTier({touch:true}),2)
+  assert.equal(initialTier({touch:false,maxTexture:16384}),3)
+  assert.equal(initialTier({touch:true,maxTexture:8192,dpr:3}),1)
+  assert.equal(initialTier({touch:false,maxTexture:4096}),0)
+})
+
+function trace(initial) {
+  const sample = frameBudget()
+  const steps = []
+  let tier = initial
+  function run(count, ms, auto = true, scale = 1) {
+    for (let i=0;i<count;i++) {
+      const step = sample.sample((typeof ms==='function'?ms(i):ms)/1000,tier,3,auto,scale)
+      if (step) steps.push(tier+=step)
+    }
+  }
+  return {sample,steps,run}
+}
+
+test('one shader spike is harmless, sustained pressure walks down and recovery waits',()=>{
+  const {sample,run,steps} = trace(3)
+  run(90,16.67)
+  run(1,700)
+  run(100,16.67)
+  assert.deepEqual(steps,[])
+  run(45,55)
+  assert.deepEqual(steps,[])
+  run(32,55)
+  assert.deepEqual(steps,[2])
+  run(240,55)
+  assert.deepEqual(steps,[2,1,0])
+  run(940,16.67)
+  assert.equal(steps.length,3)
+  run(1580,16.67)
+  assert.deepEqual(steps,[2,1,0,1])
+  assert.ok(Math.abs(sample.average-16.67)<.01)
+  sample.reset()
+  assert.equal(sample.p95,0)
+})
+
+test('rolling p95 sees stutters, manual override holds and capped 30 Hz is stable',()=>{
+  const {steps,run,sample} = trace(2)
+  run(400,1000/30)
+  run(500,55,false)
+  assert.deepEqual(steps,[])
+  sample.reset()
+  run(340,i=>i%10===0 ? 37 : 16)
+  assert.equal(sample.p95,37)
+  assert.ok(sample.average<21)
+  assert.deepEqual(steps,[1])
+  run(3000,16.66,true,.8)
+  assert.equal(steps.length,1)
+})
+
+test('scene disposal releases shared resources and reflection framebuffers exactly once',()=>{
+  const scene = new Scene(), target = new WebGLRenderTarget(32,32)
+  const material = new MeshBasicMaterial({map:target.texture}), geometry=new BoxGeometry()
+  scene.add(new Mesh(geometry,material),new Mesh(geometry,material))
+  let count = 0
+  for (const obj of [material,geometry,target]) obj.addEventListener('dispose',()=>count++)
+  disposeRooms(scene)
+  assert.equal(count,3)
+})

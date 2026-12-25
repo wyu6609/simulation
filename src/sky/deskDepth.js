@@ -40,7 +40,10 @@ export function deskDepth(desk) {
   const mask = new THREE.Mesh(geometry,material)
   mask.name = 'Desk depth mask'
   mask.renderOrder = -1
-  mask.frustumCulled = false
+  // The shader remaps depth past the outdoor near plane. Include that
+  // displacement in the bounds so CPU culling agrees with the projection.
+  geometry.computeBoundingSphere()
+  geometry.boundingSphere.radius += 6
   mask.matrixAutoUpdate = mask.matrixWorldAutoUpdate = false
   return mask
 }

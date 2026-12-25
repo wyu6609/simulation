@@ -98,7 +98,8 @@ export function createLaundryCloset(scene, x, z) {
   root.name = 'Laundry closet'
   root.position.set(x, 0, z)
   root.rotation.y = -Math.PI / 2
-  const stack = createLaundryStack(), leaves = doors(), handles = pulls()
+  const stack = new THREE.Group(), leaves = doors(), handles = pulls()
+  stack.name = 'Laundry stack'
   root.add(frame(), stack, leaves, handles)
   scene.add(root)
 
@@ -108,6 +109,7 @@ export function createLaundryCloset(scene, x, z) {
     const angle = 1.46 * THREE.MathUtils.smoothstep(progress, 0, 1)
     const span = leaf * Math.cos(angle)
     const out = 0.024 + leaf * Math.sin(angle) / 2
+    if (progress > 0 && !stack.children.length) createLaundryStack(stack).updateWorldMatrix(true, true)
     stack.visible = progress > 0
     for (let i = 0; i < 4; i++) {
       const side = i < 2 ? -1 : 1

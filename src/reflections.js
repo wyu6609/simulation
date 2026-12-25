@@ -29,19 +29,16 @@ export function apartmentProbe(scene,renderer,fixtures) {
   panel(0x6b6971,-2.82,1.04,7.2,1.02,2,.82)
   const lamp = panel(0xffdc92,-3.1,1.59,4.91,.48,.46,.48)
   const ceiling = panel(0xfff2dd,0,2.75,5.8,1.7,.08,.45)
-  const generator = new THREE.PMREMGenerator(renderer)
+  let generator
   const position = new THREE.Vector3(0,1.45,4.1)
   let target, lastSun = -1, revision = -1
-  return function update(weather,level) {
+  function update(weather,level) {
     const daylight = weather.day*(1-.52*weather.clouds)+.4*weather.dusk
     scene.environmentIntensity = .19 + daylight*.13
     // Medium retains its filtered probe and varies intensity only. High
     // refreshes on a substantial weather change or a light switch.
-    if (level === 'low') {
-      if (target) {
-        target.dispose()
-        target = scene.environment = null
-      }
+    if (level === 'low' || level === 'ultra-low') {
+      if (target) update.release()
       return
     }
     if (target && (level==='medium' ||
@@ -54,6 +51,7 @@ export function apartmentProbe(scene,renderer,fixtures) {
     const shadow = renderer.shadowMap.needsUpdate
     try {
       renderer.shadowMap.needsUpdate = false
+      generator ??= new THREE.PMREMGenerator(renderer)
       const next = generator.fromScene(room,0,.08,14,{size:64,position})
       next.texture.name = 'Apartment gloss probe'
       scene.environment = next.texture
@@ -63,4 +61,16 @@ export function apartmentProbe(scene,renderer,fixtures) {
       renderer.shadowMap.needsUpdate = shadow
     }
   }
+  update.release = () => {
+    generator?.dispose()
+    generator = null
+    target?.dispose()
+    target = scene.environment = null
+  }
+  update.dispose = () => {
+    update.release()
+    cube.dispose()
+    for (const panel of room.children) panel.material.dispose()
+  }
+  return update
 }

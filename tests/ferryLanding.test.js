@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
+import { ferrySchedule } from '../src/sky/ferrySchedule.js'
 import { createEsplanade } from '../src/sky/esplanade.js'
 
 const river = -120.4
@@ -36,7 +37,7 @@ test('a hinged walk connects the open quay to the covered landing and aft ferry 
     const {path,trip} = people.geometry.attributes
     for (let i=0;i<trip.count;i++) {
       assert.ok(trip.getZ(i)<0)
-      if (trip.getY(i)===0) continue
+      if (trip.getY(i)===0 || trip.getZ(i)===-2) continue
       for (const t of [0,.5,1]) {
         const x = path.getX(i)+t*path.getZ(i), d = -path.getY(i)-t*path.getW(i)
         assert.ok(Math.abs(at(x,d)+.62*T.MathUtils.clamp((d-132)/18,0,1))<.01)
@@ -50,4 +51,39 @@ test('a hinged walk connects the open quay to the covered landing and aft ferry 
     })
     assert.ok(draws<=4 && tris<(mobile ? 1850 : 2000))
   }
+})
+
+test('two commuter lanes cross the aft deck only while its boarding bridge is extended', () => {
+  const sky = { time:{value:0}, phase:{value:new T.Vector3(1,0,0)} }
+  const promenade = createEsplanade(sky,river,[],true)
+  promenade.updateMatrixWorld(true)
+  const deck = promenade.getObjectByName('Gangways, pontoon and boarding canopy')
+  const people = promenade.getObjectByName('Hudson ferry passengers')
+  const { path, trip } = people.geometry.attributes
+  const { plate, time } = people.material.uniforms
+  assert.equal(time,sky.time)
+  assert.equal(Number(people.material.defines.FERRY_PERIOD),ferrySchedule.period)
+  const { x:near, y:far, z:low, w:high } = plate.value
+  const ray = new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0))
+  const exits = [], entries = []
+  for (let i=0;i<trip.count;i++) {
+    if (trip.getZ(i)!==-2) continue
+    const start = trip.getX(i), end = start+1/trip.getY(i)
+    assert.ok(start>=1.5 && end<ferrySchedule.dwell-3)
+    const from = -path.getY(i), to = from-path.getW(i)
+    assert.ok(Math.min(from,to)<near && Math.max(from,to)>far)
+    const group = from>to ? exits : entries
+    group.push({start,end})
+    for (const t of [.01,.5,.99]) {
+      const depth = T.MathUtils.lerp(near,far,t)
+      ray.ray.origin.set(path.getX(i),river+2.5,-depth)
+      const hit = ray.intersectObject(deck,false)[0]
+      assert.ok(Math.abs(hit.point.y-river-2-T.MathUtils.lerp(low,high,t))<.001)
+      // The transfer plate must move with the rails when the boat leaves.
+      assert.ok(deck.geometry.attributes.finish.getW(hit.face.a)>.5)
+    }
+  }
+  assert.equal(entries.length,6)
+  assert.equal(exits.length,6)
+  assert.ok(Math.max(...exits.map(p=>p.end)) < Math.min(...entries.map(p=>p.start)))
 })

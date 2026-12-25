@@ -130,3 +130,18 @@ test('portrait keeps the prompt when a focused floor cat drifts a little off cen
   assert.equal(carry.nearby({ ...side, pitch: 0 }), null)
   assert.equal(carry.nearby(side), null)
 })
+
+test('validating a different clear floor spot leaves the displayed drop target intact', () => {
+  const { cats, carry, tick } = setup(390 / 844)
+  const pickup = aim(trips[0], cats[0].root.position, 0.155)
+  assert.ok(carry.pickUp(pickup, carry.nearby(pickup)))
+  const first = { x: 0, y: 1.62, z: 2.7, yaw: Math.PI, pitch: -1.1 }
+  const second = { ...first, yaw: -Math.PI / 2 }
+  for (let i = 0; i < 20; i++) tick(first)
+  assert.equal(carry.action, 'Put down')
+  assert.ok(!carry.putDown(second))
+  tick(second)
+  assert.equal(carry.action, 'Put down')
+  assert.ok(!carry.putDown(first))
+  assert.ok(carry.putDown(second))
+})

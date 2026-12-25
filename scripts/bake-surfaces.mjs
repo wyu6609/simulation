@@ -9,6 +9,8 @@ import { SRGBColorSpace } from 'three'
 import { createWalnutMaps } from '../src/floor.js'
 import { createTileMaps } from '../src/furnitureMaterial.js'
 import { createGraniteMaps } from '../src/interior.js'
+import { createCompanionMaps } from '../src/companionSurface.js'
+import { createHairMaps } from '../src/companionHair.js'
 import { createShoreMaps } from '../src/surfaceMaps.js'
 
 const dir = mkdtempSync(join(tmpdir(),'simulation-maps-'))
@@ -57,7 +59,7 @@ try {
   } finally {
     await browser.close()
   }
-  for (const make of [createWalnutMaps,createGraniteMaps,createTileMaps,createShoreMaps])
+  for (const make of [createWalnutMaps,createGraniteMaps,createTileMaps,createShoreMaps,createCompanionMaps,createHairMaps])
     Object.values(make()).forEach(bake)
 } finally {
   rmSync(dir,{recursive:true,force:true})

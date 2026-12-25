@@ -16,12 +16,33 @@ The apartment adapts the four models from Pearl Garage’s liftgate view. The up
 
 ## Checking performance
 
-Open **?** and choose **Graphics** to adjust crowd density, shadow resolution and post-processing. The browser remembers the choice. Low skips post-processing, Medium keeps the lighter effects and High adds ambient occlusion and SMAA. Devices without floating-point color buffers use Low.
+At the Jersey City landing, the commuter ferry spends 22 seconds unloading and boarding, sounds its departure horn, then takes 108 seconds across the Hudson. It repeats the stop at the Manhattan terminal and returns. The complete loop takes 4 minutes and 20 seconds of simulation time. Enable sound and interact with the page to hear the horn.
 
-Use `PROFILE_GARAGE=1` for four basement views or `PROFILE_NEWPORT=1` for six waterfront views. Set `PROFILE_MEMORY=1` for storage estimates and `PROFILE_QUALITY=low`, `medium` or `high` to pin a preset. To regenerate the checked-in mipmapped surface maps, install Playwright Chromium and the Basis Universal encoder, then run `npm run bake:surfaces` with `BASISU` set to the encoder path.
+The apartment and garage show separate loading progress. The normal entry loads the apartment only. The B1 module, car and sound clips stay deferred until garage entry. Production builds package the same KTX2 mip chains for direct upload on supported ASTC phones and BC7 desktops, with the regular Basis path available as a fallback.
+
+Open **?** and choose **Graphics**. Auto uses the existing WebGL context and coarse browser hints to select a tier. It never requests an unmasked GPU identifier. A manual selection pins the tier across reloads, with adaptive resolution within that tier. Use `?quality=ultra-low`, `low`, `medium`, `high` or `auto` to override the saved setting for a visit.
+
+| Tier | Phone pixel ratio cap | Sun shadows | Effects | Harbor refresh during slow pans |
+| --- | --- | --- | --- | --- |
+| 0 · Ultra-low | 0.87 | Baked light and contact masks | ACES | 8 Hz |
+| 1 · Low | 1.00 | 512, cached | ACES | 12 Hz |
+| 2 · Medium | 1.22 | 1024, cached | ACES and bloom | 20 Hz at native resolution |
+| 3 · High | 1.45 | 1024 on phones, 2048 on desktop | ACES, bloom, AO and SMAA | Every frame |
+
+The HUD stays at CSS resolution. Medium and the lower tiers reproject the waterfront on camera movement and redraw it on fast turns. Only the outdoor layer is cached. Interior geometry, window frames and player controls continue to use the current camera. Fewer particles, pedestrians and wake segments reduce work on distant objects. Room lighting stays baked. A change in furniture can invalidate the sun map. Medium keeps its reflection probe, High refreshes it on light or weather changes and the lower tiers skip it.
+
+Auto checks the last 90 active frame times twice a second. After sustained pressure (2.5 seconds over 21 ms mean or 32 ms p95) it drops a single tier. A steady capped 30 Hz cadence is exempt. Recovery requires 12 seconds of headroom at full resolution, plus a 22-second recovery hold after a downgrade. Auto can rise one tier above its hardware estimate, subject to floating-point framebuffer support. Loading, idle, hidden tabs, reading and resume warm-up are excluded. The phone renderer targets 60 FPS during interaction and rests at 30 FPS when idle. Actual rates depend on the GPU and browser. The 3D experience requires WebGL 2.
+
+B1 keeps the stock Pearl paint, wheels, body and six opening panels. The parked version uses visible brake surfaces and builds the under-hood cover, hybrid lid and filler caps only on first opening. The import omits workshop wiring, fasteners and suspension internals. Lower tiers simplify distant trim and mirror targets. Entering B1 on either low tier also uses fewer segments for small bevels for that session.
+
+The 48 m indoor camera and the distant skyline camera use independent depth ranges. Returning to the desk releases the B1 mesh, material, texture and mirror allocations. The JavaScript module stays cached, so a repeat visit rebuilds the parked car without another module download. The apartment keeps its geometry and drops its private reflection and postprocessing targets while downstairs.
+
+Run `PROFILE_TRIPS=1 npm run profile` to check the first load, repeated B1 entries, E returns, hidden scene draws and WebGL resource counts. The profile harness runs three visits on phone and desktop layouts. Keep the default view when checking round trips.
+
+Use `PROFILE_GARAGE=1` for five basement views, `PROFILE_COMPANION=1` for five island and typing views, or `PROFILE_NEWPORT=1` for six waterfront views. Set `PROFILE_MEMORY=1` for storage estimates and `PROFILE_QUALITY=ultra-low`, `low`, `medium` or `high` to pin a preset. To regenerate the checked-in mipmapped surface maps, install Playwright Chromium and the Basis Universal encoder, then run `npm run bake:surfaces` with `BASISU` set to the encoder path.
 
 
-Open [the live performance panel](https://wyu6609.github.io/simulation/?debug=performance) or append `?debug=performance` to a local preview. The optional panel shows frame time, GPU time when available, resolution, draw counts, enabled and hidden scene objects, and estimated mesh and texture memory. Object counts precede GPU clipping. Memory estimates exclude driver overhead and internal render buffers. The panel module only loads when requested.
+Toggle **Performance overlay** in the controls menu, open [the live performance panel](https://wyu6609.github.io/simulation/?debug=performance) or append `?debug=performance` to a local preview. The optional panel shows tier, effective pixel ratio, FPS, active p95 frame time, GPU time when available, resolution, draw counts, enabled and hidden scene objects, and estimated mesh and texture memory. Object counts precede GPU clipping. Memory estimates exclude driver overhead and internal render buffers. The panel module only loads when requested.
 
 See [the phase 3 benchmarks](PERFORMANCE.md) for the before and after measurements and the six-view mirror profile.
 

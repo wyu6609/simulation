@@ -1,3 +1,5 @@
+import { fixtureAmbient } from './architecturalSurfaces.js'
+
 // The elevator shares the garage material batches.
 const lift=-2.65, steel=0xdbdfe0, dark=0x182029, brass=0xc29652
 const front=Math.PI
@@ -7,9 +9,15 @@ export function lobbyFinishes(materials,grain) {
   // reflected light under each downlight runs down the olive wall panels.
   materials.metal.onBeforeCompile = shader => {
     shader.uniforms.grainTile={value:grain}
-    shader.vertexShader='varying vec3 lobby;\n'+shader.vertexShader.replace(
-      '#include <project_vertex>', '#include <project_vertex>\n lobby=position;')
-    shader.fragmentShader='varying vec3 lobby; uniform sampler2D grainTile;\n'+shader.fragmentShader.replace(
+    shader.vertexShader='attribute float painted; varying float paint; varying vec3 lobby;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>', `#include <project_vertex>
+        ${fixtureAmbient}
+        lobby=b1Point;
+        paint=painted;`)
+    shader.fragmentShader='varying float paint; varying vec3 lobby; uniform sampler2D grainTile;\n'+shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,.69,paint);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor=mix(metalnessFactor,.13,paint);')
+      .replace(
       '#include <opaque_fragment>',`
       vec2 wall=vec2(lobby.x+2.65,lobby.y);
       float x=abs(wall.x);

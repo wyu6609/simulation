@@ -1,3 +1,4 @@
+import { loading } from './loading.js'
 import { createGarage } from './garage.js'
 import { loadSurfaces } from './surfaceMaps.js'
 import * as THREE from 'three'
@@ -16,15 +17,17 @@ import { lightApartment } from './lighting.js'
 import { createInterior } from './interior.js'
 import { createStationFlow } from './catStation.js'
 import { createCats } from './cats.js'
-import { createCompanion } from './companion.js'
+import { kitchenCompanion } from './companion.js'
 import { createComputer, loadPortfolio } from './computer.js'
 import { createDesk } from './desk.js'
 import { createDeskLift } from './bedroomDesk.js'
-import { displays } from './displays.js'
+import { disposeRooms } from './disposeRooms.js'
+import { frameBudget } from './frameBudget.js'
+import { bindDisplayClock, displays } from './displays.js'
 import { setupControls } from './controls.js'
 import { createPlayerBody } from './player/body.js'
 import { createSound } from './sound.js'
-import { createMirror } from './mirror.js'
+import { createMirror, mirrorInSight } from './mirror.js'
 import { createCabinetDoor } from './cabinetDoor.js'
 import { createLaundryCloset } from './laundryCloset.js'
 import { createShoeCloset } from './shoeCloset.js'
@@ -36,7 +39,6 @@ import { bufferSize, createFrameClock, createResolution } from './resolution.js'
 import { createVisibility } from './visibility.js'
 
 const view = document.querySelector('#view')
-const loading = document.querySelector('#loading')
 
 function createEnvironment(scene, exterior, touch, clock, renderer) {
   const sky = createSkyline(exterior, renderer, touch)
@@ -75,6 +77,7 @@ function createEnvironment(scene, exterior, touch, clock, renderer) {
 
 async function start() {
   // Capture the first gesture even while the display textures are loading.
+  loading.step('Starting the apartment', 5)
   const sound = createSound()
   const touch = window.matchMedia('(any-pointer: coarse)').matches
   const renderer = new THREE.WebGLRenderer({
@@ -82,48 +85,68 @@ async function start() {
     antialias: !touch,
     powerPreference: touch ? 'default' : 'high-performance',
   })
-  const camera = new THREE.PerspectiveCamera(58, 1, 0.018, 3000)
+  // Both indoor volumes and the window precipitation fit inside 48 m.
+  // The Hudson and its reflection each use an independent distant camera.
+  const camera = new THREE.PerspectiveCamera(58, 1, 0.018, 48)
   camera.rotation.order = 'YXZ'
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0xf7a68c)
   const clock = createClock()
-  const portfolio = loadPortfolio()
-  const [textures] = await Promise.all([displays(clock),loadSurfaces(renderer)])
+  // Transcode materials in parallel with models that don't sample those
+  // maps. Progress combines the two jobs, even on a warm browser cache.
+  const portfolio = loadPortfolio(touch)
+  let fraction = 0, built = 0
+  function report() {
+    loading.step(built < 20 ? 'Setting up the apartment' : 'Finishing materials', 10+built+Math.round(30*fraction))
+  }
+  loading.step('Setting up the apartment', 10)
+  const surfaces = loadSurfaces(renderer, done => { fraction = done; report() })
+  const screens = displays(clock)
+  const pocket = createPocket()
+  const bedroomPocket = createBedroomPocket()
+  sound.setListener(camera, pocket, bedroomPocket)
+  await loading.stage('Setting up the apartment', 10 + Math.round(30*fraction))
+  const pets = createCats(scene, Math.random, pocket, bedroomPocket)
+  const player = createPlayerBody(scene)
+  const refrigerator = createRefrigerator(scene)
+  built = 10
+  report()
+  const textures = await screens
+  const desk = createDesk(scene, textures)
+  textures.bindMain(desk.screen.material)
+  built = 20
+  report()
+  await surfaces
+  await loading.stage('Building the waterfront', 62)
   const outdoorScene = new THREE.Scene()
   const renderWindow = createWindowPass(renderer, scene, outdoorScene)
   const exterior = new THREE.Group()
   exterior.name = 'Hudson'
   outdoorScene.add(exterior)
   const environment = createEnvironment(scene, exterior, touch, clock, renderer)
-  const pocket = createPocket()
-  const bedroomPocket = createBedroomPocket()
-  sound.setListener(camera, pocket, bedroomPocket)
+  await loading.stage('Furnishing the rooms', 74)
   const fixtures = createFixtures()
   const obstacles = createInterior(scene, clock, pocket, fixtures, bedroomPocket)
   const updateNetwork = fiosIndicators(scene)
-  const refrigerator = createRefrigerator(scene)
   const stationFlow = createStationFlow(scene)
   const lift = createDeskLift(scene.getObjectByName('Bedroom desktop'), () => {
-    renderer.shadowMap.needsUpdate = true
+    renderer.shadowMap.needsUpdate = renderer.shadowMap.enabled
   })
   const mirror = createMirror(scene, touch, pocket, fixtures)
   const cabinet = createCabinetDoor(scene, touch, mirror)
   const closet = createShoeCloset(scene, layout.landingLeft, layout.closetZ)
   const laundry = createLaundryCloset(scene, layout.landingRight, layout.laundryZ)
-  const desk = createDesk(scene, textures)
   const deskMask = deskDepth(desk)
   exterior.add(deskMask)
-  const pets = createCats(scene, Math.random, pocket, bedroomPocket)
-  const companion = createCompanion(scene)
+  await loading.stage('Preparing the lighting', 85)
+  const companion = kitchenCompanion(scene)
   const visibility = createVisibility(scene, desk, exterior, pocket, pets.cats, bedroomPocket)
-  const typist = scene.getObjectByName('Companion')
-  const player = createPlayerBody(scene)
   const light = lightApartment(scene, renderer, touch, fixtures)
   const laptop = scene.getObjectByName('Laptop screen')
   for (const surface of [desk.screen,desk.portrait,laptop,scene.getObjectByName('Light fixtures'),...desk.lights]) {
     if (surface) markEmitter(surface.material)
   }
-  clock.onMinute(value => {
+  bindDisplayClock(laptop.material, clock, value => {
     const map = laptop.material.map
     const ctx = map.image.getContext('2d')
     ctx.fillStyle = '#272635'
@@ -137,12 +160,21 @@ async function start() {
   const effects = roomEffects(renderer)
   const quality = qualityMenu(renderer,scene,touch,effects.configure,exterior)
   await effects.ready()
+  await loading.stage('Rendering the apartment', 94)
   function renderApartment(eye) {
     if (exterior.visible) renderWindow(eye)
     else renderer.render(scene,eye)
   }
   const computer = createComputer(desk.screen, camera, view, sound, portfolio)
-  const garage = createGarage(renderer,sound,loading)
+  const garage = createGarage(renderer,sound,loading,quality,()=>{
+    // Drop private framebuffers before allocating B1. Keep the apartment
+    // geometry, textures, player and state warm for the instant desk return.
+    effects.dispose()
+    renderWindow.dispose()
+    probe.release()
+    cabinet.release()
+    mirror.release()
+  })
   const game = setupControls({
     garage,
     view, camera, desk, lift, pets, computer, sound, blockers: visibility.blockers,
@@ -159,9 +191,23 @@ async function start() {
   const resolution = createResolution(touch)
   const beginTransforms = prepareTransforms(scene)
   const frames = createFrameClock(touch)
-  const stats = new URLSearchParams(location.search).get('debug') === 'performance'
-    ? (await import('./performance.js')).performancePanel(renderer, [scene, outdoorScene], resolution, frames, effects, garage)
-    : null
+  const budget = frameBudget()
+  const overlay = document.getElementById('showPerformance')
+  let stats, disposed = false
+  async function showStats() {
+    if (!overlay.checked) {
+      stats?.dispose()
+      stats = null
+      return
+    }
+    const {performancePanel} = await import('./performance.js')
+    if (!disposed && overlay.checked && !stats) {
+      stats = performancePanel(renderer,[scene,outdoorScene],resolution,frames,effects,garage,quality,budget)
+    }
+  }
+  overlay.checked = new URLSearchParams(location.search).get('debug') === 'performance'
+  overlay.addEventListener('change',showStats)
+  if (overlay.checked) await showStats()
   // Capture also covers the on-screen buttons. Held inputs are tracked by
   // the controls so a long continuous joystick push never falls idle.
   const wake = () => frames.wake(performance.now())
@@ -172,12 +218,19 @@ async function start() {
   const compactReader = window.matchMedia('(max-width: 1024px), (max-height: 570px)')
   let bufferPending = false
   let width = 0, height = 0, density = 0
-  let time = 0
+  let time = 0, garageTime = 0
   function sizeBuffer() {
     bufferPending = false
-    const [w, h] = bufferSize(width, height, density, touch, resolution.quality)
+    const [w, h] = bufferSize(width, height, density, touch, resolution.quality, quality.value)
     if (view.width !== w || view.height !== h) renderer.setSize(w, h, false)
   }
+  quality.select.addEventListener('change', () => {
+    resolution.restart()
+    budget.reset()
+    bufferPending = true
+    mirror.invalidate()
+    frames.reset()
+  })
   function resize() {
     const w = view.clientWidth, h = view.clientHeight
     if (!w || !h || (w === width && h === height && density === devicePixelRatio)) return
@@ -186,52 +239,80 @@ async function start() {
     density = devicePixelRatio
     mirror.invalidate()
     resolution.reset()
+    budget.reset()
     frames.reset()
     // A toolbar resize or rotation in the reader needs no new GL buffer
     // until the first frame that exposes the apartment again.
     bufferPending = true
-    game.resize(w / h)
+    game.resize(w / h, w, h)
   }
   // Browser toolbars and fullscreen can trigger both events for one change.
-  new ResizeObserver(resize).observe(view)
+  const observer = new ResizeObserver(resize)
+  observer.observe(view)
   window.addEventListener('resize', resize)
   document.addEventListener('visibilitychange', () => {
     mirror.invalidate()
     frames.reset()
     resolution.reset()
+    budget.reset()
+    if (disposed) return
     if (!document.hidden) resize()
+    renderer.setAnimationLoop(document.hidden ? null : draw)
   })
   resize()
+  let downstairs = garage.active, pausedSampling = false
   function draw(now) {
-    if (document.hidden) return
-    const covered = computer.zoomed && compactReader.matches
+    if (document.hidden || garage.busy || disposed) return
+    if (downstairs !== garage.active) {
+      downstairs = garage.active
+      frames.reset()
+      budget.reset()
+      resolution.reset()
+    }
+    const covered = !downstairs && computer.zoomed && compactReader.matches
     const elapsed = frames.step(now, computer.zoomed, covered, game.interacting)
     if (elapsed === null) return
+    const paused = computer.zoomed || frames.idle
+    if (paused !== pausedSampling) {
+      if (!paused) resolution.reset()
+      pausedSampling = paused
+    }
     if (covered) {
       // Freeze scene time and physics. Use wall time for the audio mixer so
       // it can follow weather changes while the visitor reads.
-      sound.update(game.state, environment(time, elapsed, true), now * 0.001)
+      sound.update(game.state, environment(time, elapsed, true), now * 0.001, time)
       return
     }
     const dt = Math.min(0.085, elapsed)
     stats?.begin()
     // Intentionally skipped frames say nothing about GPU load.
-    if (bufferPending || (!computer.zoomed && !frames.idle && resolution.sample(elapsed))) sizeBuffer()
-    time += dt
+    if (bufferPending) sizeBuffer()
+    else if (!paused) {
+      const step = budget.sample(elapsed,quality.tier,quality.ceiling,quality.automatic,resolution.quality)
+      if (step) {
+        quality.shift(step)
+        mirror.invalidate()
+        resolution.reset()
+        sizeBuffer()
+      } else if (resolution.sample(elapsed,quality.value)) sizeBuffer()
+    }
+    const low = quality.tier <= 1
     game.update(dt)
     if (garage.active) {
       // Resolve door pushes before placing hands and feet relative to the eye.
-      garage.update(camera,game.state.player,dt)
-      const avatar = player(camera,game.state,time,dt,garage.scene)
+      garageTime += dt
+      garage.update(camera,game.state.player,dt,low)
+      const avatar = player(camera,game.state,garageTime,dt,garage.scene)
       garage.draw(camera,avatar)
-      sound.update(game.state,environment(time,dt,true),now*.001)
+      sound.update(game.state,null,now*.001,time)
       stats?.end(now)
       return
     }
+    time += dt
     desk.update(time)
     updateNetwork(time)
-    player(camera, game.state, time, dt)
-    pets.update(time, dt, camera.position)
+    player(camera, game.state, time, dt, scene, camera.position.x < 3 && !mirrorInSight(camera.position,pocket))
+    pets.update(time, dt, camera.position, low)
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
     stationFlow(time, camera.position)
     textures.update(time)
@@ -240,8 +321,8 @@ async function start() {
     const outside = environment(time, dt, false, exterior.visible)
     light(outside)
     probe(outside,quality.value)
-    sound.update(game.state, outside, now * 0.001)
-    if (typist.visible || (inMirror && !pocket.closed)) companion(time, dt)
+    sound.update(game.state, outside, now * 0.001, time)
+    companion(time, dt, inMirror && !pocket.closed)
     beginTransforms()
     const cabinetPass = cabinet.render(renderer, camera.position, frustum, visibility.apply, now)
     if (mirror.render(renderer, camera.position, inMirror, visibility.apply, now, camera.quaternion) || cabinetPass) {
@@ -253,18 +334,31 @@ async function start() {
     stats?.end(now)
   }
   draw(performance.now())
-  if (!garage.busy) loading.hidden = true
+  if (!garage.busy && !garage.active) loading.finish()
   document.querySelector('#controls').hidden = false
-  renderer.setAnimationLoop(draw)
+  if (!document.hidden) renderer.setAnimationLoop(draw)
+  window.addEventListener('pagehide', event => {
+    // A bfcache entry can be resumed with the same WebGL context.
+    if (event.persisted || disposed) return
+    disposed = true
+    renderer.setAnimationLoop(null)
+    observer.disconnect()
+    stats?.dispose()
+    effects.dispose()
+    renderWindow.dispose()
+    probe.dispose()
+    const visitingPlayer = garage.scene?.getObjectByName('Player')
+    garage.dispose()
+    disposeRooms(scene, outdoorScene, visitingPlayer)
+    renderer.dispose()
+  })
   view.addEventListener('webglcontextlost', () => {
-    loading.hidden = false
-    loading.textContent = 'Restoring the apartment…'
+    loading.error('Restoring the apartment…')
   })
   view.addEventListener('webglcontextrestored', () => location.reload())
 }
 
-start().catch((error) => {
+if (window.WebGL2RenderingContext) start().catch((error) => {
   console.error(error)
-  loading.textContent =
-    'The apartment needs WebGL 2. Try a browser with hardware acceleration enabled, or visit the portfolio above.'
+  loading.error('The apartment needs WebGL 2. Try a browser with hardware acceleration enabled, or visit the portfolio above.')
 })

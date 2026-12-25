@@ -39,6 +39,7 @@ test('wood doors reveal the LG stack and reverse without entering the walking la
   const ray = new THREE.Raycaster(new THREE.Vector3(eye.x, 1.4, z + 0.07), new THREE.Vector3(1, 0, 0))
   scene.updateMatrixWorld()
   assert.ok(!stack.visible && !unit.open)
+  assert.equal(stack.children.length,0)
   assert.equal(ray.intersectObjects(scene.children)[0].object, leaves)
   unit.setOpen(true)
   unit.update(0.3)

@@ -42,52 +42,58 @@ function flatten(m, { width, height }) {
 // Project every edge vertex of the curved panel from the seated eye onto the
 // panel's tangent plane. A single browser frame keeps normal links, scrolling,
 // forms, selection, accessibility and keyboard focus, even when the user turns.
-export function panelProjection(geometry, eye) {
+export function panelProjection(geometry, eye, cache) {
   const positions = geometry.attributes.position
   const row = positions.count / 2
-  const edge = []
+  // A chair swivel changes the eye on every frame. Reuse one set of
+  // coordinates instead of allocating two objects per curved screen edge.
+  const result = cache ?? {
+    width: WIDTH, height: HEIGHT, matrix: new THREE.Matrix4(),
+    x: new Float64Array(positions.count), y: new Float64Array(positions.count),
+    edge: new Array(positions.count),
+  }
+  const { x, y, edge } = result
+  let left = Infinity, right = -Infinity, top = -Infinity, bottom = Infinity
   for (let i = 0; i < positions.count; i++) {
     const j = i < row ? i : row * 3 - i - 1
     const t = eye.z / (eye.z - positions.getZ(j))
-    edge.push({
-      x: eye.x + t * (positions.getX(j) - eye.x),
-      y: eye.y + t * (positions.getY(j) - eye.y),
-    })
+    x[i] = eye.x + t * (positions.getX(j) - eye.x)
+    y[i] = eye.y + t * (positions.getY(j) - eye.y)
+    left = Math.min(left, x[i])
+    right = Math.max(right, x[i])
+    top = Math.max(top, y[i])
+    bottom = Math.min(bottom, y[i])
   }
-  const x = edge.map((p) => p.x),
-    y = edge.map((p) => p.y)
-  const left = Math.min(...x),
-    top = Math.max(...y)
-  const w = Math.max(...x) - left,
-    h = top - Math.min(...y)
-  return {
-    width: WIDTH,
-    height: HEIGHT,
-    mask:
-      'polygon(' +
-      edge
-        .map((p) => (((p.x - left) / w) * 100).toFixed(4) + '% ' + (((top - p.y) / h) * 100).toFixed(4) + '%')
-        .join(',') +
-      ')',
-    matrix: new THREE.Matrix4().set(w / WIDTH, 0, 0, left, 0, -h / HEIGHT, 0, top, 0, 0, 1, 0, 0, 0, 0, 1),
+  const w = right - left, h = top - bottom
+  for (let i = 0; i < positions.count; i++) {
+    edge[i] = (((x[i] - left) / w) * 100).toFixed(4) + '% ' + (((top - y[i]) / h) * 100).toFixed(4) + '%'
   }
+  result.mask = 'polygon(' + edge.join(',') + ')'
+  result.matrix.set(w / WIDTH, 0, 0, left, 0, -h / HEIGHT, 0, top, 0, 0, 1, 0, 0, 0, 0, 1)
+  return result
 }
 
-// Start navigating the single frame while the apartment loads. Its load
-// event can precede the first draw on a slow device or a cached return.
-export function loadPortfolio() {
+// Keep the cross-origin site off the initial mobile request queue and
+// out of direct garage visits until the player sits at the desk.
+export function loadPortfolio(touch) {
   const frame = document.getElementById('desktopSite')
   const outer = document.getElementById('portfolio')
   const preview = import.meta.env.DEV && import.meta.env.VITE_DESK_SITE
   const siteOrigin = new URL(preview || outer.href).origin
   frame.inert = true
   if (preview) frame.allow = 'fullscreen; geolocation ' + siteOrigin
-  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))
-  frame.src = preview || outer.href
-  return { frame, siteOrigin, loaded }
+  let resolveLoad
+  const loaded = new Promise(resolve => { resolveLoad = resolve })
+  function navigate() {
+    if (frame.hasAttribute('src')) return
+    frame.addEventListener('load',resolveLoad,{once:true})
+    frame.src = preview || outer.href
+  }
+  if (!touch && new URLSearchParams(location.search).get('view') !== 'garage') navigate()
+  return { frame, siteOrigin, loaded, navigate }
 }
 
-export function createComputer(screen, camera, view, sound, { frame, siteOrigin, loaded }) {
+export function createComputer(screen, camera, view, sound, { frame, siteOrigin, loaded, navigate }) {
   const monitor = document.getElementById('monitor')
   const cursor = document.getElementById('screenCursor')
   const zoom = document.getElementById('zoom')
@@ -104,6 +110,10 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     ready = false,
     visited = false
   let introFrame, delayed, animation
+  // The primary screen is bolted to the desk. Its local transform stays
+  // fixed even as the chair turns or the browser changes orientation.
+  screen.updateWorldMatrix(true, false)
+  const toScreen = screen.matrixWorld.clone().invert()
   const eye = new THREE.Vector3()
   const lastEye = new THREE.Vector3(NaN, 0, 0)
   const css = new THREE.Matrix4()
@@ -148,7 +158,7 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
   function stand() {
     // Hiding an iframe doesn't suspend its nested YouTube player. Leave
     // the portfolio mounted and let it pause the active player itself.
-    frame.contentWindow?.postMessage('simulation:stand', siteOrigin)
+    if (ready) frame.contentWindow?.postMessage('simulation:stand', siteOrigin)
     seated = false
     projected = false
     cancelAnimationFrame(introFrame)
@@ -163,6 +173,7 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
   }
   function sit() {
     seated = true
+    if (!frame.hasAttribute('src')) requestAnimationFrame(() => { if (seated) navigate() })
     zoom.hidden = false
     opened = false
     // The desktop launcher belongs to the first visit. Keep the current
@@ -237,10 +248,9 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     if (monitor.hidden !== hidden) monitor.hidden = hidden
     if (monitor.hidden) return
 
-    eye.copy(camera.position)
-    screen.worldToLocal(eye)
+    eye.copy(camera.position).applyMatrix4(toScreen)
     if (!projection || !eye.equals(lastEye)) {
-      projection = panelProjection(screen.geometry, eye)
+      projection = panelProjection(screen.geometry, eye, projection)
       monitor.style.clipPath = projection.mask
       lastEye.copy(eye)
     }

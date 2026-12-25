@@ -40,14 +40,25 @@ export function aggregate() {
   return map
 }
 
+// Both instanced finishes use the same contact shading as the original
+// baked batches. All instances are static in garage coordinates.
+export const fixtureAmbient = `
+  vec3 b1Point = (instanceMatrix*vec4(position,1.)).xyz;
+  float b1Ny = normalize(mat3(instanceMatrix)*normal).y;
+  float b1Edge = max(0.,1.-min(b1Point.y,3.15-b1Point.y)/.84);
+  vColor.rgb *= (.99-.39*b1Edge)*(.92+.08*b1Ny);`
+
 export function concrete(grain) {
-  const material = new T.MeshStandardMaterial({map:grain,vertexColors:true,roughness:.81})
+  const material = new T.MeshStandardMaterial({map:grain,roughness:.81})
   material.onBeforeCompile = shader => {
     // The precast soffit receives bounced light even though its normal
     // points away from both key lights. Project the fixture layout onto
     // the slab and wash the numbered wall plaques without extra lights.
     shader.vertexShader = 'varying vec3 b1Local;\n'+shader.vertexShader.replace(
-      '#include <project_vertex>', '#include <project_vertex>\n b1Local = position;')
+      '#include <project_vertex>', `#include <project_vertex>
+      ${fixtureAmbient}
+      b1Local = b1Point;
+      vMapUv = vec2(b1Local.x+b1Local.z,b1Local.y+b1Local.z*abs(b1Ny))*.53;`)
     shader.fragmentShader = 'varying vec3 b1Local;\n'+shader.fragmentShader
       .replace('#include <map_fragment>', 'diffuseColor.rgb *= texture2D(map, vMapUv).rrr;')
       .replace('#include <opaque_fragment>', `
@@ -278,6 +289,8 @@ export function signs() {
       ctx.font='bold '+size+'px Arial,sans-serif'
       ctx.fillText(name,x+256,y+84,486)
     }
+    ctx.fillStyle='#fff'
+    ctx.fillRect(0,0,128,160)
   })
-  return new T.MeshBasicMaterial({map,toneMapped:false})
+  return new T.MeshBasicMaterial({map,vertexColors:true,toneMapped:false})
 }

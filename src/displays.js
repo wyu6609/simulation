@@ -24,8 +24,24 @@ function star(ctx, x, y, s, color) {
   ctx.fillRect(x, y - s, 1, 2 * s + 1)
 }
 
-function portrait(avatar) {
-  return texture(1080, 450, (ctx, w, h) => {
+// Coalesce time changes while the screen is outside every camera. The
+// first pass to see it (including a mirror) gets the current minute.
+export function bindDisplayClock(material, clock, paint) {
+  let latest, dirty = false
+  clock.onMinute(time => {
+    latest = time
+    dirty = true
+  })
+  material.onBeforeRender = () => {
+    if (!dirty) return
+    paint(latest)
+    dirty = false
+  }
+  return { paintNow: material.onBeforeRender, invalidate() { dirty = true } }
+}
+
+function portrait(avatar, map) {
+  function paint(ctx, w, h) {
     ctx.fillStyle = gradient(ctx, 0, h, ['#171f40', '#131932', '#1f2347'])
     ctx.fillRect(0, 0, w, h)
     const light = ctx.createRadialGradient(840, 200, 60, 840, 200, 470)
@@ -49,6 +65,11 @@ function portrait(avatar) {
     ctx.fillRect(660, 55, 344, 340)
     ctx.imageSmoothingEnabled = false
     if (avatar) ctx.drawImage(avatar, 662, 54, 340, 340)
+    else {
+      ctx.font = '700 120px "IBM Plex Mono", monospace'
+      ctx.fillStyle = '#191d42'
+      ctx.fillText('WY', 760, 261)
+    }
     ctx.restore()
     ctx.strokeStyle = '#bdecff'
     ctx.lineWidth = 5
@@ -77,12 +98,14 @@ function portrait(avatar) {
     ctx.fillRect(368, 327, 23, 5)
     ctx.fillRect(386, 327, 5, 23)
     for (let i = 0; i < 5; i++) ctx.fillRect(381 - 4 * i, 332 + 4 * i, 6, 6)
-  })
+  }
+  paint(map.image.getContext('2d'), map.image.width, map.image.height)
+  map.needsUpdate = true
 }
 
 // Draw at the portrait screen's native aspect, independent of the game buffer.
 // Clouds, sky and meadow are painted once, then sampled by the monitor shader.
-function wallpaper(clock) {
+function wallpaper(clock, face, time) {
   const w = 360,
     h = 640
   const layer = (width, height, willReadFrequently = false) => {
@@ -94,7 +117,8 @@ function wallpaper(clock) {
   let seed = 782
   const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
 
-  const sky = layer(w, h)
+  // Clamp-to-edge supplies the constant lower sky and cloud margins.
+  const sky = layer(w, 512)
   sky.fillStyle = gradient(sky, 0, 492, [
     '#00233b',
     '#00344f',
@@ -108,7 +132,7 @@ function wallpaper(clock) {
 
   // Warp the edges with the same multiscale noise field in all three banks.
   const width = w + 96,
-    height = h - 230
+    height = 368
   const noise = layer(width, height, true)
   const grain = layer(64, 64, true)
   const pixels = grain.createImageData(64, 64)
@@ -127,23 +151,23 @@ function wallpaper(clock) {
   const offsets = noise.getImageData(0, 0, width, height).data
   // Read each displacement once and replace its four bytes with a source index.
   const sourcePixel = new Uint32Array(offsets.buffer, offsets.byteOffset, width * height)
-  for (let i = 0; i < sourcePixel.length; i++) {
-    const x = i % width,
-      y = Math.floor(i / width)
-    const dx = Math.round((offsets[4 * i] - 128) * 0.14)
-    const dy = Math.round((offsets[4 * i + 1] - 128) * 0.14)
-    const u = Math.max(0, Math.min(width - 1, x + dx))
-    const v = Math.max(0, Math.min(height - 1, y + dy))
-    sourcePixel[i] = u + v * width
+  const shift = Int8Array.from({ length: 256 }, (_, i) => Math.round((i - 128) * 0.14))
+  for (let y = 0, i = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, i++) {
+      const u = Math.max(0, Math.min(width - 1, x + shift[offsets[i * 4]]))
+      const v = Math.max(0, Math.min(height - 1, y + shift[offsets[i * 4 + 1]]))
+      sourcePixel[i] = u + v * width
+    }
   }
   // Each bank has a different silhouette. Smaller lobes catch the sunlight
   // around larger forms, with a wash of mist obscuring their lower edges.
   // putImageData copies synchronously, so all banks can share the warp buffer.
   const result = noise.createImageData(width, height)
   const out = new Uint32Array(result.data.buffer)
+  const c = layer(width, height, true)
+  c.translate(48, -230)
   function bank(peaks, base) {
-    const c = layer(width, height, true)
-    c.translate(48, -230)
+    c.clearRect(-48, 230, width, height)
     c.fillStyle = '#cae7f5'
     c.fillRect(-48, base, w + 96, h - base)
     function puff(x, y, r) {
@@ -173,10 +197,17 @@ function wallpaper(clock) {
     }
     c.fillStyle = gradient(c, base - 58, 103, ['#e9f6ff00', '#e9f6ff', '#fffefa'])
     c.fillRect(-48, base - 58, w + 96, h)
+    // Include the full radius of each puff and its satellites, 18 px of
+    // displacement and a gutter for mip filtering. Skip large constant bands.
+    const top = Math.max(230, Math.floor(Math.min(...peaks.map(([, y, r]) => y - 1.27 * r))) - 24)
+    const bottom = base + 45 + 24
+    const rows = bottom - top
+    const start = (top - 230) * width
     const source = new Uint32Array(c.getImageData(0, 0, width, height).data.buffer)
-    for (let i = 0; i < out.length; i++) out[i] = source[sourcePixel[i]]
-    c.putImageData(result, 0, 0)
-    return c.canvas
+    for (let i = 0; i < width * rows; i++) out[i] = source[sourcePixel[start + i]]
+    const cropped = layer(width, rows)
+    cropped.putImageData(result, 0, 0, 0, 0, width, rows)
+    return { canvas: cropped.canvas, bottom }
   }
   const far = bank(
     [
@@ -214,6 +245,10 @@ function wallpaper(clock) {
     525,
   )
 
+  // Release scratch backing stores now. Mobile Safari may retain them
+  // until the next collection, even while the renderer uploads textures.
+  for (const layer of [grain, noise, c]) layer.canvas.width = 0
+
   // Blades spring from permanent roots along the same slope as the turf.
   const hill = layer(w + 24, 150)
   const ground = (x) => 621 - 0.225 * x + Math.sin(x / 55) * 2.5
@@ -239,7 +274,7 @@ function wallpaper(clock) {
   bar.scale(density, density)
   const taskbar = layerMap(bar.canvas)
   taskbar.value.anisotropy = 4
-  clock.onMinute((time) => {
+  function paintClock(time) {
     bar.clearRect(0, 0, w, 17)
     bar.fillStyle = '#111a2be8'
     bar.fillRect(0, 0, w, 17)
@@ -270,7 +305,9 @@ function wallpaper(clock) {
     for (let i = 0; i < 4; i++) bar.fillRect(w - 51 + i * 2, 11 - i, 1, i + 1)
     bar.fillRect(w - 40, 7, 6, 4)
     taskbar.value.needsUpdate = true
-  })
+  }
+  const displayClock = bindDisplayClock(face, clock, paintClock)
+  displayClock.paintNow()
 
   hill.translate(12, -490)
   for (let i = greens.length - 1; i >= 0; i--) {
@@ -308,14 +345,17 @@ function wallpaper(clock) {
   }
   const uniforms = {
     sky: layerMap(sky.canvas),
-    farBank: layerMap(far),
-    middleBank: layerMap(high),
-    nearBank: layerMap(near),
+    farBank: layerMap(far.canvas),
+    middleBank: layerMap(high.canvas),
+    nearBank: layerMap(near.canvas),
     meadow: layerMap(hill.canvas),
     taskbar,
-    time: { value: 0 },
+    time,
   }
-  const face = new THREE.ShaderMaterial({
+  // Bake the crop rectangles into the shader. Keep coordinates and their
+  // derivatives in the original wallpaper pixels for every device.
+  const crop = bank => `vec2(${h - bank.bottom}., ${bank.canvas.height}.)`
+  face.setValues({
     uniforms,
     vertexShader: `
       uniform float time;
@@ -336,22 +376,23 @@ function wallpaper(clock) {
       vec3 paint(vec3 background, vec4 layer) {
         return mix(background, layer.rgb, layer.a);
       }
-      vec2 cloud(vec2 p, float shift) {
-        return vec2((p.x + 48. - shift) / 456., p.y / 410.);
+      vec4 cloud(sampler2D bank, vec2 p, float shift, vec2 crop, vec2 dx, vec2 dy) {
+        vec2 size = vec2(456., crop.y);
+        vec2 uv = vec2(p.x + 48. - shift, p.y - crop.x) / size;
+        return textureGrad(bank, uv, dx / size, dy / size);
       }
       void main() {
         vec2 p = coord * vec2(360., 640.);
         float lift = drift.w * smoothstep(592., 620., p.y);
-        vec3 color = texture2D(sky, coord + vec2(0., lift / 640.)).rgb;
+        vec3 color = texture2D(sky, vec2(coord.x, (p.y + lift - 128.) / 512.)).rgb;
         // Use explicit gradients for correct mip selection at layer edges.
         // At long range the coarse mip levels can extend into the clear gutter.
         vec2 dx = dFdx(p), dy = dFdy(p);
         bool distant = max(dot(dx, dx), dot(dy, dy)) > 64.;
         if (p.y < 410. || distant) {
-          vec2 cx = dx / vec2(456., 410.), cy = dy / vec2(456., 410.);
-          color = paint(color, textureGrad(farBank, cloud(p, drift.x), cx, cy));
-          color = paint(color, textureGrad(middleBank, cloud(p, drift.y), cx, cy));
-          color = paint(color, textureGrad(nearBank, cloud(p, drift.z), cx, cy));
+          color = paint(color, cloud(farBank, p, drift.x, ${crop(far)}, dx, dy));
+          color = paint(color, cloud(middleBank, p, drift.y, ${crop(high)}, dx, dy));
+          color = paint(color, cloud(nearBank, p, drift.z, ${crop(near)}, dx, dy));
         }
         float wind = sin(time * 3.3 - p.x / 39.) + .38 * sin(time * 5. - p.x / 18.);
         float tip = smoothstep(-20., 12., p.y - (19. + .225 * p.x));
@@ -367,23 +408,46 @@ function wallpaper(clock) {
       }
     `,
   })
-  return {
-    face,
-    update(time) {
-      uniforms.time.value = time
-    },
-  }
+  face.needsUpdate = true
+  return displayClock.invalidate
 }
 
 export async function displays(clock) {
   const avatar = new Image()
   avatar.src = import.meta.env.BASE_URL + 'avatar.webp'
-  await Promise.allSettled([
+  const ready = Promise.allSettled([
     avatar.decode(),
     document.fonts.load('700 40px "IBM Plex Mono"'),
     document.fonts.load('500 24px "IBM Plex Mono"'),
     document.fonts.load('400 25px Silkscreen'),
   ])
-  const { face, update } = wallpaper(clock)
-  return { main: portrait(avatar.naturalWidth ? avatar : null), portrait: face, update }
+  // Start the other material requests before painting. Neither a slow
+  // avatar nor a webfont request should hold up an apartment load.
+  await Promise.resolve()
+  const time = { value: 0 }
+  const face = new THREE.ShaderMaterial()
+  let refreshClock
+  // The secondary monitor may never be submitted on a narrow screen or
+  // during a garage visit. Defer cloud painting and pixel readbacks until
+  // its first real draw. wallpaper installs the regular minute handler.
+  face.onBeforeRender = () => {
+    refreshClock = wallpaper(clock, face, time)
+  }
+  const main = texture(1080, 450, () => {})
+  let complete = false, dirty = true
+  ready.then(() => {
+    complete = dirty = true
+    refreshClock?.()
+  })
+  return {
+    main, portrait: face,
+    bindMain(material) {
+      material.onBeforeRender = () => {
+        if (!dirty) return
+        portrait(complete && avatar.naturalWidth ? avatar : null, main)
+        dirty = false
+      }
+    },
+    update(seconds) { time.value = seconds },
+  }
 }

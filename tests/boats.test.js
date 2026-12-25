@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
+import { ferrySchedule, jerseyBerth, manhattanBerth } from '../src/sky/ferrySchedule.js'
 import { createBoatTraffic } from '../src/boats.js'
 import { weatherNoise } from '../src/sky/sky.js'
 
@@ -189,7 +190,8 @@ test('wake sampling staggers by lane and each range retains lights and surface e
 test('moored ferry keeps the transfer plate clear and projects a reflection without prop wash', () => {
   const scene = new T.Group()
   const update = createBoatTraffic(scene,river,{value:weatherNoise()},false,true)
-  const ship = scene.getObjectByName('Docked commuter ferry')
+  const ship = scene.getObjectByName('Exchange Place ferry')
+  update(0,clear)
   assert.equal(scene.children.length,5)
   const {position,effect} = ship.geometry.attributes
   const hull = new T.Box3(), effects = new Set()
@@ -197,16 +199,65 @@ test('moored ferry keeps the transfer plate clear and projects a reflection with
     effects.add(effect.getZ(i))
     if (effect.getZ(i)===0) hull.expandByPoint(new T.Vector3().fromBufferAttribute(position,i))
   }
-  assert.deepEqual(effects,new Set([-2,0]))
+  assert.deepEqual(effects,new Set([-2,-1,0,1,2]))
   hull.translate(ship.position)
   assert.ok(Math.abs(hull.max.z+160.6)<.001 && hull.min.z>-177)
   assert.ok(hull.min.x>50 && hull.max.x<92)
-  const { motion, night } = ship.material.uniforms
-  for (const time of [0,1,4,20,53,156]) {
+  const { motion, night, wash, occupied } = ship.material.uniforms
+  for (const time of [0,1,4,10,20,22,260,281]) {
     update(time,{...clear,night:1,windSpeed:14})
     assert.equal(night.value,1)
     assert.ok(Math.abs(motion.value.x-.052*Math.sin(time*.86))<1e-6)
-    assert.equal(motion.value.y,0)
+    assert.equal(Math.abs(motion.value.y),0)
     assert.equal(ship.position.x,68)
+    assert.equal(wash.value,0)
+    if (time===10) assert.equal(occupied.value,0)
+    if (time>=20) assert.equal(occupied.value,6)
   }
+})
+
+test('the shuttle clears the pier, other routes and both terminals over the entire traffic cycle', () => {
+  const scene = new T.Group()
+  const update = createBoatTraffic(scene,river,{value:weatherNoise()},true,true)
+  const ferry = scene.getObjectByName('Exchange Place ferry')
+  const u = ferry.material.uniforms
+  const { dwell, period } = ferrySchedule
+  let last
+  for (let tick=0;tick<=20*period;tick++) {
+    const time = tick/10
+    update(time,clear)
+    const phase = time%period
+    const { x, z } = ferry.position
+    const yaw = ferry.rotation.y
+    if (last) assert.ok(ferry.position.distanceTo(last)<1.2)
+    last = ferry.position.clone()
+    if (phase%(period/2)<=dwell) {
+      const port = phase < period/2 ? jerseyBerth : manhattanBerth
+      assert.equal(x,port.x)
+      assert.equal(-z,port.depth)
+      assert.equal(u.wash.value,0)
+      assert.equal(yaw,port===jerseyBerth ? 0 : Math.PI)
+    } else {
+      assert.equal(u.occupied.value,6)
+      if (-z>320 && -z<800) {
+        assert.ok(u.wash.value>.95)
+        assert.ok((phase<period/2 ? 1 : -1)*Math.sin(yaw)>.95)
+      }
+    }
+    for (const boat of scene.children) {
+      if (boat===ferry || !boat.visible) continue
+      assert.ok(boat.position.distanceTo(ferry.position)>70,boat.name)
+    }
+    for (const side of [-4.75,4.75]) for (const end of [-17,17]) {
+      const east = x+end*Math.cos(yaw)-side*Math.sin(yaw)
+      const depth = -z+end*Math.sin(yaw)+side*Math.cos(yaw)
+      assert.ok(depth>=160.599 && depth<=1039.401)
+      assert.ok(east>56 || depth>208 || depth<185)
+    }
+  }
+  update(130,{...clear,fog:1})
+  assert.ok(!ferry.visible)
+  assert.equal(ferry.geometry.drawRange.count,ferry.geometry.userData.lod[0])
+  update(260,clear)
+  assert.ok(ferry.visible && ferry.geometry.drawRange.count===ferry.geometry.index.count)
 })

@@ -64,7 +64,11 @@
         </div>
         <p class="opening">Opening portfolio…</p>
       </div>
-      <div class="status" id="loading" role="status"><span></span>Entering the apartment</div>
+      <div id="loading" class="status">
+        <span id="loadingStage" role="status">Entering the apartment</span>
+        <span id="loadingPercent" aria-hidden="true"></span>
+        <div role="progressbar" aria-labelledby="loadingStage"></div>
+      </div>
       <header>
         <div class="identity">
           <img src="./sunset.svg" width="52" height="52" alt="" />
@@ -137,6 +141,19 @@
             <h2 id="help-title">Controls</h2>
             <button autofocus value="close" aria-label="Close controls">×</button>
           </div>
+          <div class="graphics">
+            <label>Graphics
+              <select id="quality" aria-describedby="qualityHint">
+                <option value="auto">Auto (Recommended)</option>
+                <option value="ultra-low" data-hint="Baked light and minimal effects for older devices.">Ultra-low (Speed)</option>
+                <option value="low" data-hint="Lighter shadows, crowds and reflections.">Low (Performance)</option>
+                <option value="medium" data-hint="Keeps reflections with fewer effects.">Medium (Balanced)</option>
+                <option value="high" data-hint="Full crowds and smoother edges.">High (Ultra quality)</option>
+              </select>
+            </label>
+            <p id="qualityHint" aria-live="polite"></p>
+            <label>Performance overlay <input type="checkbox" id="showPerformance" /></label>
+          </div>
           <dl>
             <dt>Look around</dt>
             <dd>Drag<span class="keys"> or use arrows</span></dd>
@@ -182,7 +199,6 @@
               max="2"
               value="1"
           /></label>
-          <label>Graphics <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
           <label>Sound effects <input id="sound" type="checkbox" checked /></label>
           <div class="display-options">
             <button id="full" type="button">Enter fullscreen</button>
@@ -198,6 +214,15 @@
       </dialog>
       <noscript>Enable JavaScript to explore this apartment.</noscript>
     </main>
+    <script>
+      // Keep older Safari from getting stuck at the loading screen even
+      // when it cannot parse the modern module bundle.
+      if (!window.WebGL2RenderingContext) {
+        document.getElementById('loadingStage').textContent =
+          'This 3D apartment needs WebGL 2. Open the portfolio above or use a newer browser.'
+        document.querySelector('#loading [role="progressbar"]').hidden = true
+      }
+    </script>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>
