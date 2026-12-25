@@ -1,2 +1,2 @@
-// Keep the monitor immediately usable and the camera steady on every device.
+// Keep camera and apartment movement reduced independently of the desk intro.
 export const reduceMotion = true

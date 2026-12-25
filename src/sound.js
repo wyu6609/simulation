@@ -2,6 +2,7 @@ const ambience = ['city', 'wind', 'rain']
 const steps = ['step0', 'step1', 'step2', 'step3']
 const url = (name) => './audio/' + name + (steps.includes(name) ? '.wav' : '.mp3')
 const remarkVolume = 0.48
+const stepVolume = 0.22
 
 // The windows face the river at z = 0. Weather fades toward the back rooms.
 export function outdoorLevels({ windSpeed, rain, snow, fog, night }, z) {
@@ -13,7 +14,16 @@ export function outdoorLevels({ windSpeed, rain, snow, fog, night }, z) {
   }
 }
 
-function webAudio(context) {
+async function readClip(name, signal) {
+  try {
+    const response = await fetch(url(name), { signal })
+    if (response.ok) return await response.arrayBuffer()
+  } catch {
+    // Offline assets and cancelled remarks leave the other clips available.
+  }
+}
+
+function webAudio(context, preloaded) {
   const buffers = {}
   const layers = {}
   let levels
@@ -30,9 +40,9 @@ function webAudio(context) {
   }
   async function load(name, signal) {
     try {
-      const response = await fetch(url(name), { signal })
-      if (!response.ok) return
-      buffers[name] = await context.decodeAudioData(await response.arrayBuffer())
+      const data = (await preloaded?.[name]) ?? (await readClip(name, signal))
+      if (!data) return
+      buffers[name] = await context.decodeAudioData(data)
       if (ambience.includes(name)) {
         const gain = layers[name] = play(name, 0, true).gain
         if (levels) gain.setTargetAtTime(levels[name], context.currentTime, 0.12)
@@ -61,7 +71,11 @@ function webAudio(context) {
       if (context.state === 'running') play('click', 0.31)
     },
     step: (name) => {
-      if (context.state === 'running') play(name, 0.15)
+      // If a foot lands during loading, use another ready step on that
+      // same contact. Never queue late taps after the player has stopped.
+      if (context.state !== 'running') return
+      const clip = buffers[name] ? name : steps.find(key => buffers[key])
+      if (clip) play(clip, stepVolume)
     },
     mix(next) {
       levels = next
@@ -80,7 +94,7 @@ function mediaAudio() {
   for (const name of ['click', ...steps, ...ambience]) {
     const clip = new Audio(url(name))
     clip.loop = ambience.includes(name)
-    clip.volume = clip.loop ? 0 : name === 'click' ? 0.31 : 0.15
+    clip.volume = clip.loop ? 0 : name === 'click' ? 0.31 : stepVolume
     clips[name] = clip
   }
   function play(name) {
@@ -124,14 +138,19 @@ export function createSound() {
     // In private browsing the switch still works for this visit.
   }
 
+  const Context = window.AudioContext || window.webkitAudioContext
+  // Fetch the four small footfalls during scene setup. Playback and the
+  // AudioContext still wait for the first input.
+  const preloaded = Context && toggle.checked
+    ? Object.fromEntries(steps.map(name => [name, readClip(name)]))
+    : null
   let mixer, remark, lastStep = 0, nextMix = 0
   const audible = () => toggle.checked && !document.hidden
   function start() {
     if (!audible()) return
     if (!mixer) {
-      const Context = window.AudioContext || window.webkitAudioContext
       try {
-        mixer = Context ? webAudio(new Context()) : mediaAudio()
+        mixer = Context ? webAudio(new Context(), preloaded) : mediaAudio()
       } catch {
         return
       }

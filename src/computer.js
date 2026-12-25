@@ -92,7 +92,7 @@ export function createComputer(screen, camera, view, sound) {
     opened = false,
     ready = false,
     visited = false
-  let timer, delayed, animation
+  let introFrame, delayed, animation
   const eye = new THREE.Vector3()
   const lastEye = new THREE.Vector3(NaN, 0, 0)
   const css = new THREE.Matrix4()
@@ -123,7 +123,7 @@ export function createComputer(screen, camera, view, sound) {
   function open() {
     if (!seated || opened) return
     opened = true
-    clearTimeout(timer)
+    cancelAnimationFrame(introFrame)
     animation?.cancel()
     cursor.hidden = true
     if (ready) reveal()
@@ -138,16 +138,17 @@ export function createComputer(screen, camera, view, sound) {
   function stand() {
     seated = false
     projected = false
-    clearTimeout(timer)
+    cancelAnimationFrame(introFrame)
     clearTimeout(delayed)
     animation?.cancel()
+    cursor.hidden = true
     setZoom(false)
     monitor.hidden = true
     zoom.hidden = true
     frame.inert = true
     frame.tabIndex = -1
   }
-  function sit(reduced) {
+  function sit() {
     seated = true
     zoom.hidden = false
     opened = false
@@ -158,7 +159,14 @@ export function createComputer(screen, camera, view, sound) {
     monitor.querySelector('.opening').textContent = 'Opening portfolio…'
     frame.inert = true
     frame.tabIndex = -1
-    if (reduced) return open()
+    // The one-time cursor click is independent of the walking camera.
+    // Still honor a visitor's explicit system-wide accessibility preference.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return open()
+    // Let the first WebGL draw finish compiling shaders before starting
+    // the cursor. Startup time must not consume the click animation.
+    introFrame = requestAnimationFrame(playIntro)
+  }
+  function playIntro() {
     cursor.hidden = false
     // Animate in the local browser window so the click stays on its target.
     animation = cursor.animate(
@@ -174,7 +182,7 @@ export function createComputer(screen, camera, view, sound) {
       ],
       { duration: 2250, fill: 'both', easing: 'ease-in-out' },
     )
-    timer = setTimeout(open, 2250)
+    animation.onfinish = open
   }
   function setZoom(on) {
     if (on) open()

@@ -175,7 +175,7 @@ export function setupControls({
     doorExit.hidden = restButton.hidden = true
     if (walking) computer.stand()
     else {
-      computer.sit(reduceMotion)
+      computer.sit()
       remark('desk')
     }
     desk.seat.visible = walking && reduceMotion
@@ -431,6 +431,6 @@ export function setupControls({
     }
   }
   resize(view.clientWidth / view.clientHeight)
-  computer.sit(reduceMotion)
+  computer.sit()
   return { resize, update, state }
 }

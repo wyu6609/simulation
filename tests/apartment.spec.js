@@ -15,6 +15,14 @@ test.beforeEach(async ({ page, context }) => {
   page.on('response', (r) => {
     if (r.status() >= 400) errors.get(page).push(r.status() + ' ' + r.url())
   })
+  // Record the cursor click even when a slow renderer finishes the
+  // intro before the test can inspect the first frame.
+  await page.addInitScript(() => {
+    window.cursorClicks = 0
+    document.addEventListener('animationstart', event => {
+      if (event.target.id === 'screenCursor' && event.animationName === 'click-flash') window.cursorClicks++
+    })
+  })
   // Exercise a real cross-origin browsing context without a network dependency in CI.
   if (!live) {
     await context.route('https://api.open-meteo.com/**', (route) =>
@@ -57,6 +65,7 @@ async function opensSite(page) {
 
 async function waitForMonitor(page) {
   await expect(page.locator('#monitor')).toBeVisible(ready)
+  await expect(page.locator('#monitor')).toHaveClass(/\bonline\b/, ready)
   await expect(page.locator('#screenCursor')).toBeHidden(ready)
   await expect(page.locator('#monitor #desktopSite')).toBeInViewport(ready)
 }
@@ -123,6 +132,7 @@ test('mouse movement prepares the apartment audio before standing up', async ({ 
 test('the monitor browses projects and keeps its page through zoom and walking', async ({ page }) => {
   await expect(page.locator('#pose')).toContainText('Stand up')
   await waitForMonitor(page)
+  expect(await page.evaluate(() => window.cursorClicks)).toBe(1)
   const frame = page.locator('#desktopSite')
   const site = await (await frame.elementHandle()).contentFrame()
   await expect(site.getByRole('heading', { name: /William Yu/ })).toBeVisible(ready)
@@ -150,6 +160,7 @@ test('the monitor browses projects and keeps its page through zoom and walking',
   await page.locator('#pose').click()
   // The desktop intro must not restart over a visitor's open project.
   expect(await page.locator('#screenCursor').isHidden()).toBe(true)
+  expect(await page.evaluate(() => window.cursorClicks)).toBe(1)
   expect(await frame.evaluate((node) => node.inert)).toBe(false)
   await waitForMonitor(page)
   expect(site.isDetached()).toBe(false)
@@ -185,8 +196,7 @@ test('only the portfolio origin receives location access on the monitor', async 
 })
 
 test('keyboard movement and drag change the scene, and sitting restores the desk', async ({ page }) => {
-  // The default skips the cursor sequence without an OS or menu preference.
-  expect(await page.locator('#screenCursor').isHidden()).toBe(true)
+  await waitForMonitor(page)
   await page.locator('#help').click()
   await expect(page.locator('#manual')).toBeVisible()
   await expect(page.getByRole('checkbox', { name: 'Reduce motion' })).toHaveCount(0)
@@ -342,6 +352,7 @@ test.describe('touch', () => {
     const link = await page.locator('#portfolio').boundingBox()
     expect(logo.x + logo.width).toBeLessThan(link.x)
     await waitForMonitor(page)
+    expect(await page.evaluate(() => window.cursorClicks)).toBe(1)
     const panel = await page.locator('#monitor').boundingBox()
     expect(panel.width / page.viewportSize().width).toBeGreaterThan(0.88)
     expect(panel.width / page.viewportSize().width).toBeLessThan(0.96)
@@ -373,6 +384,26 @@ test.describe('touch', () => {
     await expect(page.locator('#pose')).toContainText('Desk View')
     await expect(page.locator('#monitor')).toBeHidden(ready)
     const joy = await page.locator('#joy').boundingBox()
+    // A turn can leave the center pixels on identical upholstery. Measure
+    // the rendered camera's heading, independent of movement and lighting.
+    const heading = await page.evaluateHandle(() => {
+      const gl = document.querySelector('#view').getContext('webgl2')
+      return new Promise(resolve => {
+        const use = gl.useProgram
+        gl.useProgram = function (program) {
+          use.call(gl, program)
+          if (!program) return
+          const location = gl.getUniformLocation(program, 'viewMatrix')
+          if (!location) return
+          gl.useProgram = use
+          resolve(() => {
+            const view = gl.getUniform(program, location)
+            return Math.atan2(-view[8], view[0])
+          })
+        }
+      })
+    })
+    const yaw = () => heading.evaluate(read => read())
     const before = await patch(page)
     const cdp = await page.context().newCDPSession(page)
     const touch = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
@@ -388,7 +419,7 @@ test.describe('touch', () => {
       // Keep the joystick finger down but centered to isolate the camera drag.
       stick.y = y
       await touch('touchMove', [stick, look])
-      const walked = await patch(page)
+      const walked = await yaw()
       // Another fingertip losing capture must not cancel either active touch.
       await page.evaluate(() => {
         for (const id of ['view', 'joy']) {
@@ -397,8 +428,8 @@ test.describe('touch', () => {
       })
       look.x -= 125
       await touch('touchMove', [stick, look])
-      await expect.poll(() => patch(page), { timeout: 8000 }).not.toEqual(walked)
-      const turned = await patch(page)
+      await expect.poll(yaw, { timeout: 8000 }).toBeGreaterThan(walked + 0.5)
+      const turned = await yaw()
       // The second finger can still turn while the joystick is deflected.
       stick.y -= 35
       look.x += 105
@@ -406,9 +437,10 @@ test.describe('touch', () => {
       await touch('touchMove', [stick, look])
       const thumb = await page.locator('#joy span').boundingBox()
       expect(thumb.y + thumb.height / 2).toBeLessThan(y - 15)
-      await expect.poll(() => patch(page), { timeout: 8000 }).not.toEqual(turned)
+      await expect.poll(yaw, { timeout: 8000 }).toBeLessThan(turned - 0.5)
     } finally {
       await touch('touchEnd')
+      await heading.dispose()
     }
     const released = await page.locator('#joy span').boundingBox()
     expect(released.x + released.width / 2).toBeCloseTo(x, 0)
@@ -450,6 +482,7 @@ test.describe('high-density touch layouts', () => {
   test('the desk and walking controls fit phones and tablets in both orientations', async ({ page }) => {
     test.setTimeout(120_000)
     await waitForMonitor(page)
+    expect(await page.evaluate(() => window.cursorClicks)).toBe(0)
     await expect(page.locator('#monitor')).toHaveClass(/\bonline\b/, ready)
     const sizes = [
       [320, 568],
