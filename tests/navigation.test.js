@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
-import { layout } from '../src/entryLayout.js'
+import { facingCloset, layout, shoeGate } from '../src/entryLayout.js'
 import { bed, bedroom, bedroomDesk, bedside } from '../src/bedroomLayout.js'
 import { createInterior } from '../src/interior.js'
 import { tubTravel } from '../src/tub.js'
@@ -242,6 +242,41 @@ test('the foyer keeps two metres clear where the two closets overlap', () => {
   walk(player, 2, 0, 30)
   assert.ok(!atFrontDoor(player))
   assert.ok(player.x + radius - left >= 2)
+})
+
+test('the open sneaker closet admits a visitor and protects the shelves and the door sweep', () => {
+  const { landingLeft, closetDepth, closetZ: z, shelfDepth } = layout
+  assert.equal(z, layout.laundryZ)
+  const player = { x: layout.exitX, z, yaw: Math.PI / 2 }
+  const tap = new THREE.Ray(new THREE.Vector3(player.x, 1.62, z), new THREE.Vector3(-1, 0, 0))
+  movePlayer(player, -3, 0, obstacles)
+  at(player, landingLeft + 0.25 + radius, z, 'closed threshold')
+  assert.ok(facingCloset(player) && facingCloset(player, tap))
+  const aisle = obstacles.filter(wall => wall !== shoeGate)
+  movePlayer(player, -3, 0, aisle)
+  const back = landingLeft - closetDepth + shelfDepth + radius
+  at(player, back, z, 'back shelf')
+  assert.ok(!facingCloset(player))
+  for (const side of [-1, 1]) {
+    movePlayer(player, 0, side * 2, aisle)
+    at(player, back, z + side * (0.9 - shelfDepth - radius), 'side shelf')
+  }
+  movePlayer(player, 0, z - player.z, aisle)
+  movePlayer(player, landingLeft + 0.35 - player.x, 0, aisle)
+  assert.ok(!facingCloset(player) && !facingCloset(player, tap), 'cannot close onto a visitor')
+  movePlayer(player, layout.exitX - player.x, 0, aisle)
+  at(player, layout.exitX, z, 'return to hall')
+  assert.ok(facingCloset(player))
+})
+
+test('the exposed foyer floor runs from the kitchen to the closets', () => {
+  const down = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0))
+  apartment.updateMatrixWorld()
+  for (const z of [layout.kitchenBack + 0.8, layout.closetZ]) {
+    down.ray.origin.set(layout.exitX, 0.4, z)
+    const surface = down.intersectObject(apartment).find(hit => !hit.object.material.transparent)
+    assert.equal(surface.object.name, 'Walnut floor')
+  }
 })
 
 test('the refrigerator is accessible all the way to the left wall', () => {

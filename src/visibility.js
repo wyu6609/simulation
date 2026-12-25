@@ -67,7 +67,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   )
   const closet = scene.getObjectByName('Shoe closet')
   const closetBounds = new THREE.Box3(
-    new THREE.Vector3(layout.landingLeft - 0.49, 0, layout.closetZ - 0.91),
+    new THREE.Vector3(layout.landingLeft - layout.closetDepth, 0, layout.closetZ - 0.91),
     new THREE.Vector3(layout.landingLeft + 0.25, 2.35, layout.closetZ + 0.91),
   )
   // The tighter resting bounds only apply while a cat is in its hammock.
@@ -105,7 +105,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     if (laundry) laundry.visible = baking || (!inBedroom && !inBathroom &&
       (x >= 3.35 || z >= layout.kitchenBack || throughFoyer) && frustum.intersectsBox(laundryBounds))
     // The shoe closet is recessed beyond the kitchen's solid return.
-    if (closet) closet.visible = !inBedroom && (!inBathroom || throughBath) && x > layout.landingLeft &&
+    if (closet) closet.visible = !inBedroom && (!inBathroom || throughBath) &&
       (x >= 3.4 || z >= layout.kitchenBack) && frustum.intersectsBox(closetBounds)
     for (const { cat, center } of hammocks) {
       cat.root.visible = cat.held || cat.returning || (lounge && (cat.reacting || hammockInView(frustum, center)))

@@ -114,6 +114,15 @@ test('the laundry appears on the walk to the exit and stays hidden behind the ba
   assert.ok(!shown('Laundry closet'))
 })
 
+test('the sneaker shelves stay in view inside the closet and frame the laundry across the hall', () => {
+  const { look, shown } = room()
+  const x = layout.landingLeft - 0.7
+  look(x, layout.closetZ, Math.PI / 2)
+  assert.ok(shown('Shoe closet') && !shown('Laundry closet'))
+  look(x, layout.closetZ, -Math.PI / 2)
+  assert.ok(shown('Shoe closet') && shown('Laundry closet'))
+})
+
 test('the foyer closet remains visible through the open bathroom doorway', () => {
   const pocket = createPocket()
   const { camera, apply, shown } = room(pocket)

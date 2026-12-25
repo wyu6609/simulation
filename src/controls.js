@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { facingCloset, facingLaundry } from './entryLayout.js'
+import { facingCloset, facingLaundry, shoeGate } from './entryLayout.js'
 import { advanceGait, atFrontDoor, deskChair, deskSwivel, movePlayer, nearbyRest, restSpots, seatedEyeOffset, steer, walkSpeed } from './navigation.js'
 import { tubTravel } from './tub.js'
 import { setupFullscreen } from './fullscreen.js'
@@ -45,6 +45,7 @@ export function setupControls({
   seat.pitch = -Math.atan2(seat.y - center.y, distanceToScreen)
   const player = { ...seat }
   const carry = createCarry(camera, pets.cats, obstacles, panels.map(({ pocket }) => pocket), sound)
+  const openAisle = obstacles.filter(wall => wall !== shoeGate)
   const catPositions = carry.positions
   const landingLabel = putDown.querySelector('span')
   const stick = { x: 0, y: 0, id: null }
@@ -88,7 +89,7 @@ export function setupControls({
       activate: () => unit.setOpen(!open),
     }))
   }
-  const shoePrompts = closetPrompts(closet, 'shoe closet')
+  const shoePrompts = closetPrompts(closet, 'sneaker closet')
   const laundryPrompts = closetPrompts(laundry, 'laundry closet')
   function closetAction(ray) {
     if (facingLaundry(player, ray)) return laundryPrompts[Number(laundry.open)]
@@ -437,7 +438,8 @@ export function setupControls({
         const sin = Math.sin(player.yaw),
           cos = Math.cos(player.yaw)
         const { x, z } = player
-        movePlayer(player, (side * cos - forward * sin) * speed, (-forward * cos - side * sin) * speed, obstacles)
+        movePlayer(player, (side * cos - forward * sin) * speed, (-forward * cos - side * sin) * speed,
+          closet.passable ? openAisle : obstacles)
         const walked = Math.hypot(x - player.x, z - player.z)
         distance += walked
         advanceGait(gait, walked, dt)

@@ -7,7 +7,7 @@ import { slidingPane } from './tub.js'
 import { bathroomDoorX, createBedroomPocket, createPocket, drawBedroomPocket, drawPocket } from './pocket.js'
 import { createCatPole } from './catPole.js'
 import { createFloor } from './floor.js'
-import { layout } from './entryLayout.js'
+import { layout, shoeGate } from './entryLayout.js'
 import { createClock } from './clock.js'
 import { islandSeat } from './island.js'
 
@@ -477,9 +477,14 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   wall(landingLeft - 0.06, (recessEnd + exitWall) / 2, 0.12, exitWall - recessEnd)
   box(plaster, landingLeft - 0.06, 2.595, closetZ, 0.12, 0.51, 1.8)
   box(whiteTrim, landingLeft, 2.816, closetZ, 0.025, 0.067, 1.8)
-  // Reserve the fold of both doors even while closed, so opening them
-  // cannot sweep through the player or a cat on the landing.
-  block(landingLeft + 0.075, closetZ, 0.35, 1.8)
+  const { closetDepth, shelfDepth } = layout
+  obstacles.push(shoeGate)
+  // The shelves and the folded door stacks define a U-shaped walking aisle.
+  block(landingLeft - closetDepth + shelfDepth / 2, closetZ, shelfDepth, 1.8)
+  for (const side of [-1, 1]) {
+    block(landingLeft - closetDepth / 2, closetZ + side * (0.9 - shelfDepth / 2), closetDepth, shelfDepth)
+    block(landingLeft + 0.125, closetZ + side * 0.775, 0.25, 0.25)
+  }
   wall(3.45, 1.125, 0.1, 2.25, plaster, 2.26, true)
   wall(3.45, 4.085, 0.1, 1.07, plaster, 2.26)
   wall(3.45, 6.99, 0.1, 1.22, plaster, 2.26)
@@ -592,23 +597,7 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   zone('Cat pole')
   createCatPole({ box, cyl, rod, ball, shadow, block })
   zone('Apartment')
-  // A third landscape and a flat woven runner pick up the sage bedding.
   print(landingRight - 0.032, 1.58, 8.56, 0.71, 0.88, -1, 3)
-  const runnerZ = (kitchenBack + exitWall) / 2
-  const runnerLength = depth - 0.84
-  shadow(exitX, runnerZ, 1.05, runnerLength, 0.001, 0.29, 0.036)
-  box(0x897453, exitX, 0.003, runnerZ, 1.04, 0.006, runnerLength)
-  box(0xe6d2ac, exitX, 0.006, runnerZ, 1.027, 0.003, runnerLength - 0.012)
-  for (const side of [-1, 1]) {
-    for (const [inset, width] of [[0.046, 0.012], [0.091, 0.034], [0.136, 0.009]]) {
-      const length = runnerLength - 2 * inset
-      box(0x587369, exitX + side * (0.52 - inset), 0.008, runnerZ, width, 0.002, length + width)
-      box(0x587369, exitX, 0.008, runnerZ + side * length / 2, 1.04 - 2 * inset - width, 0.002, width)
-    }
-    for (let i = -12; i <= 12; i++) {
-      box(linen, exitX + i * 0.04, 0.003, runnerZ + side * (runnerLength / 2 + 0.022), 0.026, 0.005, 0.045)
-    }
-  }
   // Matching white two-panel entry with a brushed metal lever and peephole.
   const entry = exitX
   box(0x766e63, entry, 1.148, exitWall - 0.029, 1.268, 2.296, 0.07)
@@ -623,7 +612,7 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   cyl(ink, entry, 1.547, exitWall - 0.104, 0.017, 0.04, 1, [pi / 2, 0, 0])
   box(nickel, entry - 0.414, 1.023, exitWall - 0.156, 0.174, 0.028, 0.064, 0.01)
   // Frosted flush mounts. Feather the light into the existing static batch.
-  for (const [entry, z] of [[4.2, 5.16], [4.2, 6.89], [exitX, closetZ - 0.28], [exitX, laundryZ]]) {
+  for (const [entry, z] of [[4.2, 5.16], [4.2, 6.89], [exitX, kitchenBack + 0.96], [exitX, laundryZ]]) {
     cyl(nickel, entry, 2.831, z, 0.166, 0.038)
     cyl(0xffe4ae, entry, 2.788, z, 0.124, 0.049, 1.225, null, true, 16, true)
     cyl(0xfff4d6, entry, 2.75, z, 0.061, 0.027, 2.035, null, true, 16)

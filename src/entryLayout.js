@@ -8,10 +8,18 @@ export const layout = Object.freeze({
   landingRight: 4.9,
   exitX: 3.6,
   exitWall: 11.12,
-  closetZ: 8.84,
+  closetZ: 10.12,
+  closetDepth: 2.08,
+  shelfDepth: 0.37,
   laundryZ: 10.12,
   laundryWidth: 1.2,
   laundrySweep: 0.33,
+})
+
+// The folding doors reserve the threshold until fully parked. The cat
+// planner always treats this as a wall so it cannot strand a cat inside.
+export const shoeGate = Object.freeze({
+  x: layout.landingLeft + 0.075, z: layout.closetZ, w: 0.35, d: 1.8,
 })
 
 // Project both crosshair and touch rays onto the correct side of the hall.
@@ -30,7 +38,8 @@ function hitsOpening({ x, y = 1.62, z, yaw, pitch = 0 }, ray, side, center, half
 }
 
 export function facingCloset(player, ray) {
-  return hitsOpening(player, ray, -1, layout.closetZ, 0.9)
+  // Leave room for a 20 cm player radius outside the 25 cm door sweep.
+  return player.x >= layout.landingLeft + 0.45 - 1e-8 && hitsOpening(player, ray, -1, layout.closetZ, 0.9)
 }
 
 export function facingLaundry(player, ray) {

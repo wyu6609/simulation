@@ -41,6 +41,7 @@ test('floor placement rejects furniture, door sweeps, outside, occupied and immi
   ])
     assert.equal(place(x, z), null)
   assert.ok(place(layout.exitX, layout.laundryZ), 'a cat can land in the hall away from the doors')
+  assert.equal(place(layout.landingLeft - 0.7, layout.closetZ), null, 'a folding door cannot strand a cat in the aisle')
   assert.ok(place(bed.x + bedside.offset, 2.96), 'the far bedroom aisle is inside the apartment')
   assert.equal(place(0.2, 2.8, [new Vector3(0, 0, 2.8)]), null)
   assert.ok(place(0.2, 2.8, [new Vector3(0, 1, 2.8)]))

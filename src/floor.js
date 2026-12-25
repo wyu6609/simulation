@@ -77,6 +77,7 @@ export function createFloor(scene, random) {
   boards(3.4, 6.95, layout.kitchenBack)
   boards(layout.landingLeft, layout.landingRight, layout.exitWall, layout.kitchenBack)
   boards(6.95, bedroom.right, bedroom.back)
+  boards(layout.landingLeft - layout.closetDepth, layout.landingLeft, layout.closetZ + 0.9, layout.closetZ - 0.9)
   const g = new THREE.BufferGeometry()
   g.setIndex(indices)
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
