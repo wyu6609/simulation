@@ -137,6 +137,9 @@ test('mouse movement prepares the apartment audio before standing up', async ({ 
 })
 
 test('the monitor browses projects and keeps its page through zoom and walking', async ({ page }) => {
+  // The full multi-step journey uses software-rendered WebGL on CI. Keep
+  // all per-action assertions intact, with the same overall budget as live.
+  test.setTimeout(120_000)
   await expect(page.locator('#pose')).toContainText('Stand up')
   await waitForMonitor(page)
   expect(await page.evaluate(() => window.cursorClicks)).toBe(1)
