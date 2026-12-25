@@ -220,6 +220,32 @@ test('the pedal bin and both cleaning tools stay beside the tank and out of the 
   assert.ok(brush.z - brush.d / 2 > layout.toiletZ + 0.24 && brush.z + brush.d / 2 < layout.bathBack)
 })
 
+test('the towel bar and towel face the room from the back wall, clear of the litter trays', () => {
+  const bath = apartment.getObjectByName('Bathroom')
+  const positions = bath.geometry.attributes.position
+  for (let i = 0; i < positions.count; i++) {
+    if (positions.getY(i) > 0.35 && positions.getZ(i) > 6.59) {
+      assert.ok(positions.getX(i) > 5.62, 'keep the old rail wall and the space above both trays clear')
+    }
+  }
+  // Check both exposed sides of the bar and the fabric below it from the aisle.
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, 0, 1), 0, 0.29)
+  for (const [x, y] of [[6.02, 1.36], [6.62, 1.36], [6.32, 1]]) {
+    ray.ray.origin.set(x, y, layout.bathBack - 0.3)
+    assert.ok(ray.intersectObject(bath).length > 0, `back wall fixture at (${x}, ${y})`)
+  }
+})
+
+test('the exhaust grille is flush with the ceiling over the toilet', () => {
+  const bath = apartment.getObjectByName('Bathroom')
+  const up = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, 1, 0))
+  for (const x of [6.67, 6.81, 6.95]) {
+    up.ray.origin.set(x, 1.62, layout.toiletZ)
+    const [cover] = up.intersectObject(bath)
+    assert.ok(cover && cover.point.y > 2.82 && cover.point.y < 2.85)
+  }
+})
+
 test('the vanity is accessible from the tub to the toilet', () => {
   followRoute([
     [1.88, 2.02],

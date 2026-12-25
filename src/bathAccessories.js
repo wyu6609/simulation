@@ -139,3 +139,19 @@ export function addToiletAccessories(draw, floor, toiletZ, chrome, steel) {
   pedalBin(draw, floor, toiletZ, chrome, steel)
   cleaningSet(draw, floor, toiletZ)
 }
+
+// Shallow exhaust cover mounted against the 2.85 m ceiling above the bowl.
+export function addBathVent({ box }, toiletZ) {
+  const x = 6.81, ceiling = 2.85, opening = 0.24
+  box(white, x, ceiling - 0.004, toiletZ, 0.33, 0.008, 0.33, 0.003)
+  box(0x21252a, x, ceiling - 0.009, toiletZ, opening, 0.003, opening)
+  for (const side of [-1, 1]) {
+    const offset = side * 0.141
+    box(white, x + offset, ceiling - 0.014, toiletZ, 0.042, 0.014, 0.324)
+    box(white, x, ceiling - 0.014, toiletZ + offset, opening, 0.014, 0.042)
+    box(white, x + side * 0.06, ceiling - 0.019, toiletZ, 0.004, 0.004, opening)
+  }
+  for (let i = -10; i <= 10; i++) {
+    box(0xced0cf, x, ceiling - 0.015, toiletZ + i * 0.011, opening, 0.007, 0.003, 0, [-0.37, 0, 0])
+  }
+}
