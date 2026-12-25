@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { cityShader, skyMaterial, cityMaterial } from './atmosphere.js'
+import { cityShader, skyMaterial, cityBand, paletteMaterial } from './atmosphere.js'
 import { createAirTraffic } from './airTraffic.js'
 import { createBoatTraffic } from './boats.js'
 import cloudsUrl from './sky/clouds.png'
@@ -61,7 +61,7 @@ export async function loadSkyline() {
 function hudson(reflection, sky) {
   const water = new THREE.Mesh(
     new THREE.PlaneGeometry(3600, 3600),
-    new THREE.ShaderMaterial({
+    paletteMaterial({
       uniforms: {
         city: { value: reflection },
         crop: { value: 256 / reflection.image.height },
@@ -123,8 +123,7 @@ function hudson(reflection, sky) {
           water = mix(water, halo, clear*.75*(1.-smoothstep(.02,.32,path)));
           if (path < .07 + .024*sin(time*2.+flux*11.)) water = mix(water,sparkle,clear);
           water = mix(water, mist, .48*fog * (1. - light) + .13*gloom);
-          gl_FragColor = sRGBTransferEOTF(vec4(water, 1.));
-          #include <colorspace_fragment>
+          gl_FragColor = paletteOutput(water);
         }
       `,
     }),
@@ -434,16 +433,8 @@ export function createSkyline(scene, [cloudsImage, ...islands]) {
   const layers = [1725, ISLAND, 980].map((radius, layer) => {
     const height = radius * BAND_HEIGHT_PER_RADIUS
     const map = pixels(islands[layer])
-    // Preserve single-pixel windows instead of blending them into the facade.
-    map.minFilter = THREE.NearestFilter
-    map.generateMipmaps = false
-    const coast = new THREE.CylinderGeometry(radius, radius, height, 66, 1, true, TAU * 31 / 128, TAU * 66 / 128)
-    const uv = coast.attributes.uv
-    for (let i = 0; i < uv.count; i++) uv.setX(i, (31 + 66 * uv.getX(i)) / 128)
-    const band = new THREE.Mesh(coast, cityMaterial(map, sky, layer))
-    band.position.y = RIVER + height / 2
-    band.renderOrder = 4 - layer
-    band.scale.x = -1
+    const band = cityBand(map, sky, layer, radius, height)
+    band.position.y += RIVER
     scene.add(band)
     return map
   })
@@ -481,13 +472,16 @@ export function createSkyline(scene, [cloudsImage, ...islands]) {
   surroundings.traverse((obj) => {
     if (obj.isMesh) materials.push([obj.material, obj.material.color.clone()])
   })
-  return function update(time, dt, weather) {
+  return function update(time, dt, weather, visible = true) {
     const { day, dusk, night, clouds, fog, wind, rain, snow } = weather
+    // Time and wind must advance offscreen. Flight and ferry poses are
+    // absolute, so they only need evaluating on visible frames.
+    sky.drift.value += (wind * 0.00019 + 0.00004) * dt
+    if (!visible) return
     const gloom = Math.max(fog, rain, snow, THREE.MathUtils.smoothstep(clouds, 0.45, 1))
     sky.phase.value.set(day, dusk, night)
     sky.time.value = time
     flights(time, weather)
-    sky.drift.value += (wind * 0.00019 + 0.00004) * dt
     sky.clouds.value = clouds
     sky.fog.value = fog
     sky.gloom.value = gloom

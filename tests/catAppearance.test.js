@@ -61,3 +61,21 @@ test('Shadow and Snowball have darker gray coats and restrained white body patch
     assert.ok(coat.white < ninja.white * 0.55)
   }
 })
+
+test('the compact cat shader has one full-strength joint per vertex and preserves coat precision', () => {
+  for (const { root } of createCats(new THREE.Scene()).cats) {
+    const mesh = root.getObjectByProperty('isSkinnedMesh', true)
+    const { color, normal, skinWeight, skinIndex } = mesh.geometry.attributes
+    assert.ok(normal.normalized && normal.array instanceof Int16Array)
+    assert.ok(color.normalized && color.array instanceof Uint16Array)
+    for (let i = 0; i < skinWeight.count; i++) {
+      assert.equal(skinWeight.getX(i), 1)
+      assert.equal(skinWeight.getY(i) + skinWeight.getZ(i) + skinWeight.getW(i), 0)
+      assert.ok(skinIndex.getX(i) < mesh.skeleton.bones.length)
+    }
+    const shader = { vertexShader: THREE.ShaderLib.lambert.vertexShader }
+    mesh.material.onBeforeCompile(shader)
+    assert.equal(shader.vertexShader.match(/getBoneMatrix\(/g)?.length, 1)
+    assert.doesNotMatch(shader.vertexShader, /#include <(?:skinbase|skinnormal|skinning)_vertex>/)
+  }
+})

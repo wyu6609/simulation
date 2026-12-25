@@ -39,7 +39,7 @@ function createEnvironment(scene, touch, clock, layers) {
   const outside = { ...getWeather() }
   const factors = ['day', 'dusk', 'night', 'clouds', 'wind', 'windSpeed', 'fog', 'rain', 'snow']
   let last
-  return function update(time, dt, covered = false) {
+  return function update(time, dt, covered = false, windowVisible = true) {
     const target = getWeather()
     if (last !== target) {
       last = target
@@ -53,7 +53,7 @@ function createEnvironment(scene, touch, clock, layers) {
     const blend = 1 - Math.exp(-dt * 1.65)
     for (const key of factors) outside[key] += (target[key] - outside[key]) * blend
     if (covered) return outside
-    sky(time, dt, outside)
+    sky(time, dt, outside, windowVisible)
     precipitate(time, outside)
     return outside
   }
@@ -97,6 +97,7 @@ async function start() {
   const pets = createCats(scene, Math.random, pocket, bedroomPocket)
   const companion = createCompanion(scene)
   const visibility = createVisibility(scene, desk, exterior, pocket, pets.cats, bedroomPocket)
+  const bathroomCabinet = scene.getObjectByName('Medicine cabinet')
   const typist = scene.getObjectByName('Companion')
   const player = createPlayerBody(scene)
   const light = lightApartment(scene, renderer, touch, fixtures)
@@ -114,7 +115,13 @@ async function start() {
     obstacles: [...obstacles, ...desk.obstacles, ...refrigerator.obstacles],
   })
   const resolution = createResolution(touch)
-  const frames = createFrameClock()
+  const frames = createFrameClock(touch)
+  // Capture also covers the on-screen buttons. Held inputs are tracked by
+  // the controls so a long continuous joystick push never falls idle.
+  const wake = () => frames.wake(performance.now())
+  for (const event of ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'keyup', 'wheel']) {
+    window.addEventListener(event, wake, { capture: true, passive: true })
+  }
   // Match the opaque #game.reading backdrop in style.css, including landscape.
   const compactReader = window.matchMedia('(max-width: 1024px), (max-height: 570px)')
   let bufferPending = false
@@ -152,7 +159,7 @@ async function start() {
   function draw(now) {
     if (document.hidden) return
     const covered = computer.zoomed && compactReader.matches
-    const elapsed = frames.step(now, computer.zoomed, covered)
+    const elapsed = frames.step(now, computer.zoomed, covered, game.interacting)
     if (elapsed === null) return
     if (covered) {
       // Freeze scene time and physics. Use wall time for the audio mixer so
@@ -162,20 +169,21 @@ async function start() {
     }
     const dt = Math.min(0.085, elapsed)
     // Intentionally skipped frames say nothing about GPU load.
-    if (bufferPending || (!computer.zoomed && resolution.sample(elapsed))) sizeBuffer()
+    if (bufferPending || (!computer.zoomed && !frames.idle && resolution.sample(elapsed))) sizeBuffer()
     time += dt
     game.update(dt)
     desk.update(time)
     player(camera, game.state, time, dt)
-    const outside = environment(time, dt)
-    light(outside)
-    sound.update(game.state, outside, now * 0.001)
     pets.update(time, dt, camera.position)
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
     stationFlow(time, camera.position)
     textures.update(time)
     // The island is also visible through the bathroom doorway in the mirror.
     const inMirror = mirror.visible(camera.position, frustum)
+    const windowVisible = exterior.visible || (!pocket.closed && (inMirror || bathroomCabinet.visible))
+    const outside = environment(time, dt, false, windowVisible)
+    light(outside)
+    sound.update(game.state, outside, now * 0.001)
     if (typist.visible || (inMirror && !pocket.closed)) companion(time, dt)
     const cabinetPass = cabinet.render(renderer, camera.position, frustum, visibility.apply, now)
     if (mirror.render(renderer, camera.position, inMirror, visibility.apply, now, camera.quaternion) || cabinetPass) {

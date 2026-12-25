@@ -93,3 +93,39 @@ test('sustained load lowers resolution and brief headroom cannot cause oscillati
     assert.equal(state.quality, 1)
   }
 })
+
+test('inactive scenes pace their draws without slowing continuous input or wake-up', () => {
+  for (const hz of [30, 60, 90, 120, 144, 240]) {
+    for (const touch of [true, false]) {
+      const clock = createFrameClock(touch)
+      for (let i = 0; i < 8 * hz; i++) {
+        assert.notEqual(clock.step(i * 1000 / hz, false, false, true), null)
+        assert.equal(clock.idle, false)
+      }
+      let draws = 0
+      for (let i = 0; i < hz; i++) {
+        if (clock.step(14000 + 1000 * i / hz, false) !== null) draws++
+      }
+      assert.equal(draws, Math.min(hz, touch ? 30 : 60))
+      assert.equal(clock.idle, true)
+      clock.wake(14999)
+      assert.ok(clock.step(15000, false) > 0)
+      assert.equal(clock.idle, false)
+      assert.ok(clock.step(15004, false) > 0)
+      assert.equal(clock.step(15010, true, true), 0)
+      assert.equal(clock.step(36000, false), 0)
+      assert.equal(clock.step(36004, false), 0.004)
+    }
+  }
+})
+
+test('an overloaded phone responds to eight consecutive slow frames after warm-up', () => {
+  const state = createResolution(true)
+  play(state, 60, 1)
+  for (let i = 0; i < 7; i++) assert.equal(state.sample(0.06), false)
+  state.sample(1 / 60)
+  for (let i = 0; i < 7; i++) assert.equal(state.sample(0.06), false)
+  assert.equal(state.quality, 1)
+  assert.equal(state.sample(0.06), true)
+  assert.equal(state.quality, 0.84)
+})

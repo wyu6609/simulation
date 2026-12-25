@@ -232,15 +232,24 @@ export function createSound() {
     start()
     mixer?.click()
   }
-  // Try movement once. Some browsers keep the context suspended until a
-  // click or the end of a touch gesture. Retry inside those events directly.
-  const once = { capture: true, passive: true, once: true }
-  document.addEventListener('pointermove', start, once)
-  document.addEventListener('wheel', start, once)
-  // Input inside the cross-origin monitor doesn't bubble. A mouse entering
-  // it reaches the frame element, and a click or tap moves focus into it.
+  // Touch-only browsers can synthesize mouse movement during layout. Wait
+  // for a gesture there, but keep hover on hybrids with a mouse or trackpad.
   const frame = document.getElementById('desktopSite')
-  frame.addEventListener('pointerover', start, once)
+  if (window.matchMedia('(any-hover: hover)').matches) {
+    const once = { capture: true, passive: true, once: true }
+    // Ignore the stationary cursor at the origin when the canvas mounts.
+    // Real mouse entry elsewhere can also have zero movement deltas.
+    function onMove(event) {
+      if (event.clientX === 0 && event.clientY === 0 && !event.movementX && !event.movementY) return
+      document.removeEventListener('pointermove', onMove, true)
+      start()
+    }
+    document.addEventListener('pointermove', onMove, { capture: true, passive: true })
+    document.addEventListener('wheel', start, once)
+    frame.addEventListener('pointerover', start, once)
+  }
+  // Input inside the cross-origin monitor doesn't bubble. A click or tap
+  // moves focus into it even when no hover event reached its frame element.
   window.addEventListener('blur', () => {
     if (document.activeElement === frame && document.hasFocus()) start()
   })

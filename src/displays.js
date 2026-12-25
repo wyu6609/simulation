@@ -125,7 +125,8 @@ function wallpaper(clock) {
       for (let y = 0; y < height; y += span) noise.drawImage(grain.canvas, x, y, span, span)
   }
   const offsets = noise.getImageData(0, 0, width, height).data
-  const sourcePixel = new Uint32Array(width * height)
+  // Read each displacement once and replace its four bytes with a source index.
+  const sourcePixel = new Uint32Array(offsets.buffer, offsets.byteOffset, width * height)
   for (let i = 0; i < sourcePixel.length; i++) {
     const x = i % width,
       y = Math.floor(i / width)
@@ -137,6 +138,9 @@ function wallpaper(clock) {
   }
   // Each bank has a different silhouette. Smaller lobes catch the sunlight
   // around larger forms, with a wash of mist obscuring their lower edges.
+  // putImageData copies synchronously, so all banks can share the warp buffer.
+  const result = noise.createImageData(width, height)
+  const out = new Uint32Array(result.data.buffer)
   function bank(peaks, base) {
     const c = layer(width, height, true)
     c.translate(48, -230)
@@ -170,8 +174,6 @@ function wallpaper(clock) {
     c.fillStyle = gradient(c, base - 58, 103, ['#e9f6ff00', '#e9f6ff', '#fffefa'])
     c.fillRect(-48, base - 58, w + 96, h)
     const source = new Uint32Array(c.getImageData(0, 0, width, height).data.buffer)
-    const result = c.createImageData(width, height)
-    const out = new Uint32Array(result.data.buffer)
     for (let i = 0; i < out.length; i++) out[i] = source[sourcePixel[i]]
     c.putImageData(result, 0, 0)
     return c.canvas
@@ -316,35 +318,50 @@ function wallpaper(clock) {
   const face = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: `
+      uniform float time;
       varying vec2 coord;
+      varying vec4 drift;
       void main() {
         coord = uv;
+        // All four offsets are uniform across the monitor, even up close.
+        drift = vec4(18., 33., 43., 1.6) * sin(time * vec4(.11, .14, .19, 2.8));
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }
     `,
     fragmentShader: `
       varying vec2 coord;
+      varying vec4 drift;
       uniform float time;
       uniform sampler2D sky, farBank, middleBank, nearBank, meadow, taskbar;
       vec3 paint(vec3 background, vec4 layer) {
         return mix(background, layer.rgb, layer.a);
       }
-      vec2 cloud(vec2 p, float drift) {
-        return vec2((p.x + 48. - drift) / 456., p.y / 410.);
+      vec2 cloud(vec2 p, float shift) {
+        return vec2((p.x + 48. - shift) / 456., p.y / 410.);
       }
       void main() {
         vec2 p = coord * vec2(360., 640.);
-        float lift = 1.6 * sin(time * 2.8) * smoothstep(592., 620., p.y);
+        float lift = drift.w * smoothstep(592., 620., p.y);
         vec3 color = texture2D(sky, coord + vec2(0., lift / 640.)).rgb;
-        color = paint(color, texture2D(farBank, cloud(p, 18. * sin(time * .11))));
-        color = paint(color, texture2D(middleBank, cloud(p, 33. * sin(time * .14))));
-        color = paint(color, texture2D(nearBank, cloud(p, 43. * sin(time * .19))));
+        // Use explicit gradients for correct mip selection at layer edges.
+        // At long range the coarse mip levels can extend into the clear gutter.
+        vec2 dx = dFdx(p), dy = dFdy(p);
+        bool distant = max(dot(dx, dx), dot(dy, dy)) > 64.;
+        if (p.y < 410. || distant) {
+          vec2 cx = dx / vec2(456., 410.), cy = dy / vec2(456., 410.);
+          color = paint(color, textureGrad(farBank, cloud(p, drift.x), cx, cy));
+          color = paint(color, textureGrad(middleBank, cloud(p, drift.y), cx, cy));
+          color = paint(color, textureGrad(nearBank, cloud(p, drift.z), cx, cy));
+        }
         float wind = sin(time * 3.3 - p.x / 39.) + .38 * sin(time * 5. - p.x / 18.);
         float tip = smoothstep(-20., 12., p.y - (19. + .225 * p.x));
         vec2 field = vec2(p.x + 12. - 6. * wind * tip, p.y) / vec2(384., 150.);
-        color = paint(color, texture2D(meadow, field));
-        vec4 bar = texture2D(taskbar, vec2(coord.x, p.y / 17.));
-        if (p.y < 17.) color = paint(color, bar);
+        vec2 fx = dFdx(field), fy = dFdy(field);
+        if (p.y < 150. || distant) color = paint(color, textureGrad(meadow, field, fx, fy));
+        if (p.y < 17.) {
+          vec2 size = vec2(360., 17.);
+          color = paint(color, textureGrad(taskbar, p / size, dx / size, dy / size));
+        }
         gl_FragColor = vec4(color, 1.);
         #include <colorspace_fragment>
       }

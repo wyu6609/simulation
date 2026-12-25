@@ -37,8 +37,8 @@ test('both French doors open around their hinges, with bins and photographs atta
 test('doors close automatically on leaving and never open through the viewer', () => {
   const unit = createRefrigerator(new THREE.Scene())
   const near = { ...front, z: fridge.z - 0.31 }
-  const away = { ...front, z: fridge.z - 2.4 }
-  assert.equal(unit.nearby(near), null)
+  const away = { ...front, z: fridge.z - 2.7 }
+  assert.equal(unit.nearby(near).label, 'Open refrigerator')
   assert.equal(unit.toggle(near), false)
   assert.equal(unit.nearby({ ...front, yaw: 0 }), null)
   assert.equal(unit.nearby(away), null)
@@ -55,4 +55,40 @@ test('doors close automatically on leaving and never open through the viewer', (
   // Tap any part of the real refrigerator with the mobile aiming ray.
   const ray = new THREE.Ray(new THREE.Vector3(front.x, front.y, front.z), new THREE.Vector3(0, 0, 1))
   assert.equal(unit.nearby({ ...front, yaw: 0 }, ray).label, 'Open refrigerator')
+})
+
+test('the interaction prompt survives close approaches, freezer aim, and oblique views', () => {
+  const unit = createRefrigerator(new THREE.Scene())
+  const close = { ...front, z: fridge.z - 0.31 }
+  assert.equal(unit.nearby(close).label, 'Open refrigerator')
+  assert.equal(unit.nearby({ ...front, pitch: -0.75 }).label, 'Open refrigerator')
+  assert.equal(unit.nearby({ ...front, x: fridge.x + 0.62 }).label, 'Open refrigerator')
+  assert.equal(unit.nearby({ ...front, z: fridge.z - 2.1 }).label, 'Open refrigerator')
+  assert.ok(unit.activate(close, []))
+  assert.ok(close.z < fridge.z - 0.69)
+  unit.update(1, close)
+  assert.equal(unit.progress, 1)
+  assert.equal(unit.nearby(close).label, 'Close refrigerator')
+  assert.ok(unit.activate(close, []))
+  unit.update(1, close)
+  assert.equal(unit.progress, 0)
+  const blocked = { ...front, z: fridge.z - 0.31 }
+  assert.equal(unit.activate(blocked, [{ x: fridge.x, z: fridge.z - 0.94, w: 1, d: 0.45 }]), false)
+  assert.equal(unit.open, false)
+})
+
+test('closed doors skip rack contents and glazing, reopening restores the full batches', () => {
+  const unit = createRefrigerator(new THREE.Scene())
+  for (const open of [false, true, false, true]) {
+    if (open !== unit.open) assert.ok(unit.toggle(front))
+    unit.update(1, front)
+    for (const door of unit.doors) {
+      const [panel, bins] = door.children
+      const { drawRange, index } = panel.geometry
+      assert.equal(bins.visible, open)
+      assert.equal(drawRange.start, 0)
+      if (open) assert.ok(drawRange.count >= index.count)
+      else assert.ok(drawRange.count > 0 && drawRange.count < index.count / 4)
+    }
+  }
 })

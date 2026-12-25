@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { hammocks } from './hammocks.js'
 import { islandCat, islandSeat, typingActivity } from './island.js'
 import { createRoamer } from './roaming.js'
+import { installCatPicking } from './catPicking.js'
 
 const { sin, cos, PI } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
@@ -69,7 +70,8 @@ function buildRig(material) {
     normals = [],
     indices = [],
     weights = [],
-    triangles = []
+    triangles = [],
+    parts = []
   const color = new THREE.Color()
   function joint(parent) {
     const j = new THREE.Bone()
@@ -82,7 +84,12 @@ function buildRig(material) {
   function add(bone, paint, shape) {
     const { position: pos, normal } = shape.attributes
     const offset = vertices.length / 3
-    for (let i = 0; i < (shape.index?.count ?? pos.count); i++) {
+    const count = shape.index?.count ?? pos.count
+    parts.push({
+      bone: bone.userData.index, start: triangles.length, count,
+      bounds: new THREE.Box3().setFromBufferAttribute(pos),
+    })
+    for (let i = 0; i < count; i++) {
       triangles.push(offset + (shape.index ? shape.index.getX(i) : i))
     }
     for (let i = 0; i < pos.count; i++) {
@@ -90,9 +97,9 @@ function buildRig(material) {
         y = pos.getY(i),
         z = pos.getZ(i)
       color.set(typeof paint === 'function' ? paint(x, y, z) : paint)
-      normals.push(normal.getX(i), normal.getY(i), normal.getZ(i))
+      normals.push(Math.round(normal.getX(i) * 32767), Math.round(normal.getY(i) * 32767), Math.round(normal.getZ(i) * 32767))
       vertices.push(x, y, z)
-      colors.push(color.r, color.g, color.b)
+      colors.push(Math.round(color.r * 65535), Math.round(color.g * 65535), Math.round(color.b * 65535))
       indices.push(bone.userData.index, 0, 0, 0)
       weights.push(255, 0, 0, 0)
     }
@@ -118,18 +125,19 @@ function buildRig(material) {
     const geo = new THREE.BufferGeometry()
     geo.setIndex(triangles)
     geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    geo.setAttribute('color', new THREE.Uint16BufferAttribute(colors, 3, true))
     // One rigid influence per vertex. A normalized byte represents 0 and 1
     // exactly and four byte-sized indices accommodate the entire skeleton.
     geo.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(indices, 4))
     geo.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(weights, 4, true))
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+    geo.setAttribute('normal', new THREE.Int16BufferAttribute(normals, 3, true))
     const mesh = new THREE.SkinnedMesh(geo, material)
     for (const bone of bones) if (!bone.parent) mesh.add(bone)
     mesh.bind(new THREE.Skeleton(bones))
     mesh.scale.setScalar(0.01)
     // Conservative across all the poses, including an upright tail.
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 18, 0), 56)
+    installCatPicking(mesh, parts)
     parent.add(mesh)
     return bones
   }
@@ -777,6 +785,21 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve) 
 
 export function createCats(scene, random = Math.random, pocket, bedroomPocket) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true })
+  // Every vertex belongs to exactly one joint. Avoid fetching the three
+  // zero-weight bone matrices and blending four transforms per vertex.
+  // Retain the standard attributes for CPU picking and pose inspection.
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <skinbase_vertex>', 'mat4 joint = getBoneMatrix(skinIndex.x);')
+      .replace('#include <skinnormal_vertex>', `
+        mat4 skinMatrix = bindMatrixInverse * joint * bindMatrix;
+        objectNormal = (skinMatrix * vec4(objectNormal, 0.)).xyz;
+      `)
+      .replace('#include <skinning_vertex>', `
+        vec4 skinVertex = bindMatrix * vec4(transformed, 1.);
+        transformed = (bindMatrixInverse * (joint * skinVertex)).xyz;
+      `)
+  }
   const contact = shadowMaterial()
   const cats = coats.map((_, id) => makeCat(id, material, contact, random, pocket, bedroomPocket, reserve))
   // Active return routes keep their array. Protect both the cat taking

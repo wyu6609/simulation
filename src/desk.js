@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { finishCode, finishFurniture } from './furnitureMaterial.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { texture } from './displays.js'
 import { hammocks, hammockPost } from './hammocks.js'
 import { addMacBook } from './macbook.js'
@@ -25,6 +25,7 @@ function curve(geometry, radius) {
 function workbench(scene, area) {
   const batches = new Map()
   const lights = []
+  const groups = []
   function zone(name) {
     area = name
   }
@@ -49,16 +50,43 @@ function workbench(scene, area) {
     batches.get(name).push(obj)
     return obj
   }
-  const box = (p, x, y, z, w, h, d, c, r = 0, lit = false) =>
-    put(p, r ? new RoundedBoxGeometry(w, h, d, 1, r) : new THREE.BoxGeometry(w, h, d), c, x, y, z, lit)
-  const cyl = (p, x, y, z, top, bottom, h, c, n = 20, lit = false) =>
-    put(p, new THREE.CylinderGeometry(top, bottom, h, n), c, x, y, z, lit)
+  // A bevel has the same directions and topology at every scale. Weld
+  // the untextured template once (56 vertices instead of 324 per box).
+  const bevel = mergeVertices(new THREE.BufferGeometry().copy(
+    new RoundedBoxGeometry(1, 1, 1, 1, 0.125).deleteAttribute('uv'),
+  ))
+  const box = (p, x, y, z, w, h, d, c, r = 0, lit = false) => {
+    if (!r) return put(p, new THREE.BoxGeometry(w, h, d), c, x, y, z, lit)
+    if (c.isMaterial) return put(p, new RoundedBoxGeometry(w, h, d, 1, r), c, x, y, z)
+    const g = bevel.clone()
+    const { position, normal } = g.attributes
+    r = Math.min(r, w / 2, h / 2, d / 2)
+    for (let i = 0; i < position.count; i++) {
+      position.setXYZ(i,
+        Math.sign(position.getX(i)) * (w / 2 - r) + normal.getX(i) * r,
+        Math.sign(position.getY(i)) * (h / 2 - r) + normal.getY(i) * r,
+        Math.sign(position.getZ(i)) * (d / 2 - r) + normal.getZ(i) * r)
+    }
+    return put(p, g, c, x, y, z, lit)
+  }
+  const cylinders = new Map()
+  const cyl = (p, x, y, z, top, bottom, h, c, n = 20, lit = false) => {
+    if (top !== bottom || c.isMaterial) {
+      return put(p, new THREE.CylinderGeometry(top, bottom, h, n), c, x, y, z, lit)
+    }
+    // Share the seam and cap centers without merging the sharp rim normals.
+    if (!cylinders.has(n)) cylinders.set(n, mergeVertices(new THREE.BufferGeometry().copy(
+      new THREE.CylinderGeometry(1, 1, 1, n).deleteAttribute('uv'),
+    )))
+    return put(p, cylinders.get(n).clone().scale(top, h, top), c, x, y, z, lit)
+  }
   const pipe = (p, c, r, ...points) => {
     const path = new THREE.CatmullRomCurve3(points.map((pt) => new THREE.Vector3(...pt)))
     return put(p, new THREE.TubeGeometry(path, points.length * 4, r, 6, false), c, 0, 0, 0)
   }
   const group = (x, y, z, yaw = 0, parent = scene) => {
     const p = new THREE.Group()
+    groups.push(p)
     p.position.set(x, y, z)
     p.rotation.y = yaw
     parent.add(p)
@@ -107,8 +135,7 @@ function workbench(scene, area) {
       const finishes = []
       let first = 0
       const geometries = batch.map((obj) => {
-        // Keep reusable vertices on curved screens, tubes and fabric. Only
-        // the bevelled boxes arrive as independent triangles.
+        // Keep reusable vertices on curved screens, tubes and fabric.
         const g = obj.geometry
         if (obj.userData.finish) finishes.push([first, g.attributes.position.count, obj.userData.finish])
         first += g.attributes.position.count
@@ -119,11 +146,25 @@ function workbench(scene, area) {
         }
         // The textured pieces aren't in the solid/LED batches.
         g.deleteAttribute('uv')
+        if (obj.material === led) g.deleteAttribute('normal')
         g.applyMatrix4(obj.matrixWorld)
         obj.removeFromParent()
         return g
       })
       const merged = new THREE.Mesh(mergeGeometries(geometries), batch[0].material)
+      const geometry = merged.geometry
+      const { normal, color } = geometry.attributes
+      // Keep the full dynamic range of the LED gradients and hammock folds.
+      if (normal) {
+        const signed = new Int16Array(normal.array.length)
+        for (let i = 0; i < signed.length; i++) signed[i] = Math.round(normal.array[i] * 32767)
+        geometry.setAttribute('normal', new THREE.BufferAttribute(signed, 3, true))
+      }
+      if (color.array.every(v => v >= 0 && v <= 1)) {
+        const rgb = new Uint16Array(color.array.length)
+        for (let i = 0; i < rgb.length; i++) rgb[i] = Math.round(color.array[i] * 65535)
+        geometry.setAttribute('color', new THREE.BufferAttribute(rgb, 3, true))
+      }
       merged.name = name
       merged.geometry.computeBoundingBox()
       merged.matrixAutoUpdate = false
@@ -133,6 +174,11 @@ function workbench(scene, area) {
       finishFurniture(merged, finishes)
       scene.add(merged)
       for (const g of geometries) g.dispose()
+    }
+    // A group's children may themselves have been temporary frames. Only
+    // prune the builder's own nodes, from leaves to roots.
+    for (let i = groups.length - 1; i >= 0; i--) {
+      if (!groups[i].children.length) groups[i].removeFromParent()
     }
     return solids
   }
@@ -385,6 +431,9 @@ function mechanicalKeyboard(b, p) {
       }
     })
   })
+  // Three reads alphaMap.g. Keep all 1600×560 samples and their mip chain
+  // but store only RG8 instead of RGBA8.
+  mask.format = THREE.RGFormat
   mask.colorSpace = THREE.NoColorSpace
   const legends = b.label(board, 0, 0.0473, 0, 0.406, 0.14, rgb)
   legends.rotation.x = -Math.PI / 2
@@ -649,10 +698,10 @@ export function createDesk(scene, maps) {
     portrait,
     seat,
     base, cushion,
-    solids,
+    solids, lights: b.lights,
     // The laptop and shared contact shadows extend into the kitchen.
     // Only these independent draws belong entirely to the window desk.
-    details: [screen.parent, portrait.parent, glass.parent, seat, heightLabel, accessories, ...b.lights],
+    details: [screen.parent, portrait.parent, glass.parent, seat, heightLabel, accessories],
     update(time) {
       updateFans(time)
       updateKeys(time)

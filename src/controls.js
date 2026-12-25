@@ -218,7 +218,7 @@ export function setupControls({
       if (closetAction() === prompt) prompt.activate()
       view.focus({ preventScroll: true })
     } else if (prompt?.id === 'fridge') {
-      if (refrigerator.nearby(player) === prompt) refrigerator.toggle(player)
+      if (refrigerator.nearby(player) === prompt) refrigerator.activate(player, obstacles)
       view.focus({ preventScroll: true })
     } else if (prompt?.id === 'cabinet') {
       if (cabinet.nearby(player) === prompt) cabinet.toggle()
@@ -402,7 +402,7 @@ export function setupControls({
     drag = null
     if (target?.pet) target.pet()
     else if (target?.id === 'closet') target.activate()
-    else if (target?.id === 'fridge') refrigerator.toggle(player)
+    else if (target?.id === 'fridge') refrigerator.activate(player, obstacles)
     else if (target?.id === 'cabinet') cabinet.toggle()
     else if (target?.id === 'lift') lift.toggle()
     else if (target?.id === 'lamp') fixtures.toggle(target.name)
@@ -550,5 +550,10 @@ export function setupControls({
   resize(view.clientWidth / view.clientHeight)
   if (new URLSearchParams(location.search).get('view') === 'pc') togglePC()
   else computer.sit()
-  return { resize, update, state }
+  return {
+    resize, update, state,
+    get interacting() {
+      return !!(keys.size || stick.id !== null || drag || transition || restMotion || carry.busy)
+    },
+  }
 }

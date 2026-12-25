@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as THREE from 'three'
+import { createDesk } from '../src/desk.js'
+import { reduceMotion } from '../src/settings.js'
+
+function buildDesk() {
+  // Stub just the canvas operations for labels. Keep the scene and meshes real.
+  const ctx = new Proxy({}, {
+    get: (target, key) => target[key] ?? (() => ({ addColorStop() {}, width: 20 })),
+  })
+  const { document, Path2D } = globalThis
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) }
+  globalThis.Path2D = class {}
+  try {
+    const scene = new THREE.Scene()
+    const desk = createDesk(scene, { main: new THREE.Texture(), portrait: new THREE.MeshBasicMaterial() })
+    scene.updateMatrixWorld(true)
+    return { scene, desk }
+  } finally {
+    if (document === undefined) delete globalThis.document
+    else globalThis.document = document
+    if (Path2D === undefined) delete globalThis.Path2D
+    else globalThis.Path2D = Path2D
+  }
+}
+
+test('desk batches share vertices and preserve finish tags and overbright colors', () => {
+  const { scene, desk } = buildDesk()
+  let bytes = 0
+  scene.traverse(obj => {
+    if (obj.isGroup) assert.ok(obj.children.length, 'empty construction group')
+    if (!obj.isMesh) return
+    const { attributes, index } = obj.geometry
+    if (index) {
+      assert.ok(index.array.every(i => i < attributes.position.count), obj.name)
+      bytes += index.array.byteLength
+    }
+    for (const attr of Object.values(attributes)) bytes += attr.array.byteLength
+  })
+  assert.ok(bytes < 2 * 1024 * 1024, `Desk geometry uses ${bytes} bytes`)
+  const attrs = name => scene.getObjectByName(name).geometry.attributes
+  for (const mesh of [...desk.solids, desk.base, desk.cushion]) {
+    const { position, normal, finishCode } = mesh.geometry.attributes
+    assert.equal(normal.normalized, true, mesh.name)
+    if (finishCode) assert.equal(finishCode.count, position.count, mesh.name)
+  }
+  assert.ok(attrs('Desk').finishCode.array.includes(1))
+  assert.ok(attrs('Desk').finishCode.array.includes(5))
+  assert.ok(attrs('Desk chair').finishCode.array.includes(4))
+  assert.equal(attrs('Gaming PC').finishCode, undefined)
+  assert.equal(attrs('Desk LEDs').normal, undefined)
+  for (const name of ['Desk LEDs', 'Desk hammocks']) {
+    const { color } = attrs(name)
+    assert.ok(!color.normalized && color.array.some(v => v > 1), name)
+  }
+})
+
+test('the display and PC stay pickable and the fans and chair move independently', () => {
+  const { scene, desk } = buildDesk()
+  const ray = new THREE.Raycaster(new THREE.Vector3(0.015, 1.114, 1.26), new THREE.Vector3(0, 0, -1))
+  assert.ok(ray.intersectObject(desk.screen).length)
+  const origin = desk.glass.localToWorld(new THREE.Vector3(0, 0.24, 0.25))
+  ray.set(origin, new THREE.Vector3(0, 0, -1).transformDirection(desk.glass.matrixWorld))
+  assert.ok(ray.intersectObject(desk.glass).length)
+  const fans = scene.getObjectByName('PC fans')
+  assert.equal(fans.parent, desk.glass.parent)
+  desk.update(0.6)
+  assert.equal(fans.material.uniforms.angle.value > 0, !reduceMotion)
+  desk.cushion.rotation.y = 0.5
+  scene.updateMatrixWorld(true)
+  assert.notDeepEqual(desk.cushion.matrixWorld, desk.base.matrixWorld)
+})

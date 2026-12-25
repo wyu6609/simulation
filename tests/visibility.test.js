@@ -329,3 +329,39 @@ test('oblique mirror sight lines start at the glass, even with a virtual eye beh
   assert.ok(shown('Bathroom') && shown('Kitchen'))
   assert.ok(!shown('Bedroom'))
 })
+
+test('the desk blocks the tower until a downward or sideways look exposes it', () => {
+  const tower = bounds(0.5, 0.01, 0.44, 0.79, 0.5, 0.94)
+  const camera = new T.PerspectiveCamera(77, 1.6, 0.018, 3000)
+  camera.position.set(0.015, 1.295, 1.26)
+  const testView = pitch => {
+    camera.rotation.x = pitch
+    camera.updateMatrixWorld()
+    const frustum = new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    assert.ok(frustum.intersectsBox(tower))
+    return belowDesk(camera.position, tower, frustum)
+  }
+  assert.ok(testView(-0.295))
+  assert.ok(!testView(-1))
+  camera.position.x = 1.7
+  assert.ok(!testView(-0.4))
+})
+
+test('a roaming cat behind the bathroom wall returns when it walks through the doorway', () => {
+  const cat = createCats(new T.Scene()).cats.find(cat => cat.name === 'Loki')
+  const { apply, camera, look } = room(undefined, [cat])
+  cat.root.position.set(-0.87, 0, 1.1)
+  look(6.12, 5.87, Math.PI / 2)
+  assert.equal(cat.root.visible, false)
+  alignReflection(camera, new T.Vector3(6.12, 1.62, 5.87))
+  apply(camera, false, true)
+  assert.equal(cat.root.visible, false)
+  cat.root.position.set(5.1, 0, 5.94)
+  apply(camera, false, true)
+  assert.equal(cat.root.visible, true)
+  cat.root.position.set(-0.87, 0, 1.1)
+  camera.updateProjectionMatrix()
+  look(0, 2, Math.PI)
+  assert.equal(cat.root.visible, true)
+})

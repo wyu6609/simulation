@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { finishCode, finishFurniture } from './furnitureMaterial.js'
 import { bedroom, bed, bedside } from './bedroomLayout.js'
 import { createBedroom } from './bedroom.js'
@@ -12,6 +13,16 @@ import { layout } from './entryLayout.js'
 import { addCatStation } from './catStation.js'
 import { createClock } from './clock.js'
 import { islandSeat } from './island.js'
+
+// Reuse these untextured templates for the architecture and the moving parts.
+// Only the beveled boxes share normals across faces. Keep the ordinary box's
+// hard edges and the icosahedron's flat faces intact.
+const cube = new THREE.BoxGeometry()
+const poly = new THREE.IcosahedronGeometry(1, 0)
+const sphere = mergeVertices(new THREE.SphereGeometry(1, 10, 6).deleteAttribute('uv'))
+const rounded = mergeVertices(new THREE.BoxGeometry(1, 1, 1, 3, 3, 3)
+  .deleteAttribute('uv').deleteAttribute('normal'))
+const unlitCube = mergeVertices(new THREE.BoxGeometry().deleteAttribute('uv').deleteAttribute('normal'))
 
 // These untextured cylinders need neither a UV seam nor one center vertex
 // per cap triangle. Share each ring, keeping the cap normals hard at the rim.
@@ -117,8 +128,10 @@ function builder(scene, fixtures) {
     if (!rotation) quat.identity()
     else if (rotation !== quat) quat.setFromEuler(new THREE.Euler(...rotation))
     color.set(c)
-    matrix.compose(pos.set(x, y, z), quat, delta.set(sx, sy, sz))
-    normalMatrix.getNormalMatrix(matrix)
+    if (!radius) {
+      matrix.compose(pos.set(x, y, z), quat, delta.set(sx, sy, sz))
+      if (material === solid) normalMatrix.getNormalMatrix(matrix)
+    }
     const p = g.attributes.position,
       n = g.attributes.normal
     const code = material === solid && finishCode(area, c, sx, sy, sz)
@@ -144,10 +157,14 @@ function builder(scene, fixtures) {
         normal.applyQuaternion(quat)
       } else {
         pos.applyMatrix4(matrix)
-        normal.fromBufferAttribute(n, i).applyNormalMatrix(normalMatrix)
+        if (material === solid) normal.fromBufferAttribute(n, i).applyNormalMatrix(normalMatrix)
       }
       data.xyz.push(pos.x, pos.y, pos.z)
-      data.n.push(normal.x, normal.y, normal.z)
+      // Static Lambert normals are unit vectors. WebGL decodes the signed
+      // shorts back to floats, while unlit fixtures need no normals at all.
+      if (material === solid) {
+        data.n.push(Math.round(normal.x * 32767), Math.round(normal.y * 32767), Math.round(normal.z * 32767))
+      }
       // Bake indirect light into the static batch. Small fixtures don't
       // need another light per pixel on every mobile frame.
       const { x: px, y: py, z: pz } = pos
@@ -187,13 +204,10 @@ function builder(scene, fixtures) {
   }
   const panel = new THREE.PlaneGeometry().rotateY(Math.PI)
   const led = (x, y, z, w, h) => add(panel, 0x91efdf, x, y, z, w, h, 1, null, glow)
-  const cube = new THREE.BoxGeometry()
-  const rounded = new THREE.BoxGeometry(1, 1, 1, 3, 3, 3)
-  const poly = new THREE.IcosahedronGeometry(1, 0)
-  const sphere = new THREE.SphereGeometry(1, 10, 6)
   function box(c, x, y, z, w, h, d, r = 0, rot, lit) {
+    const radius = Math.min(r, 0.49 * w, 0.49 * h, 0.49 * d)
     add(
-      r ? rounded : cube,
+      radius ? rounded : lit ? unlitCube : cube,
       c,
       x,
       y,
@@ -203,7 +217,7 @@ function builder(scene, fixtures) {
       d,
       rot,
       lit ? glow : solid,
-      Math.min(r, 0.49 * w, 0.49 * h, 0.49 * d),
+      radius,
       lit,
     )
   }
@@ -222,16 +236,22 @@ function builder(scene, fixtures) {
     cyl(c, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, r, length, 1, quat, false, sides)
   }
   // Soft contact shadows and light spilling from fixtures.
+  function shadeVertex(data, point, alpha, light) {
+    data.xyz.push(...point)
+    if (light && alpha) dim(data, light, data.rgb.length + 1, color.g, color.b, 0)
+    data.rgb.push(color.r, color.g, color.b, alpha)
+  }
   function quad(c, a, b, d, e, aa, ab = aa, ad = aa, ae = aa, light) {
     const data = batch(shade)
     const i = data.xyz.length / 3
-    data.xyz.push(...a, ...b, ...d, ...e)
     color.set(c)
-    for (const alpha of [aa, ab, ad, ae]) {
-      if (light && alpha) dim(data, light, data.rgb.length + 1, color.g, color.b, 0)
-      data.rgb.push(color.r, color.g, color.b, alpha)
-    }
-    data.ix.push(i, i + 1, i + 2, i, i + 2, i + 3)
+    shadeVertex(data, a, aa, light)
+    shadeVertex(data, b, ab, light)
+    shadeVertex(data, d, ad, light)
+    data.ix.push(i, i + 1, i + 2)
+    if (a === e) return // A radial glow is a triangle fan.
+    shadeVertex(data, e, ae, light)
+    data.ix.push(i, i + 2, i + 3)
   }
   function shadow(x, z, w, d, y = 0.002, alpha = 0.42, spread = 0.17, c = 0x26152d, light) {
     const l = x - w / 2,
@@ -251,10 +271,16 @@ function builder(scene, fixtures) {
       [r + s, y, b + s],
       [l - s, y, b + s],
     ]
-    quad(c, ...inner, alpha, alpha, alpha, alpha, light)
+    // The four feathered edges share the center rectangle and outer corners.
+    const data = batch(shade)
+    const start = data.xyz.length / 3
+    color.set(c)
+    for (const point of inner) shadeVertex(data, point, alpha, light)
+    for (const point of outer) shadeVertex(data, point, 0, light)
+    data.ix.push(start, start + 1, start + 2, start, start + 2, start + 3)
     for (let i = 0; i < 4; i++) {
-      const next = (i + 1) % 4
-      quad(c, inner[i], inner[next], outer[next], outer[i], alpha, alpha, 0, 0, light)
+      const a = start + i, b = start + (i + 1) % 4
+      data.ix.push(a, b, b + 4, a, b + 4, a + 4)
     }
   }
   function finish() {
@@ -264,10 +290,18 @@ function builder(scene, fixtures) {
       const g = new THREE.BufferGeometry()
       g.setIndex(data.ix)
       g.setAttribute('position', new THREE.Float32BufferAttribute(data.xyz, 3))
-      g.setAttribute('color', new THREE.Float32BufferAttribute(data.rgb, material === shade ? 4 : 3))
-      for (const [key, changes] of Object.entries(data.switches)) fixtures.bind(key, g.attributes.color, changes)
+      const circuits = Object.entries(data.switches)
+      // Clock and fixture updates write linear floats directly. Keep their
+      // buffers and any overbright baked lighting at full range.
+      if (material === solid && !circuits.length && data.rgb.every(v => v >= 0 && v <= 1)) {
+        for (let i = 0; i < data.rgb.length; i++) data.rgb[i] = Math.round(data.rgb[i] * 65535)
+        g.setAttribute('color', new THREE.Uint16BufferAttribute(data.rgb, 3, true))
+      } else {
+        g.setAttribute('color', new THREE.Float32BufferAttribute(data.rgb, material === shade ? 4 : 3))
+      }
+      for (const [key, changes] of circuits) fixtures.bind(key, g.attributes.color, changes)
       if (material === glow) lightColors = g.attributes.color
-      if (data.n.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(data.n, 3))
+      if (data.n.length) g.setAttribute('normal', new THREE.Int16BufferAttribute(data.n, 3, true))
       g.computeBoundingBox()
       const mesh = new THREE.Mesh(g, name === 'Granite counters' ? graniteMaterial(g) : material)
       finishFurniture(mesh, data.finishes)
@@ -346,9 +380,10 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   const spines = [rust, cream, gold, sage, ink, 0x7e4672, 0x358498, honey]
   const glowing = (x, y, z, w, h, d, c = 0xffdd99) => box(c, x, y, z, w, h, d, 0, null, 'kitchen')
   function wallGlow(x, y, z, w, h, c, alpha, light) {
+    const center = [x, y, z]
     const point = (t) => [x, y + h * Math.cos((t * pi) / 10), z + w * Math.sin((t * pi) / 10)]
     for (let i = 0; i < 20; i++) {
-      quad(c, [x, y, z], point(i), point(i + 1), [x, y, z], alpha, 0, 0, alpha, light)
+      quad(c, center, point(i), point(i + 1), center, alpha, 0, 0, alpha, light)
     }
   }
   function plant(x, y, z, s, color = rust, { cyl, rod, ball } = draw) {

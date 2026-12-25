@@ -1,0 +1,16 @@
+{
+  "name": "Simulation | William Yu",
+  "short_name": "Simulation",
+  "description": "Explore a first-person 3D apartment overlooking the Hudson in Jersey City.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#19182c",
+  "theme_color": "#19182c",
+  "icons": [
+    { "src": "./icons/sunset-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/sunset-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/sunset-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

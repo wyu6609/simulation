@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { movePlayer } from './navigation.js'
 
 // Keep the original French-door refrigerator footprint and lower freezer drawer.
-export const fridge = { x: -2.824, z: 6.816, width: 1.042, bottom: 0.66, top: 2.06, reach: 1.65 }
+export const fridge = { x: -2.824, z: 6.816, width: 1.042, bottom: 0.66, top: 2.06, reach: 2.2 }
 const half = fridge.width / 2
 const steel = 0xafb2bd, liner = 0xf4f2ed, charcoal = 0x414052, gasket = 0x424450
 const material = new THREE.MeshLambertMaterial({ vertexColors: true })
@@ -13,6 +14,8 @@ const clearMaterial = new THREE.MeshPhongMaterial({
 function batch() {
   const pieces = []
   function add(geo, color, x, y, z, rx = 0, ry = 0, rz = 0) {
+    // The enamel, food and glass all use vertex colors, never texture maps.
+    geo.deleteAttribute('uv')
     const rgb = new THREE.Color(color)
     const colors = new Float32Array(geo.attributes.position.count * 3)
     for (let i = 0; i < colors.length; i += 3) rgb.toArray(colors, i)
@@ -31,7 +34,9 @@ function batch() {
     mesh.name = name
     return mesh
   }
-  return { add, box, sphere, cylinder, finish }
+  return { add, box, sphere, cylinder, finish,
+    get indexCount() { return pieces.reduce((n, p) => n + p.index.count, 0) },
+  }
 }
 
 function food(b) {
@@ -160,7 +165,7 @@ function door(side) {
   const pivot = new THREE.Group()
   pivot.name = side < 0 ? 'Refrigerator left door' : 'Refrigerator right door'
   pivot.position.x = side * (half - 0.012)
-  const b = batch(), glass = batch(), { box, cylinder } = b
+  const b = batch(), glass = batch(), { box } = b
   const { bottle, jar, cucumber } = food(b)
   const center = -side * 0.255
   box(steel, center, 1.36, 0, 0.50, 1.399, 0.116)
@@ -177,6 +182,9 @@ function door(side) {
     b.add(new THREE.CylinderGeometry(0.023, 0.023, 0.025, 12), side < 0 ? 0xc85635 : 0xc79053,
       local + 0.011, y + 0.081, -0.083, Math.PI / 2)
   }
+  // The exterior comes first, so closing a door can skip its groceries
+  // without splitting the opaque batch or changing its buffers.
+  const closedIndexCount = b.indexCount
   // Four door racks, with clear retaining lips and opaque shelf bases.
   const levels = [0.78, 1.065, 1.38, 1.715]
   for (const y of levels) {
@@ -201,7 +209,9 @@ function door(side) {
     row(levels[1], [0xdcb14b, 0xbc5041, 0xd1bab2, 0x962f32])
     row(levels[0], [0xb33c2a, 0x87945a, 0xe3ae45, 0xeabb32], true)
   }
-  pivot.add(b.finish('Door panel and stocked bins'), glass.finish('Clear door bin fronts', clearMaterial))
+  const panel = b.finish('Door panel and stocked bins')
+  panel.userData.closedIndexCount = closedIndexCount
+  pivot.add(panel, glass.finish('Clear door bin fronts', clearMaterial))
   return pivot
 }
 
@@ -235,6 +245,11 @@ export function createRefrigerator(scene) {
   const obstacles = doors.map(() => ({ x: fridge.x, z: fridge.z + 0.1, w: 0, d: 0 }))
   const caseBounds = new THREE.Box3(new THREE.Vector3(fridge.x - half, fridge.bottom, fridge.z - 0.12),
     new THREE.Vector3(fridge.x + half, fridge.top, fridge.z + 0.71))
+  // Make the HUD forgiving at oblique angles and when aiming at the freezer.
+  // Direct clicks still need to hit the actual appliance.
+  const promptBounds = new THREE.Box3(new THREE.Vector3(fridge.x - half - 0.20, 0.12, fridge.z - 0.12),
+    new THREE.Vector3(fridge.x + half + 0.20, fridge.top + 0.13, fridge.z + 0.30))
+  caseBounds.min.y = 0.12
   const hitBoxes = [
     new THREE.Box3(new THREE.Vector3(0, fridge.bottom, -0.12), new THREE.Vector3(0.51, fridge.top, 0.23)),
     new THREE.Box3(new THREE.Vector3(-0.51, fridge.bottom, -0.12), new THREE.Vector3(0, fridge.top, 0.23)),
@@ -249,27 +264,31 @@ export function createRefrigerator(scene) {
   const clear = player => player.z < fridge.z - 0.69 || Math.abs(player.x - fridge.x) > half + 0.23
   function pose() {
     const angle = Math.PI * 0.5 * THREE.MathUtils.smoothstep(progress, 0, 1)
+    shelves.visible = progress > 0.001
     for (const [i, pivot] of doors.entries()) {
+      const [panel, bins] = pivot.children
+      bins.visible = shelves.visible
+      panel.geometry.setDrawRange(0, bins.visible ? Infinity : panel.userData.closedIndexCount)
       const side = i * 2 - 1
       pivot.rotation.y = -side * angle
       const x = fridge.x + pivot.position.x - side * (0.25 * Math.cos(angle) + 0.065 * Math.sin(angle))
       const z = fridge.z - 0.25 * Math.sin(angle)
       Object.assign(obstacles[i], { x, z, w: Math.cos(angle) * 0.50 + 0.12 + 0.13 * Math.sin(angle), d: Math.sin(angle) * 0.50 + 0.12 })
     }
-    shelves.visible = progress > 0.001
     light.visible = shelves.visible
     light.intensity = 0.22 * THREE.MathUtils.smoothstep(progress, 0, 0.42)
     root.updateMatrixWorld(true)
   }
   pose()
   function nearby(player, ray) {
-    if (player.z >= fridge.z - 0.15 || distance(player) > fridge.reach || !clear(player)) return null
+    if (player.z >= fridge.z - 0.15 || distance(player) > fridge.reach) return null
+    const direct = !!ray
     if (!ray) {
       target.origin.set(player.x, player.y, player.z)
       target.direction.set(-Math.sin(player.yaw) * Math.cos(player.pitch), Math.sin(player.pitch), -Math.cos(player.yaw) * Math.cos(player.pitch))
       ray = target
     }
-    if (!ray.intersectsBox(caseBounds)) {
+    if (!ray.intersectsBox(direct ? caseBounds : promptBounds)) {
       if (!progress || !doors.some((d, i) => {
         inverse.copy(d.matrixWorld).invert()
         local.copy(ray).applyMatrix4(inverse)
@@ -283,6 +302,13 @@ export function createRefrigerator(scene) {
     open = !open
     return true
   }
+  // An explicit interaction at close range takes a short collision-checked
+  // step away from the door sweep. Never move the player through furniture.
+  function activate(player, blockers) {
+    if (distance(player) > fridge.reach) return false
+    if (!clear(player)) movePlayer(player, 0, fridge.z - 0.84 - player.z, blockers)
+    return toggle(player)
+  }
   function update(dt, player, instant = false) {
     if (open && distance(player) > fridge.reach + 0.18) open = false
     // Do not swing a door into the viewer while they are peeking inside.
@@ -290,5 +316,5 @@ export function createRefrigerator(scene) {
     const next = instant ? Number(open) : THREE.MathUtils.clamp(progress + (open ? 1 : -1) * dt / 0.55, 0, 1)
     if (next !== progress) { progress = next; pose() }
   }
-  return { root, doors, shelves, light, obstacles, nearby, toggle, update, get open() { return open }, get progress() { return progress } }
+  return { root, doors, shelves, light, obstacles, nearby, toggle, activate, update, get open() { return open }, get progress() { return progress } }
 }

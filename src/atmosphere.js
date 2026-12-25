@@ -2,7 +2,27 @@ import * as THREE from 'three'
 
 // Blend the original sunset pixel art with daylight and moonlit palettes in
 // display space. All three bands and the river use the same window lights.
+// Three builds a separate program for each target color space. The screen
+// can use our display-space palette directly. Mirrors still need linear RGB.
+export function paletteMaterial(options) {
+  const material = new THREE.ShaderMaterial(options)
+  material.onBeforeCompile = shader => {
+    if (shader.outputColorSpace === THREE.SRGBColorSpace) {
+      shader.fragmentShader = '#define DIRECT_SRGB_OUTPUT\n' + shader.fragmentShader
+    }
+  }
+  return material
+}
+
 const light = `
+  vec4 paletteOutput(vec3 color) {
+    #ifdef DIRECT_SRGB_OUTPUT
+      return vec4(color, 1.);
+    #else
+      return linearToOutputTexel(sRGBTransferEOTF(vec4(color, 1.)));
+    #endif
+  }
+
   uniform vec3 phase, mist;
   uniform float time, bearing, gloom, fog;
   vec3 tint(vec3 day, vec3 dusk, vec3 night) {
@@ -13,8 +33,7 @@ const light = `
 export const cityShader =
   light +
   `
-  vec3 facade(vec3 texel, float angle, float layer) {
-    vec3 ink = sRGBTransferOETF(vec4(texel,1.)).rgb;
+  vec3 facade(vec3 ink, float angle, float layer) {
     float windowLight = smoothstep(.976,.998,ink.r) * smoothstep(.60,.67,ink.g);
     float v = dot(ink,vec3(.26,.55,.19));
     float glow = 1. - smoothstep(0.,.38,abs(angle-bearing));
@@ -42,29 +61,46 @@ const vertexShader = `
   }
 `
 
-export function cityMaterial(map, sky, layer) {
-  return new THREE.ShaderMaterial({
+export function cityBand(map, sky, layer, radius, fullHeight) {
+  // The PNGs omit transparent rows above each skyline. Trim the geometry
+  // to match so those fragments never sample a texture just to discard it.
+  const height = fullHeight * map.image.height / 256
+  const arc = 2 * Math.PI / 128
+  const coast = new THREE.CylinderGeometry(radius, radius, height, 66, 1, true, arc * 31, arc * 66)
+  const uv = coast.attributes.uv
+  for (let i = 0; i < uv.count; i++) uv.setX(i, (31 + 66 * uv.getX(i)) / 128)
+
+  // Both the facade and its water reflection read the original palette
+  // directly. Nearest sampling preserves each one-pixel window.
+  map.colorSpace = THREE.NoColorSpace
+  map.magFilter = map.minFilter = THREE.NearestFilter
+  map.generateMipmaps = false
+  const material = paletteMaterial({
     side: THREE.BackSide,
-    uniforms: { ...sky, city: { value: map }, crop: { value: 256 / map.image.height }, layer: { value: layer / 2 } },
+    uniforms: { ...sky, city: { value: map }, layer: { value: layer / 2 } },
     vertexShader,
     fragmentShader: `
       uniform sampler2D city;
-      uniform float layer, crop;
+      uniform float layer;
       varying vec2 coord;
       ${cityShader}
       void main() {
-        vec4 pixel = texture2D(city, vec2(coord.x, coord.y * crop));
+        vec4 pixel = texture2D(city, coord);
         if (pixel.a < .4) discard;
         vec3 color = facade(pixel.rgb, (coord.x-.5)*6.2831853, layer);
-        gl_FragColor = sRGBTransferEOTF(vec4(color,1.));
-        #include <colorspace_fragment>
+        gl_FragColor = paletteOutput(color);
       }
     `,
   })
+  const band = new THREE.Mesh(coast, material)
+  band.position.y = height / 2
+  band.renderOrder = 4 - layer
+  band.scale.x = -1
+  return band
 }
 
 export function skyMaterial(map, sky) {
-  return new THREE.ShaderMaterial({
+  return paletteMaterial({
     side: THREE.BackSide,
     uniforms: { ...sky, banks: { value: map }, crop: { value: 800 / map.image.height } },
     vertexShader,
@@ -118,8 +154,7 @@ export function skyMaterial(map, sky) {
         if (clouds > .48)
           sky = bank(sky, vec2(coord.x*.74+.21-drift*.6,cloudY*.57), smoothstep(.48,.94,clouds)*.86);
         sky = mix(sky,mist,.86*fog);
-        gl_FragColor = sRGBTransferEOTF(vec4(sky,1.));
-        #include <colorspace_fragment>
+        gl_FragColor = paletteOutput(sky);
       }
     `,
   })
