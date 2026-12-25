@@ -27,6 +27,12 @@ const pole = {
   next: { top: new THREE.Vector3().copy(windowHammock), yaw: PI },
 }
 
+export const treeTops = [...trees, pole].map(tree => tree.top)
+export const treeLandings = [...trees, pole].map(tree => {
+  const [x, z] = tree.approach.at(-1)
+  return { x, z }
+})
+
 const reverse = (points) => [...points].reverse()
 const join = (a, b) => [...a, ...b.slice(1)]
 
@@ -70,7 +76,7 @@ function* routes(random, position, pocket, bedroomPocket) {
 }
 
 // Ease the paws over the sills and bathroom tiles.
-function ground(x, z) {
+export function ground(x, z) {
   const patch = (cx, cz, w, d) =>
     smoothstep(Math.min(w / 2 - Math.abs(x - cx), d / 2 - Math.abs(z - cz)), -0.06, 0.06)
   return Math.max(
@@ -136,7 +142,7 @@ function* animate(pose, random, pocket, bedroomPocket) {
     }
   }
 
-  // Retrace each hop so Bean uses the pole's cushion on the way down too.
+  // Retrace each hop so Loki uses the pole's cushion on the way down too.
   function* visit(tree) {
     const base = position.clone()
     const aim = heading(tangent.subVectors(tree.top, base))
@@ -147,7 +153,9 @@ function* animate(pose, random, pocket, bedroomPocket) {
     if (tree.next) yield* visit(tree.next)
     // Keep the tail curled while pivoting beside the glass or the post.
     const tuck = tree === pole || tree === pole.next
-    yield turn(aim + PI, tuck ? 0 : 0.52, tuck ? 1 : 0, 0.6)
+    const descent = turn(aim + PI, tuck ? 0 : 0.52, tuck ? 1 : 0, 0.6)
+    descent.landing = base
+    yield descent
     yield jump(tree.top, base)
   }
 
@@ -167,7 +175,9 @@ function* animate(pose, random, pocket, bedroomPocket) {
     if (pose.yaw === undefined) pose.yaw = yaw
     else yield turn(yaw, 1, 0)
     const turnedBack = yield {
+      walking: true,
       door,
+      tree,
       duration,
       sample(t) {
         const u = burst ? clamp((t * duration - start) / burst, 0, 1) : 0
@@ -200,16 +210,59 @@ function* animate(pose, random, pocket, bedroomPocket) {
   }
 }
 
+// Returning cats steer around Loki. Give them time to do that without
+// braking for someone passing behind, up on the counter, or being carried.
+function traffic(pose, step, others, self) {
+  if (!others?.length || (!step.walking && !step.landing)) return 1
+  const { x, y, z } = step.landing ?? pose.position
+  if (y > 0.08) return 1
+  const sx = sin(pose.yaw), sz = cos(pose.yaw)
+  let speed = 1
+  for (const other of others) {
+    if (other === self) continue
+    if (other.y > 0.36) {
+      // The occupant needs the takeoff area clear for her own descent.
+      // This also covers the shelves and the hammock on the window pole.
+      if (step.tree && Math.hypot(other.x - step.tree.top.x, other.z - step.tree.top.z) < 1) {
+        const [tx, tz] = step.tree.approach.at(-1)
+        speed = Math.min(speed, smoothstep(Math.hypot(x - tx, z - tz), 1.3, 1.7))
+      }
+      continue
+    }
+    const dx = other.x - x, dz = other.z - z
+    if (step.landing) {
+      // A returning cat can cover a metre during the descent. Once
+      // airborne Loki must complete the jump, so reserve that space now.
+      if (dx * dx + dz * dz < 1.45 ** 2) return 0
+      continue
+    }
+    if (dx * sx + dz * sz <= 0 || Math.abs(dx * sz - dz * sx) > 0.43) continue
+    const door = step.door
+    if (door?.open && x < door.obstacle.x - 0.88 && Math.abs(other.x - door.obstacle.x) < 0.6 &&
+        Math.abs(other.z - (door.obstacle.x === bedroomDoorX ? 2.9 : 5.95)) < 0.47) {
+      // Yield on the wider lounge or foyer side of an occupied doorway.
+      speed = Math.min(speed, smoothstep(door.obstacle.x - x, 1, 1.34))
+    }
+    speed = Math.min(speed, smoothstep(Math.hypot(dx, dz), 0.49, 0.83))
+  }
+  return speed
+}
+
 export function createRoamer(shadow, random = Math.random, pocket, bedroomPocket) {
-  const pose = { position: new THREE.Vector3(), walk: 1, sit: 0, phase: 0, pitch: 0, leap: 0, scurry: 0, bend: 0, stretch: 0 }
-  const steps = animate(pose, random, pocket, bedroomPocket)
-  let step = steps.next().value,
-    elapsed = 0,
-    sinceFlight = Infinity,
-    waiting = 0,
+  const position = new THREE.Vector3()
+  let pose, steps, step, elapsed, sinceFlight, waiting, request
+  function start(rng) {
+    position.set(lounge[0], 0, lounge[1])
+    pose = { position, walk: 1, sit: 0, phase: 0, pitch: 0, leap: 0, scurry: 0, bend: 0, stretch: 0 }
+    steps = animate(pose, rng, pocket, bedroomPocket)
+    step = steps.next().value
+    elapsed = waiting = 0
+    sinceFlight = Infinity
     request = null
+  }
+  start(random)
   shadow.material = shadow.material.clone()
-  return (root, dt, pet = 0) => {
+  function move(root, dt, pet = 0, others) {
     // Finish a jump even when petted. Hold still on the landing instead.
     // The door may have been shut after this path was chosen. Brake on
     // the correct side, with room for the muzzle, then sit until reopened.
@@ -217,7 +270,7 @@ export function createRoamer(shadow, random = Math.random, pocket, bedroomPocket
     const dx = door ? door.obstacle.x - pose.position.x : 0
     // Never brake for a panel sliding shut behind her after a crossing.
     const blocked = door && (!door.open || door.offset !== 0) && dx * sin(pose.yaw) > 0
-    const limit = blocked ? smoothstep(Math.abs(dx), 0.41, 0.68) : 1
+    const limit = Math.min(traffic(pose, step, others, root.position), blocked ? smoothstep(Math.abs(dx), 0.41, 0.68) : 1)
     let thanks = false, scratch = 0, scratchReach = 0
     if (blocked && door.closed && Math.abs(dx) < 0.46 && !request) {
       request = { time: 0, side: Math.sign(dx), yaw: pose.yaw, x: pose.position.x }
@@ -282,4 +335,15 @@ export function createRoamer(shadow, random = Math.random, pocket, bedroomPocket
       scratch, scratchReach, thanks,
     }
   }
+  // The return route ends facing the window tree. Match that first
+  // heading, then let subsequent stops use the normal random sequence.
+  move.reset = () => {
+    let first = true
+    start(() => {
+      if (!first) return random()
+      first = false
+      return 0.25
+    })
+  }
+  return move
 }

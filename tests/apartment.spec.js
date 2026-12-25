@@ -151,8 +151,18 @@ test('the monitor browses projects and keeps its page through zoom and walking',
   await zoom.click()
   await expect(zoom).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(async () => (await frame.boundingBox())?.width, ready).toBeGreaterThan(width)
+  await page.keyboard.press('f')
+  await expect(zoom).toHaveAttribute('aria-pressed', 'true')
   await zoom.click()
   await expect(zoom).toHaveAttribute('aria-pressed', 'false')
+  if (!live) {
+    await site.evaluate(() => {
+      window.stands = 0
+      window.addEventListener('message', e => {
+        if (e.source === parent && e.data === 'simulation:stand') window.stands++
+      })
+    })
+  }
   await page.locator('#pose').click()
   await expect(page.locator('#pose')).toContainText('Desk View')
   await expect(page.locator('#monitor')).toBeHidden(ready)
@@ -165,11 +175,14 @@ test('the monitor browses projects and keeps its page through zoom and walking',
   await waitForMonitor(page)
   expect(site.isDetached()).toBe(false)
   expect(new URL(site.url()).pathname).toMatch(/^\/projects\/?$/)
-  if (!live) expect(await site.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  if (!live) {
+    expect(await site.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+    expect(await site.evaluate(() => window.stands)).toBe(1)
+  }
 })
 
 test('the direct portfolio link opens a separate tab while walking', async ({ page }) => {
-  await page.keyboard.press('e')
+  await page.keyboard.press('f')
   await expect(page.locator('#pose')).toContainText('Desk View')
   await opensSite(page)
 })
@@ -207,8 +220,15 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   const framing = await screen.evaluate((node) => node.style.transform)
   expect(framing).toBeTruthy()
   expect(home[3]).toBe(255)
+  const pose = page.locator('#pose')
   await page.keyboard.press('e')
+  await expect(pose).toHaveAccessibleName('Stand up')
+  await expect(pose).toHaveAttribute('aria-keyshortcuts', 'F')
+  await expect(pose.locator('kbd')).toHaveText('F')
+  await page.keyboard.press('f')
   await expect(page.locator('#move')).toBeVisible()
+  await expect(pose).toHaveAttribute('aria-keyshortcuts', 'E')
+  await expect(pose.locator('kbd')).toHaveText('E')
   const stand = await patch(page)
   expect(stand).not.toEqual(home)
   await page.keyboard.down('w')
@@ -225,6 +245,7 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   expect(await patch(page)).not.toEqual(walk)
   await page.keyboard.press('e')
   await expect(page.locator('#move')).toBeHidden()
+  await expect(pose).toHaveAttribute('aria-keyshortcuts', 'F')
   // Adaptive resolution can change subpixel texture samples by a shade.
   // The physical camera projection and the interactive panel must match exactly.
   await expect(screen).toBeVisible(ready)
@@ -262,8 +283,15 @@ async function useFurniture(page, mobile, action, yaw) {
   const pose = page.locator('#pose')
   const move = page.locator(mobile ? '#joy' : '#move')
   const press = (button, key) => mobile ? button.tap() : page.keyboard.press(key)
+  // The sound mixer plays a UI click for each button click in capture phase.
+  await page.evaluate(() => {
+    window.seatClicks = 0
+    document.addEventListener('click', event => {
+      if (event.target.closest('#pose, #rest')) window.seatClicks++
+    }, true)
+  })
   await expect(sit).toBeHidden()
-  await press(pose, 'e')
+  await press(pose, 'f')
   await expect(move).toBeVisible()
   // Aim from the desk either along the sofa aisle or through the bedroom
   // doorway. Both routes end at the furniture, even on slow CI renderers.
@@ -281,20 +309,38 @@ async function useFurniture(page, mobile, action, yaw) {
   } finally {
     await page.keyboard.up('w')
   }
+  // A remark starts when the player settles. If controls accidentally skip
+  // the whole animation, it will already be visible on the first frame.
+  await sit.evaluate((button, mobile) => {
+    const target = mobile ? button : window
+    target.addEventListener(mobile ? 'click' : 'keydown', () => {
+      window.firstSeatFrame = new Promise(resolve => requestAnimationFrame(() => {
+        resolve(document.querySelector('#remark').hidden)
+      }))
+    }, { once: true })
+  }, mobile)
   await press(sit, 'f')
+  expect(await page.evaluate(() => window.firstSeatFrame)).toBe(true)
   await expect(pose).toContainText(action === 'Lie in bed' ? 'Get up' : 'Stand up')
   await expect(sit).toBeHidden()
   await expect(move).toBeHidden()
   await expect(page.locator('#monitor')).toBeHidden()
   if (mobile) await page.setViewportSize({ width: height, height: width })
-  await press(pose, 'e')
+  await expect(page.locator('#remark')).toBeVisible(ready)
+  await page.keyboard.press('e')
+  await expect(pose).toHaveAttribute('aria-keyshortcuts', 'F')
+  await expect(move).toBeHidden()
+  await press(pose, 'f')
   await expect(move).toBeVisible()
+  await expect(page.locator('#remark')).toBeVisible()
   await expect(pose).toContainText('Desk View')
+  await expect(pose).toHaveAttribute('aria-keyshortcuts', 'E')
+  expect(await page.evaluate(() => window.seatClicks)).toBe(mobile ? 3 : 0)
   await press(pose, 'e')
   await waitForMonitor(page)
 }
 
-test('sit on the couch with F and stand back up with E', async ({ page }) => {
+test('F sits on the couch and stands back up, E returns to the desk', async ({ page }) => {
   await useFurniture(page, false, 'Sit on couch', Math.PI / 2)
 })
 
@@ -468,6 +514,61 @@ test.describe('touch', () => {
       await page.touchscreen.tap(rotated.x, rotated.y)
       await expect(site.getByRole('heading', { name: 'Projects' })).toBeVisible(ready)
     }
+  })
+})
+
+async function carryNinja(page, mobile) {
+  const pose = page.locator('#pose')
+  const pickup = page.locator('#rest')
+  const drop = page.locator('#putDown')
+  const monitor = page.locator('#monitor')
+  const press = (button, key) => mobile ? button.tap() : page.keyboard.press(key)
+  await waitForMonitor(page)
+  await press(pose, 'f')
+  await expect(page.locator(mobile ? '#joy' : '#move')).toBeVisible()
+  await page.keyboard.press('r')
+  await expect(pickup).toHaveText(/Pick up Ninja/, ready)
+  await expect(pickup).toBeVisible(ready)
+  await press(pickup, 'f')
+  await expect(drop).toBeInViewport()
+  await expect(pickup).toBeHidden()
+  await expect(pose).toBeHidden()
+  await expect(drop).toBeEnabled(ready)
+  // Test E after the lift completes, when camera controls are active.
+  await page.keyboard.press('e')
+  await expect(pose).toBeHidden()
+  await expect(monitor).toBeHidden()
+
+  // Face the clear floor to the right of the desk.
+  const { width, height } = page.viewportSize()
+  const x = width * 0.1, y = height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + Math.max(590, width) * 1.85 / 3.8, y)
+  await page.mouse.up()
+  await expect(drop).toContainText('Put down')
+  await expect(drop).toBeEnabled(ready)
+  await press(drop, 'f')
+  await expect(drop).toBeHidden(ready)
+  await expect(pose).toBeVisible()
+  await expect(pose).toContainText('Desk View')
+  // A second interaction must not activate the restored desk control,
+  // even after its brief double-tap guard has expired.
+  await expect(pose).toBeEnabled(ready)
+  await page.keyboard.press('f')
+  await expect(monitor).toBeHidden()
+  await expect(pose).toContainText('Desk View')
+  await expect(drop).toBeHidden()
+}
+
+test('F picks up Ninja and puts her down without entering Desk View', async ({ page }) => {
+  await carryNinja(page, false)
+})
+
+test.describe('carrying on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  test('tap to pick up Ninja and use the separate Put down button', async ({ page }) => {
+    await carryNinja(page, true)
   })
 })
 

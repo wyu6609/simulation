@@ -13,6 +13,7 @@ import { setupControls } from './controls.js'
 import { createPlayerBody } from './player/body.js'
 import { createSound } from './sound.js'
 import { createMirror } from './mirror.js'
+import { createCabinetDoor } from './cabinetDoor.js'
 import { createBedroomPocket, createPocket } from './pocket.js'
 import { createFixtures } from './fixtures.js'
 import { bufferSize, createFrameClock, createResolution } from './resolution.js'
@@ -120,6 +121,7 @@ async function start() {
   const fixtures = createFixtures()
   const obstacles = createInterior(scene, clock, pocket, fixtures, bedroomPocket)
   const mirror = createMirror(scene, touch, pocket, fixtures)
+  const cabinet = createCabinetDoor(scene, touch, mirror)
   const desk = createDesk(scene, textures)
   const pets = createCats(scene, Math.random, pocket, bedroomPocket)
   const companion = createCompanion(scene)
@@ -131,6 +133,7 @@ async function start() {
   const game = setupControls({
     view, camera, desk, pets, computer, sound, blockers: visibility.blockers,
     tub: scene.getObjectByName('Tub slider'),
+    cabinet,
     fixtures,
     doors: [
       { pocket, panel: scene.getObjectByName('Bathroom door'), label: 'bathroom door' },
@@ -188,7 +191,8 @@ async function start() {
     // The island is also visible through the bathroom doorway in the mirror.
     const inMirror = mirror.visible(camera.position, frustum)
     if (typist.visible || (inMirror && !pocket.closed)) companion(time, dt)
-    if (mirror.render(renderer, camera.position, inMirror, visibility.apply, now, camera.quaternion)) {
+    const cabinetPass = cabinet.render(renderer, camera.position, frustum, visibility.apply, now)
+    if (mirror.render(renderer, camera.position, inMirror, visibility.apply, now, camera.quaternion) || cabinetPass) {
       visibility.apply(camera)
     }
     renderer.render(scene, camera)

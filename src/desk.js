@@ -6,6 +6,7 @@ import { hammocks, hammockPost } from './hammocks.js'
 import { addMacBook } from './macbook.js'
 import { addGamingPC } from './pc.js'
 import { reduceMotion } from './settings.js'
+import { deskChair } from './navigation.js'
 
 // Curve the shell, glass and trim about the same axis. The middle of the panel
 // stays at z=0 and the sides wrap towards the player.
@@ -511,8 +512,8 @@ function hammockMount(b) {
   })
 }
 
-function chair(b) {
-  const p = b.group(0, 0, 1.395)
+function chairBase(b) {
+  const p = b.group(0, 0, 0)
   b.shadow(p, 0, 0.003, 0, 1, 0.94)
   b.cyl(p, 0, 0.234, 0, 0.043, 0.052, 0.394, 0x232234)
   for (let i = 0; i < 5; i++) {
@@ -520,11 +521,16 @@ function chair(b) {
     b.box(leg, 0, 0.087, 0.147, 0.044, 0.045, 0.315, 0x252537, 0.008)
     b.cyl(leg, 0, 0.042, 0.279, 0.04, 0.04, 0.045, 0x181926, 10).rotation.z = Math.PI / 2
   }
-  b.box(p, 0, 0.466, 0, 0.53, 0.103, 0.48, 0x393548, 0.046)
-  b.box(p, 0, 0.487, -0.015, 0.487, 0.081, 0.433, 0x534d5b, 0.036)
+}
+
+function chairSeat(b) {
+  const p = b.group(0, 0, 0)
+  b.box(p, 0, 0.455, 0, 0.546, 0.083, 0.502, 0x282638, 0.036)
+  b.box(p, 0, 0.476, -0.018, 0.52, 0.071, 0.478, 0x5f596d, 0.035)
   for (const s of [-1, 1]) {
-    b.box(p, s * 0.26, 0.543, 0, 0.029, 0.32, 0.036, 0x262538)
-    b.box(p, s * 0.26, 0.709, 0, 0.073, 0.04, 0.264, 0x201e30, 0.019)
+    b.box(p, s * 0.265, 0.543, 0, 0.029, 0.273, 0.036, 0x262538)
+    b.box(p, s * 0.265, 0.674, -0.035, 0.076, 0.04, 0.305, 0x201e30, 0.019)
+    b.box(p, s * 0.265, 0.688, -0.035, 0.072, 0.025, 0.298, 0x434054, 0.012)
   }
   const back = b.group(0, 0.84, 0.227, 0, p)
   back.rotation.x = 0.15
@@ -569,20 +575,26 @@ export function createDesk(scene, maps) {
   addMacBook(b)
   const solids = b.bake()
   const seat = new THREE.Group()
-  const seatBuilder = workbench(seat, 'Desk chair')
-  chair(seatBuilder)
-  solids.push(...seatBuilder.bake())
-  seat.visible = false
+  const seatBuilder = workbench(seat, 'Chair base')
+  chairBase(seatBuilder)
+  seatBuilder.zone('Desk chair')
+  chairSeat(seatBuilder)
+  // Keep the wheels and contact shadow fixed while the upper section swivels.
+  const [base, cushion] = seatBuilder.bake()
+  base.castShadow = cushion.castShadow = false
+  cushion.matrixAutoUpdate = true
+  seat.position.set(deskChair.x, 0, deskChair.z)
   scene.add(seat)
   return {
     screen,
     portrait,
     seat,
+    base, cushion,
     solids,
     update(time) {
       updateFans(time)
       updateKeys(time)
     },
-    obstacles: [{ x: 0, z: 0.6, w: 2.1, d: 0.84 }, hammockPost, { x: 0, z: 1.395, w: 0.6, d: 0.58 }],
+    obstacles: [{ x: 0, z: 0.6, w: 2.1, d: 0.84 }, hammockPost, deskChair],
   }
 }

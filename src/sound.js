@@ -3,6 +3,7 @@ const steps = ['step0', 'step1', 'step2', 'step3']
 const url = (name) => './audio/' + name + (steps.includes(name) ? '.wav' : '.mp3')
 const remarkVolume = 0.48
 const stepVolume = 0.22
+const meowVolume = 0.27
 
 // The windows face the river at z = 0. Weather fades toward the back rooms.
 export function outdoorLevels({ windSpeed, rain, snow, fog, night }, z) {
@@ -54,11 +55,11 @@ function webAudio(context, preloaded) {
   const clickReady = load('click')
   for (const name of [...steps, ...ambience]) load(name)
   return {
-    async say(name, signal, started) {
+    async say(name, signal, started, volume = remarkVolume) {
       if (!buffers[name]) await load(name, signal)
       // A mute or tab change may have happened during the decode.
       if (signal.aborted || context.state !== 'running') return
-      const clip = play(name, remarkVolume)
+      const clip = play(name, volume)
       if (!clip) return
       started()
       await new Promise(resolve => {
@@ -103,9 +104,9 @@ function mediaAudio() {
     clip.play().catch(() => {})
   }
   return {
-    async say(name, signal, started) {
+    async say(name, signal, started, volume = remarkVolume) {
       const clip = new Audio(url(name))
-      clip.volume = remarkVolume
+      clip.volume = volume
       const done = new Promise(resolve => {
         clip.onended = clip.onerror = resolve
         signal.addEventListener('abort', () => {
@@ -144,7 +145,7 @@ export function createSound() {
   const preloaded = Context && toggle.checked
     ? Object.fromEntries(steps.map(name => [name, readClip(name)]))
     : null
-  let mixer, remark, lastStep = 0, nextMix = 0
+  let mixer, remark, catVoice, lastStep = 0, nextMix = 0
   const audible = () => toggle.checked && !document.hidden
   function start() {
     if (!audible()) return
@@ -161,8 +162,20 @@ export function createSound() {
     if (audible()) start()
     else {
       remark?.abort()
+      catVoice?.abort()
       mixer?.pause()
     }
+  }
+  // A held cat can answer independently of a seated remark. Cancel a
+  // pending fetch on release so a slow network can't meow from the floor.
+  function meow(cat) {
+    if (!cat) return catVoice?.abort()
+    if (!audible() || catVoice) return
+    start()
+    if (!mixer) return
+    catVoice = new AbortController()
+    mixer.say('meow', catVoice.signal, () => cat.meow(), meowVolume)
+      .catch(() => {}).finally(() => { catVoice = null })
   }
   async function say(file, started) {
     if (!audible()) return
@@ -225,5 +238,5 @@ export function createSound() {
     nextMix = time + 0.2
     mixer.mix(outdoorLevels(outside, player.z))
   }
-  return { click, say, update }
+  return { click, say, meow, update }
 }

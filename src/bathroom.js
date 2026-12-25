@@ -1,4 +1,5 @@
 import { createTub } from './tub.js'
+import { drawCabinet } from './cabinet.js'
 import { LatheGeometry, Path, Shape, ShapeGeometry, Vector2 } from 'three'
 
 // Cut a continuous opening through the counter down to an oval ceramic basin.
@@ -112,6 +113,7 @@ export function createBathroom({ add, box, ball, cyl, rod, shadow, quad, block, 
     box(porcelain, 7.099, 1.121, 6.396 + side * 0.049, 0.021, 0.036, 0.011, 0, [side * 0.34, 0, 0])
   }
 
+  drawCabinet({ box, cyl, ball, rod })
   box(chrome, 7.279, 1.635, 5.87, 0.06, 1.126, 1.24)
   box(0xa5b9c6, 7.248, 1.635, 5.87, 0.002, 1.10, 1.21)
   box(steel, 7.315, 2.331, 5.87, 0.061, 0.069, 1.035)

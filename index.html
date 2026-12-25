@@ -18,7 +18,7 @@
       <canvas
         id="view"
         tabindex="0"
-        aria-label="Apartment. Drag to look, press E to stand or return to the desk. Move using WASD or the on-screen joystick. Press ? for controls."
+        aria-label="Apartment. Drag to look. Press F to stand up, interact, pick up or put down a cat. Move using WASD or the on-screen joystick. Press E to return to the desk. Press ? for controls."
       ></canvas>
       <div id="monitor" hidden>
         <iframe
@@ -80,7 +80,8 @@
         </button>
         <nav aria-label="Simulation controls">
           <div id="move" hidden><kbd>WASD</kbd> Move</div>
-          <button type="button" id="pose" aria-keyshortcuts="e"><kbd>E</kbd><span>Stand up</span></button>
+          <button type="button" id="pose" aria-keyshortcuts="F"><kbd aria-hidden="true">F</kbd><span>Stand up</span></button>
+          <button type="button" id="putDown" aria-keyshortcuts="F" hidden disabled><kbd aria-hidden="true">F</kbd><span>Put down</span></button>
           <button id="zoom" type="button" aria-pressed="false" aria-controls="desktopSite" aria-keyshortcuts="z">
             <svg class="enlarge" viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M2 7V2h5m4 0h5v5m0 4v5h-5m-4 0H2v-5" />
@@ -110,15 +111,19 @@
             <dt>Look around</dt>
             <dd>Drag or use arrow keys</dd>
             <dt>Stand up / Desk View</dt>
-            <dd>E or the bottom button</dd>
+            <dd>Press F to stand up or E to return to the desk while walking. You can also tap the bottom button.</dd>
             <dt>Walk</dt>
             <dd>WASD or touch joystick</dd>
             <dt>Sit or lie down</dt>
-            <dd>Face the couch, empty stool, bed or toilet up close. Tap the prompt or press F. Use E to get up.</dd>
+            <dd>Face the couch, empty stool, bed or toilet up close. Tap the prompt or press F. Press F again to get up.</dd>
             <dt>Pet a cat</dt>
             <dd>Tap or click the cat</dd>
+            <dt>Carry a cat</dt>
+            <dd>Face a cat and tap Pick up or press F. Aim at clear floor, a table, the couch, a tree or an empty hammock. Tap the landing button or press F again. You can still tap doors to open them.</dd>
             <dt>Slide the shower glass</dt>
             <dd>Tap the moving pane or its handle from inside the bathroom.</dd>
+            <dt>Medicine cabinet</dt>
+            <dd>Face the narrow mirror beside the sink. Tap the cabinet or press F to open or close it.</dd>
             <dt>Bedroom and bathroom doors</dt>
             <dd>Face either doorway from close by. Tap the panel or prompt, or press F. Keep the threshold clear.</dd>
             <dt>Lights</dt>

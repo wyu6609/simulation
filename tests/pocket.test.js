@@ -93,7 +93,7 @@ test('bathroom panel stays parked until commanded and blocks from either side wh
   }
 })
 
-test('a player looking down at Bean can let her through without turning away from her', () => {
+test('a player looking down at Loki can let her through without turning away from her', () => {
   for (const door of [createBedroomPocket(), createPocket()]) {
     door.toggle()
     door.update(0, null, null, true)

@@ -63,14 +63,23 @@ test('parked reflections refresh at 15 Hz on touch and 30 Hz on desktop', () => 
   }
 })
 
-test('the mirror follows movement and scene changes on the next frame', () => {
-  const { glass, pocket, lights, mirror, eye, facing, renderer, draw } = fixture(true)
+test('the desktop mirror follows movement on the next frame', () => {
+  const { eye, facing, draw } = fixture(false)
   assert.ok(draw(0))
   assert.ok(!draw(1))
   eye.x += 0.015
   assert.ok(draw(2))
   facing.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.04)
   assert.ok(draw(3))
+})
+
+test('mobile mirror movement is capped while scene changes refresh immediately', () => {
+  const { glass, pocket, lights, mirror, eye, facing, renderer, draw } = fixture(true)
+  assert.ok(draw(0))
+  eye.x += 0.015
+  assert.ok(!draw(2))
+  facing.setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.04)
+  assert.ok(!draw(3))
   pocket.edge -= 0.1
   assert.ok(draw(4))
   lights.revision++
@@ -84,6 +93,20 @@ test('the mirror follows movement and scene changes on the next frame', () => {
   assert.ok(draw(10))
   renderer.shadowMap = { needsUpdate: true }
   assert.ok(draw(11))
+})
+
+test('a moving mobile vanity uses up to 30 passes per second at native and high refresh rates', () => {
+  for (const hz of [20, 30, 60, 120]) {
+    const { draw, eye, facing } = fixture(true)
+    const up = new THREE.Vector3(0, 1, 0)
+    let count = 0
+    for (let i = 0; i < hz; i++) {
+      if (i < hz / 2) eye.z += 0.001
+      else facing.setFromAxisAngle(up, i / hz)
+      if (draw(Math.round(i * 1000 / hz))) count++
+    }
+    assert.equal(count, Math.min(30, hz))
+  }
 })
 
 test('a failed reflection restores the previous render target and retries immediately', () => {

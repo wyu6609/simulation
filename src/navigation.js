@@ -1,6 +1,15 @@
 const radius = 0.2
 export const stepLength = 0.52
 export const walkSpeed = 2.15
+export const deskChair = { x: 0.015, z: 1.455, w: 0.6, d: 0.58 }
+export const seatedEyeOffset = 0.195
+
+// Small glances turn only the head. A larger turn swivels the seat
+// and the player's hips together around the fixed column.
+export function deskSwivel(turn) {
+  const t = Math.max(0, Math.min(1, (Math.abs(turn) - 0.38) / 0.96))
+  return turn * t * t * (3 - 2 * t)
+}
 
 // Measure both axes together so a diagonal thumb movement can't outrun WASD.
 export function steer(stick, dx, dy) {

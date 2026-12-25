@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { makeWalker } from './walker.js'
-import { restSpots, stepLength } from '../navigation.js'
+import { deskSwivel, restSpots, seatedEyeOffset, stepLength } from '../navigation.js'
 
 const { sin, cos, PI, hypot } = Math
 const { clamp, lerp, smoothstep } = T.MathUtils
@@ -69,7 +69,7 @@ export function createPlayerBody(scene) {
     articulate(hip, knee, ankle)
   }
 
-  function arm(limb, side, phase, standing, reach, time) {
+  function arm(limb, side, phase, standing, reach, time, carry) {
     const { shoulder, elbow, wrist, upper, lower, hand } = limb
     // The upper arm leads. A small phase lag keeps the forearm and wrist
     // swinging through the instant the heel touches down.
@@ -84,6 +84,26 @@ export function createPlayerBody(scene) {
     wrist.rotation.set(0, side * 1.23, -0.04 - 0.05 * forward * speed * cos(phase - 0.59))
     const keys = side === 1
     hand.morphTargetInfluences[1] = keys ? 0 : reach
+    if (carry?.weight) {
+      // Support the shoulders and hips from underneath, palms facing up.
+      // Resolve the two contact points relative to the walking spine.
+      const weight = carry.weight
+      const cat = carry.cat.root
+      end.set(0.091, 0.033, side * 0.163).applyQuaternion(cat.quaternion)
+        .add(cat.position).sub(root.position).applyQuaternion(inverse).applyQuaternion(pose)
+      end.y = Math.max(0.017, end.y)
+      joint.set(0.41 * end.x, Math.max(0.1, end.y - 0.11), side * 0.285)
+      direction.subVectors(end, joint)
+      joint.sub(shoulder.position)
+      elbow.position.y = -lerp(0.315, joint.length(), weight)
+      wrist.position.y = -lerp(0.265, direction.length(), weight)
+      upper.scale.y = -elbow.position.y / 0.315
+      lower.scale.y = -wrist.position.y / 0.265
+      hand.morphTargetInfluences[0] = lerp(0.61, 0.48, weight)
+      orientation.setFromEuler(angles.set(0, PI - side * 0.31, PI / 2, 'YZX')).premultiply(pose)
+      articulate(shoulder, elbow, wrist, weight)
+      return
+    }
     if (standing === 1) {
       elbow.position.y = -0.315
       wrist.position.y = -0.265
@@ -104,19 +124,21 @@ export function createPlayerBody(scene) {
     orientation.setFromEuler(angles.set(0, lerp(-0.24 * side, keys ? 0.08 : -0.145, reach), -PI / 2))
     orientation.premultiply(pose)
     end.applyQuaternion(pose)
-    // Project the elbow between the fixed wrist and shoulder. The sleeve
-    // lengths absorb the extra perspective distance of a portrait camera.
-    joint.set(
-      lerp(shoulder.position.x, end.x, 0.44),
-      lerp(0.17, 0.24, reach) + 0.05 * arc,
-      side * (keys ? 0.226 : 0.288),
-    )
-    direction.subVectors(end, joint)
-    joint.sub(shoulder.position)
-    elbow.position.y = -lerp(0.315, joint.length(), idle)
-    wrist.position.y = -lerp(0.265, direction.length(), idle)
-    upper.scale.y = -elbow.position.y / 0.315
-    lower.scale.y = -wrist.position.y / 0.265
+    // Bend the elbow down and out to reach the mouse, keyboard or lap
+    // with the same two bone lengths as the walking pose.
+    const upperLength = 0.315, lowerLength = 0.265
+    elbow.position.y = -upperLength
+    wrist.position.y = -lowerLength
+    upper.scale.y = lower.scale.y = 1
+    direction.subVectors(end, shoulder.position)
+    const length = clamp(direction.length(), upperLength - lowerLength + 1e-5, upperLength + lowerLength - 1e-5)
+    direction.normalize()
+    const along = (upperLength ** 2 - lowerLength ** 2 + length ** 2) / (2 * length)
+    joint.set(0, -1, side * 0.49)
+    joint.addScaledVector(direction, -joint.dot(direction)).normalize()
+    joint.multiplyScalar(Math.sqrt(Math.max(0, upperLength ** 2 - along ** 2)))
+    joint.addScaledVector(direction, along)
+    direction.multiplyScalar(length).sub(joint)
     hand.morphTargetInfluences[0] = lerp(0.61, keys ? 0.255 : 0, reach)
     articulate(shoulder, elbow, wrist, idle)
   }
@@ -164,14 +186,15 @@ export function createPlayerBody(scene) {
     const { player, walking, gait, transition, restMotion } = state
     const resting = restMotion?.spot ?? state.resting
     const seated = restMotion?.progress ?? (resting ? 1 : 0)
-    const standing = !walking ? 0 : transition ? smoothstep(transition.t, 0, 0.49) : 1 - seated
+    const standing = !walking ? 0 : transition ? transition.rise : 1 - seated
     const yaw = camera.rotation.y
     const turn = Math.atan2(sin(yaw), cos(yaw))
     const swivel = smoothstep(Math.abs(turn), 0.38, 1.34)
     const difference = resting ? resting.facing - turn : 0
     const facing = resting ? turn + Math.atan2(sin(difference), cos(difference)) * seated :
-      turn * lerp(swivel, 1, standing)
-    const reach = resting ? 0 : (1 - swivel) * (1 - smoothstep(standing, 0, 0.3))
+      lerp(deskSwivel(turn), turn, standing)
+    const retract = transition?.release ?? smoothstep(standing, 0, 0.3)
+    const reach = resting ? 0 : (1 - swivel) * (1 - retract)
     const release = smoothstep(standing, 0.1, 1)
     const free = walking && !transition && !resting
     const dx = player.x - previous.x
@@ -200,14 +223,15 @@ export function createPlayerBody(scene) {
 
     const phase = (gait.steps / 2) % 1
     const height = lerp(resting?.height ?? 0.599, 0.902 - speed * (0.016 + 0.016 * cos(4 * PI * phase)), standing)
-    const offset = lerp(0.195, 0.204, standing)
+    const lean = transition?.lean ?? 0
+    const offset = lerp(seatedEyeOffset, 0.204, standing) + 0.044 * lean
     root.position.set(camera.position.x + offset * sin(facing), height, camera.position.z + offset * cos(facing))
     root.rotation.set(0, facing - PI / 2, 0)
     inverse.copy(root.quaternion).invert()
     spine.rotation.set(
       0.012 * speed * sin(2 * PI * phase),
       -0.065 * speed * cos(2 * PI * phase),
-      lerp(0.085, 0.035, standing) + 0.004 * sin(time * 1.65),
+      lerp(0.085, 0.035, standing) + 0.085 * lean + 0.004 * sin(time * 1.65),
     )
     if (walking) look(camera.rotation.x, time)
     pose.copy(spine.quaternion).invert()
@@ -218,10 +242,12 @@ export function createPlayerBody(scene) {
       // During stance the shoe travels back exactly as far as the camera
       // travels forward. Swing it clear of the floor on the return.
       const stride = free ? gait.stride * stepLength * (step < 0.5 ? 0.5 - 2 * step : smoothstep(swing, 0, 1) - 0.5) : 0
-      const lift = 0.086 * speed * sin(PI * swing)
+      // Shift weight onto each foot in turn as we step away from the chair.
+      const stepOut = transition ? smoothstep(transition.t, side < 0 ? 0.14 : 0.53, side < 0 ? 0.53 : 0.97) : 0
+      const lift = 0.086 * speed * sin(PI * swing) + 0.062 * sin(PI * stepOut)
       const tilt = 0.14 * speed * forward * sin(2 * PI * swing)
       leg(limb, side, stride, lift, tilt, standing, height, resting)
-      arm(limb, side, step * 2 * PI, release, reach, time)
+      arm(limb, side, step * 2 * PI, release, reach, time, state.carry)
     }
   }
 }

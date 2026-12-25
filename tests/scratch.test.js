@@ -15,12 +15,12 @@ function toeVertices(mesh, index) {
 }
 
 for (const room of ['bedroom', 'bathroom']) {
-  test('Bean alternates paws at the ' + room + ' door, thanks the player and moves on', () => {
+  test('Loki alternates paws at the ' + room + ' door, thanks the player and moves on', () => {
     const bath = createPocket(), bedroom = createBedroomPocket()
     const door = room === 'bedroom' ? bedroom : bath
     const face = door.obstacle.x - (door === bedroom ? 0.023 : 0.034)
-    const bean = createCats(new THREE.Scene(), () => 0.25, bath, bedroom).cats[2]
-    const { root } = bean
+    const loki = createCats(new THREE.Scene(), () => 0.25, bath, bedroom).cats[2]
+    const { root } = loki
     const mesh = root.getObjectByProperty('isSkinnedMesh', true)
     const bones = mesh.skeleton.bones
     const paws = [8, 11].map(i => ({ bone: bones[i], toes: toeVertices(mesh, i), contact: false }))
@@ -32,11 +32,11 @@ for (const room of ['bedroom', 'bathroom']) {
       const near = door === bedroom ? x > 2.54 && z > 2.45 && z < 3.2 : x > 3.97 && z > 5.5 && z < 6.4
       if (!closed && near) closed = door.toggle(null, root.position)
       door.update(1 / 30, null, root.position)
-      bean.update(i / 30, 1 / 30, eye)
+      loki.update(i / 30, 1 / 30, eye)
       if (!closed) continue
       if (door.open) {
         if (bones[3].scale.x > 0.95) heart = true
-        if (root.position.x > face + 0.4 && heart && !bean.reacting) return
+        if (root.position.x > face + 0.4 && heart && !loki.reacting) return
       } else if (paws.every(({ bone }) => bone.position.y > 10)) {
         root.updateMatrixWorld()
         for (const paw of paws) {
@@ -54,11 +54,11 @@ for (const room of ['bedroom', 'bathroom']) {
         for (const i of [14, 17]) assert.ok(Math.abs(bones[i].position.y - 2.24) < 0.1, 'rear paws grounded within 1 mm')
         if (++rubbing === 34) {
           assert.ok(left && right && paws.every(p => p.contact))
-          assert.ok(!bean.reacting)
+          assert.ok(!loki.reacting)
           assert.ok(door.toggle(null, root.position))
         }
       }
     }
-    assert.fail('Bean should resume her route after the heart fades')
+    assert.fail('Loki should resume her route after the heart fades')
   })
 }

@@ -380,6 +380,29 @@ kbd {
 #pose {
   font-weight: 700;
 }
+#putDown {
+  font-weight: 700;
+  color: var(--sun);
+}
+#putDown:disabled {
+  color: #dacfe8;
+  cursor: default;
+}
+#putDown:disabled kbd {
+  background: #ccc5de;
+  box-shadow: 0 2px #88839e;
+}
+#rest.pickup {
+  top: min(76%, calc(100% - var(--bottom) - 117px));
+}
+#rest.cabinet {
+  top: calc(100% - var(--bottom) - 106px);
+}
+@media (any-pointer: coarse) {
+  #rest.cabinet {
+    top: min(82%, calc(100% - var(--bottom) - 146px));
+  }
+}
 #pose:hover,
 #help:hover {
   color: var(--sun);
@@ -539,6 +562,7 @@ input[type='checkbox'] {
     border-radius: 50%;
   }
   #pose kbd,
+  #putDown kbd,
   #move {
     display: none !important;
   }

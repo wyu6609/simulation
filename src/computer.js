@@ -80,7 +80,8 @@ export function createComputer(screen, camera, view, sound) {
   const zoom = document.getElementById('zoom')
   const game = document.getElementById('game')
   const outer = document.getElementById('portfolio')
-  const siteOrigin = new URL(outer.href).origin
+  const preview = import.meta.env.DEV && import.meta.env.VITE_DESK_SITE
+  const siteOrigin = new URL(preview || outer.href).origin
   // The live portfolio is cross-origin. Accept clicks only from this display.
   window.addEventListener('message', (event) => {
     if (event.origin !== siteOrigin || event.source !== frame.contentWindow || event.data !== 'simulation:click') return
@@ -110,7 +111,8 @@ export function createComputer(screen, camera, view, sound) {
     ready = true
     if (seated && opened) reveal()
   })
-  frame.src = outer.href
+  if (preview) frame.allow = 'fullscreen; geolocation ' + siteOrigin
+  frame.src = preview || outer.href
   function reveal() {
     clearTimeout(delayed)
     visited = true
@@ -136,6 +138,9 @@ export function createComputer(screen, camera, view, sound) {
     }
   }
   function stand() {
+    // Hiding an iframe doesn't suspend its nested YouTube player. Leave
+    // the portfolio mounted and let it pause the active player itself.
+    frame.contentWindow?.postMessage('simulation:stand', siteOrigin)
     seated = false
     projected = false
     cancelAnimationFrame(introFrame)

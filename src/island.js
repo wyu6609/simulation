@@ -6,7 +6,7 @@ export const laptop = { x: islandSeat.x, y: 0.9305, z: 4.876 }
 export const islandCat = { x: -0.37, y: laptop.y, z: 4.998 }
 
 // Both rigs sample absolute time so they stay in sync even when the typist
-// has been out of view. Miso can lag the keys without a per-frame history.
+// has been out of view. Snowball can lag the keys without a per-frame history.
 const { smoothstep } = MathUtils
 const cycle = (time) => time % 13.8
 

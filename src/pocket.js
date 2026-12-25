@@ -51,13 +51,13 @@ function slidingDoor({ x, parked, jamb, width, length }) {
   let open = true, progress = 0, offset = 0
 
   function occupied(point, reach) {
+    if (Array.isArray(point)) return point.some(p => occupied(p, reach))
     return point && Math.abs(point.x - x) < reach - 1e-8 &&
       point.z > low - reach && point.z < high + reach
   }
 
   function canToggle(player, cat) {
-    // Opening is always allowed. Leave Bean more room to finish crossing
-    // before accepting a close than she needs once she's waiting outside.
+    // Leave enough room for any cat to finish crossing before closing.
     return !open || (!occupied(player, width / 2 + 0.2) && !occupied(cat, 0.45))
   }
 
@@ -81,7 +81,7 @@ function slidingDoor({ x, parked, jamb, width, length }) {
   function nearby(player, cat) {
     const dx = x - player.x, dz = (parked + jamb) / 2 - player.z
     const d = Math.hypot(dx, dz)
-    // Keep Open within reach while looking down at Bean's paws.
+    // Keep Open within reach while looking down at Loki's paws.
     const waiting = !open && occupied(cat, 0.46)
     return Math.abs(dz) < 0.69 && d < 1.18 && player.pitch < 0.95 &&
       (player.pitch > -0.95 || waiting) &&

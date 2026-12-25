@@ -230,8 +230,13 @@ function wallpaper(clock) {
     const tone = Math.min(5, Math.max(0, Math.floor(3.5 - depth / 14 + rand() * 3)))
     tufts[tone].push({ x, y, length: 4 + rand() * 13, tilt: rand() * 7 - 4 })
   }
-  const bar = layer(w, 17)
+  // Supersample only the minute-updated strip. Keep the desktop layout in
+  // wallpaper pixels so the clock and icons stay the same size in the scene.
+  const density = 4
+  const bar = layer(w * density, 17 * density)
+  bar.scale(density, density)
   const taskbar = layerMap(bar.canvas)
+  taskbar.value.anisotropy = 4
   clock.onMinute((time) => {
     bar.clearRect(0, 0, w, 17)
     bar.fillStyle = '#111a2be8'
@@ -256,9 +261,10 @@ function wallpaper(clock) {
       bar.fillRect(122 + i * 14, 6, 4, 2)
     })
     bar.fillStyle = '#ffffff'
-    bar.font = '6px "IBM Plex Mono", monospace'
+    bar.font = '700 6px "IBM Plex Mono", monospace'
     bar.textAlign = 'right'
-    bar.fillText(time, w - 5, 11)
+    // Leave a gap after the tray even with a two-digit hour.
+    bar.fillText(time, w - 3, 11)
     for (let i = 0; i < 4; i++) bar.fillRect(w - 51 + i * 2, 11 - i, 1, i + 1)
     bar.fillRect(w - 40, 7, 6, 4)
     taskbar.value.needsUpdate = true

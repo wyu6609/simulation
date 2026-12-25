@@ -1,16 +1,19 @@
 import * as THREE from 'three'
-import { advanceGait, atFrontDoor, movePlayer, nearbyRest, restSpots, steer, walkSpeed } from './navigation.js'
+import { advanceGait, atFrontDoor, deskChair, deskSwivel, movePlayer, nearbyRest, restSpots, seatedEyeOffset, steer, walkSpeed } from './navigation.js'
 import { tubTravel } from './tub.js'
 import { setupFullscreen } from './fullscreen.js'
 import { advanceRest, startRest } from './player/rest.js'
+import { advanceStand, startStand } from './player/stand.js'
 import { createRemarks } from './remarks.js'
+import { createCarry } from './carry.js'
 import { reduceMotion } from './settings.js'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
 const byId = (id) => document.getElementById(id)
-const deskPitch = -0.169
 const standing = { x: 0.76, z: 2.02, y: 1.62, yaw: 2.12, pitch: -0.26 }
 const restIcons = {
+  cabinet: 'M3 1h14v18H3zM5 3v14h10V3zM7 6h6v2H7zm0 6h6v2H7z',
+  cat: 'M2 3h2v2h2v2h8V5h2V3h2v12h-2v2H4v-2H2zm3 7v3h2v-3zm8 0v3h2v-3zm-4 3v2h2v-2z',
   lamp: 'M5 2h10l3 9H2zM9 11h2v5h4v2H5v-2h4z',
   door: 'M3 1h14v18h-2V3H5v16H3zM7 5h6v14H7zm1 6v2h2v-2z',
   couch: 'M3 3h14v4h-3v4H6V7H3zM1 8h4v4h10V8h4v8h-2v2h-2v-2H5v2H3v-2H1z',
@@ -20,19 +23,27 @@ const restIcons = {
 }
 
 export function setupControls({
-  view, camera, desk, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures,
+  view, camera, desk, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet,
 }) {
   const controls = byId('controls'),
     pose = byId('pose'),
+    putDown = byId('putDown'),
     restButton = byId('rest'),
     doorExit = byId('doorExit'),
     joy = byId('joy')
   const manual = byId('manual'),
     sensitivity = byId('sensitivity')
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const keys = new Set()
   const remark = createRemarks(byId('remark'), sound)
-  const seat = { x: 0, y: 1.295, z: 1.63, yaw: 0, pitch: deskPitch }
+  const center = desk.screen.getWorldPosition(new THREE.Vector3())
+  const seat = { x: deskChair.x, y: 1.295, z: deskChair.z - seatedEyeOffset, yaw: 0, pitch: 0 }
+  const distanceToScreen = seat.z - center.z
+  seat.pitch = -Math.atan2(seat.y - center.y, distanceToScreen)
   const player = { ...seat }
+  const carry = createCarry(camera, pets.cats, obstacles, panels.map(({ pocket }) => pocket), sound)
+  const catPositions = carry.positions
+  const landingLabel = putDown.querySelector('span')
   const stick = { x: 0, y: 0, id: null }
   const gait = { steps: 0, pace: 0, stride: 0 }
   let walking = false,
@@ -47,6 +58,7 @@ export function setupControls({
     baseFov = 0
   const state = {
     player,
+    carry,
     gait,
     get walking() {
       return walking
@@ -72,49 +84,33 @@ export function setupControls({
     close: { id: 'door', pocket, label: 'Close ' + label },
   }))
   const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root), tub, ...doors.map(door => door.panel)]
-  const bean = pets.cats.find((cat) => cat.name === 'Bean').root.position
   let tubTarget = tub.position.x
   const touch = window.matchMedia('(pointer: coarse)')
   function resize(aspect) {
     if (stick.id !== null) stopStick()
     camera.aspect = aspect
     const narrow = clamp((1.65 - aspect) / 1.2, 0, 1)
-    const oldPitch = seat.pitch
     const mobile = touch.matches || view.clientWidth <= 680 || view.clientHeight <= 510 || aspect < 1
-    let fov
-    if (mobile) {
-      // Fit both ends of the curved display in portrait. In landscape leave
-      // space at the sides for the second monitor and hammock cats.
-      const center = desk.screen.getWorldPosition(new THREE.Vector3())
-      const portrait = 1 - smoothstep(aspect, 0.55, 1.25)
-      const distance = 1.04 + 0.2 * portrait
-      seat.x = center.x
-      seat.y = center.y + 0.18
-      seat.z = center.z + distance
-      seat.pitch = -Math.atan2(seat.y - center.y, distance)
-      const { geometry } = desk.screen
-      const edge = geometry.attributes.position
-      const projectedWidth = (2 * Math.abs(edge.getX(0)) * distance) / (distance - edge.getZ(0))
-      const span = Math.max(projectedWidth / (aspect * 0.93), geometry.parameters.height / 0.4)
-      fov = THREE.MathUtils.radToDeg(2 * Math.atan(span / (2 * distance)))
-    } else {
-      Object.assign(seat, { x: 0, y: 1.295, z: 1.63, pitch: deskPitch })
-      fov = lerp(58, 68, narrow)
-    }
-    if (!walking) {
-      player.z = seat.z
-      player.x = seat.x
-      player.y = seat.y
-      // Keep the same look offset from the screen when the phone rotates.
-      player.pitch = clamp(seat.pitch + (player.pitch - oldPitch), -1.42, 1.42)
-    }
+    // Fit the curved edges with the lens. Rotating a phone must not
+    // change the distance from the seated shoulders to the keyboard.
+    const { geometry } = desk.screen
+    const edge = geometry.attributes.position
+    const projectedWidth = (2 * Math.abs(edge.getX(0)) * distanceToScreen) / (distanceToScreen - edge.getZ(0))
+    const span = Math.max(projectedWidth / (aspect * 0.90), geometry.parameters.height / 0.39)
+    const fov = mobile ? THREE.MathUtils.radToDeg(2 * Math.atan(span / (2 * distanceToScreen))) : lerp(77, 85, narrow)
+    // Bring the phone view closer to eye level with the glass. A steeper
+    // angle stretches the near edge of the curved desktop on small screens.
+    seat.y = mobile ? center.y + 0.115 : 1.295
+    if (!walking) player.y = seat.y
+    const pitch = -Math.atan2(seat.y - center.y, distanceToScreen) - (mobile ? 0 : 0.069)
+    if (!walking) player.pitch = clamp(player.pitch + pitch - seat.pitch, -1.42, 1.42)
+    seat.pitch = pitch
     baseFov = walking ? lerp(69, 64, narrow) : fov
     // At pillow height keep both the feet and the room in view, even
     // when rotating a phone without leaving the bed.
     if (resting === restSpots.bed) baseFov = lerp(76, 86, narrow)
     if (resting === restSpots.toilet) baseFov = lerp(76, 95, narrow)
-    if (!restMotion) camera.fov = baseFov
-    if (transition) transition.toFov = camera.fov
+    if (!restMotion && !transition) camera.fov = baseFov
     camera.updateProjectionMatrix()
   }
   function stopStick() {
@@ -134,14 +130,27 @@ export function setupControls({
   document.addEventListener('visibilitychange', clear)
   // A look gesture and F (or a tap) can arrive between two draws. Recheck
   // the aim at activation so a stale prompt can't navigate away.
+  function canExit() {
+    return !doorExit.hidden && !manual.open && walking && !resting && !carry.cat && atFrontDoor(player)
+  }
   doorExit.addEventListener('click', event => {
-    if (doorExit.hidden || manual.open || !walking || resting || !atFrontDoor(player)) event.preventDefault()
+    if (!canExit()) event.preventDefault()
   })
+  function updatePoseButton() {
+    const onFoot = walking && !resting
+    const key = onFoot ? 'E' : 'F'
+    pose.setAttribute('aria-keyshortcuts', key)
+    pose.querySelector('kbd').textContent = key
+    pose.querySelector('span').textContent = onFoot ? 'Desk View' : resting === restSpots.bed ? 'Get up' : 'Stand up'
+    byId('move').hidden = joy.hidden = !onFoot
+  }
   function changeRest() {
-    if (manual.open || (!resting && (!prompt || restButton.hidden))) return
+    if (manual.open || carry.cat || (!resting && (!prompt || restButton.hidden))) return
     clear()
     restButton.hidden = true
-    restMotion = reduceMotion ? null : startRest(camera, resting ?? prompt, !resting, restMotion)
+    // Match the desk stand-up. Intentional seat changes animate unless
+    // the visitor requests reduced motion at the OS level.
+    restMotion = reduced.matches ? null : startRest(camera, resting ?? prompt, !resting, restMotion)
     if (resting) {
       // Step back into the same clear spot, looking out into the room.
       const interrupted = restMotion && restMotion.start < 0.5
@@ -156,51 +165,68 @@ export function setupControls({
     }
     prompt = null
     resize(camera.aspect)
-    byId('move').hidden = joy.hidden = !!resting
-    pose.querySelector('span').textContent = resting === restSpots.bed ? 'Get up' : resting ? 'Stand up' : 'Desk View'
+    updatePoseButton()
     view.focus({ preventScroll: true })
   }
-  restButton.addEventListener('click', () => {
-    if (prompt?.id === 'lamp') {
+  function usePrompt() {
+    if (restButton.hidden || manual.open || !prompt) return
+    if (prompt?.id === 'cat') {
+      if (!carry.pickUp(player, prompt)) return
+      clear()
+      pose.hidden = true
+      putDown.disabled = true
+      landingLabel.textContent = 'Put down'
+      putDown.hidden = false
+      prompt = null
+      restButton.hidden = true
+      view.focus({ preventScroll: true })
+    } else if (prompt?.id === 'cabinet') {
+      if (cabinet.nearby(player) === prompt) cabinet.toggle()
+      view.focus({ preventScroll: true })
+    } else if (prompt?.id === 'lamp') {
       if (fixtures.nearby(player) === prompt) fixtures.toggle(prompt.name)
       view.focus({ preventScroll: true })
     } else if (prompt?.id === 'door') {
       const { pocket } = prompt
-      if (pocket.nearby(player, bean)) pocket.toggle(player, bean)
+      if (pocket.nearby(player, catPositions)) pocket.toggle(player, catPositions)
       view.focus({ preventScroll: true })
     } else changeRest()
+  }
+  restButton.addEventListener('click', usePrompt)
+  putDown.addEventListener('click', () => {
+    if (manual.open || !carry.putDown(player)) return
+    clear()
+    putDown.disabled = true
+    view.focus({ preventScroll: true })
   })
   function changePose() {
-    if (manual.open) return
+    if (manual.open || carry.cat || pose.disabled) return
     if (resting) return changeRest()
     restMotion = null
     clear()
     walking = !walking
     prompt = null
     doorExit.hidden = restButton.hidden = true
+    // The desk exit is a deliberate action. Keep the game's other reduced
+    // motion defaults and respect visitors who opt out at the OS level.
+    transition = walking && !reduced.matches
+      ? startStand(camera, desk.cushion)
+      : null
     if (walking) computer.stand()
     else {
       computer.sit()
       remark('desk')
     }
-    desk.seat.visible = walking && reduceMotion
-    const start = { ...player, z: camera.position.z }
+    if (!transition) desk.cushion.rotation.y = 0
     Object.assign(player, walking ? standing : seat)
     if (walking) player.yaw = lerp(standing.yaw, 1.63, smoothstep(1.3 - camera.aspect, 0, 0.75))
-    const fov = camera.fov
     resize(camera.aspect)
-    transition = null
-    if (walking && !reduceMotion) {
-      const diff = player.yaw - start.yaw
-      start.yaw = player.yaw - Math.atan2(Math.sin(diff), Math.cos(diff))
-      transition = { start, t: 0, fromFov: fov, toFov: camera.fov }
-    } else if (!reduceMotion) {
+    if (!walking && !reduceMotion) {
       // Cut back to the desk, avoiding a camera path through walls.
       view.animate([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260 })
     }
     controls.classList.toggle('walking', walking)
-    pose.querySelector('span').textContent = walking ? 'Desk View' : 'Stand up'
-    byId('move').hidden = joy.hidden = !walking
+    updatePoseButton()
     pose.blur()
     view.focus({ preventScroll: true })
   }
@@ -227,19 +253,25 @@ export function setupControls({
     'ArrowDown',
     'ArrowUp',
     'KeyE',
+    'KeyF',
     'KeyZ',
     'KeyR',
   ]
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return
     if (e.key === '?' && !e.repeat) return showHelp()
-    if (e.code === 'KeyF' && !e.repeat && !manual.open) {
-      if (!doorExit.hidden) return doorExit.click()
-      if (!restButton.hidden) return restButton.click()
-    }
-    if (manual.open || !handled.includes(e.code)) return
+    if (manual.open || carry.busy || !handled.includes(e.code)) return
     e.preventDefault()
-    if (e.code === 'KeyE' && !e.repeat) changePose()
+    if (e.code === 'KeyF' && !e.repeat && !computer.zoomed) {
+      if (!walking || resting) return changePose()
+      if (carry.cat) return putDown.click()
+      // Seats and doors act directly. Only physical button presses and
+      // the other prompts should trigger the UI click sound.
+      if (canExit()) return window.location.assign(doorExit.href)
+      if (prompt?.id === 'cat' || prompt?.id === 'lamp') return restButton.click()
+      return usePrompt()
+    }
+    if (e.code === 'KeyE' && !e.repeat && walking && !resting) return changePose()
     if (!walking && !e.repeat && (e.code === 'KeyZ' || (e.code === 'KeyR' && computer.zoomed)))
       computer.toggleZoom()
     if (e.code === 'KeyR') {
@@ -257,10 +289,12 @@ export function setupControls({
     player.pitch = clamp(player.pitch - y * speed, resting === restSpots.bed ? -0.22 : -1.42, 1.42)
   }
   function hit(x, y) {
-    if (transition || restMotion) return null
+    if (transition || restMotion || carry.busy) return null
     cursor.set((x / view.clientWidth) * 2 - 1, 1 - (y / view.clientHeight) * 2)
     ray.setFromCamera(cursor, camera)
     if (walking && !resting) {
+      const action = !carry.cat && cabinet.nearby(player, ray.ray)
+      if (action) return action
       const lamp = fixtures.nearby(player, ray.ray)
       if (lamp) return lamp
     }
@@ -274,11 +308,11 @@ export function setupControls({
         if (mesh.visible && mesh.parent.visible && ray.intersectObject(mesh, false).length) return null
       }
     }
-    if (found.object === desk.screen) return resting ? null : desk.screen
+    if (found.object === desk.screen) return resting || carry.cat ? null : desk.screen
     let obj = found.object
     while (obj.parent && !hitTargets.includes(obj)) obj = obj.parent
     const door = doors.find(({ panel }) => obj === panel)
-    if (door) return walking && !resting && found.distance < 1.46 && door.pocket.canToggle(player, bean) ? door : null
+    if (door) return walking && !resting && found.distance < 1.46 && door.pocket.canToggle(player, catPositions) ? door : null
     if (obj === tub) return walking && !resting && player.x > 5.02 && player.z > 5.17 && found.distance < 2.3 ? tub : null
     return pets.cats.find((cat) => cat.root === obj)
   }
@@ -287,7 +321,7 @@ export function setupControls({
     view.classList.remove('action')
   })
   view.addEventListener('pointerdown', (e) => {
-    if (drag || e.button !== 0 || computer.zoomed) return
+    if (drag || e.button !== 0 || computer.zoomed || carry.busy) return
     hover = null
     view.focus({ preventScroll: true })
     view.setPointerCapture(e.pointerId)
@@ -315,8 +349,9 @@ export function setupControls({
     const target = !computer.zoomed && !drag.moved && hit(e.clientX, e.clientY)
     drag = null
     if (target?.pet) target.pet()
+    else if (target?.id === 'cabinet') cabinet.toggle()
     else if (target?.id === 'lamp') fixtures.toggle(target.name)
-    else if (target?.pocket) target.pocket.toggle(player, bean)
+    else if (target?.pocket) target.pocket.toggle(player, catPositions)
     else if (target === tub) tubTarget = tubTarget < tubTravel / 2 ? tubTravel : 0
     else if (target === desk.screen) {
       sound.click()
@@ -353,6 +388,7 @@ export function setupControls({
   }
   const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
   function update(dt) {
+    cabinet.update(dt, reduced.matches)
     if (tub.position.x !== tubTarget) {
       const dx = tubTarget - tub.position.x
       tub.position.x += reduceMotion ? dx : clamp(dx, -dt * 1.55, dt * 1.55)
@@ -363,9 +399,9 @@ export function setupControls({
       view.classList.toggle('action', Boolean(hit(hover.clientX, hover.clientY)))
       hover = null
     }
-    if (!manual.open && !computer.zoomed) {
+    if (!manual.open && !computer.zoomed && !carry.busy) {
       look(axis('ArrowRight', 'ArrowLeft') * dt * 1.9, axis('ArrowDown', 'ArrowUp') * dt * 1.4)
-      if (walking && !resting && !restMotion) {
+      if (walking && !resting && !restMotion && !transition) {
         const forward = axis('KeyW', 'KeyS') - stick.y
         const side = axis('KeyD', 'KeyA') + stick.x
         const speed = (dt * walkSpeed) / Math.max(1, Math.hypot(forward, side))
@@ -378,20 +414,22 @@ export function setupControls({
         advanceGait(gait, walked, dt)
       }
     }
-    const busy = !walking || !!transition || !!restMotion || manual.open || !!resting
+    const busy = !walking || !!transition || !!restMotion || manual.open || !!resting || !!carry.cat || pose.disabled
     let door = null
     for (const { pocket, panel, open, close } of doors) {
-      pocket.update(dt, player, bean, reduceMotion)
+      pocket.update(dt, player, catPositions, reduceMotion)
       panel.position.z = pocket.offset
-      if (!busy && pocket.nearby(player, bean)) door = pocket.open ? close : open
+      if (!busy && pocket.nearby(player, catPositions)) door = pocket.open ? close : open
     }
     const lamp = busy ? null : fixtures.nearby(player)
     const hideExit = busy || !!door || !!lamp || !atFrontDoor(player)
-    const target = busy || !hideExit ? null : lamp ?? door ?? nearbyRest(player)
+    const target = busy || !hideExit ? null : lamp ?? door ?? cabinet.nearby(player) ?? carry.nearby(player) ?? nearbyRest(player)
     if (doorExit.hidden !== hideExit) doorExit.hidden = hideExit
     if (target !== prompt) {
       prompt = target
       if (target) {
+        restButton.classList.toggle('pickup', target.id === 'cat')
+        restButton.classList.toggle('cabinet', target.id === 'cabinet')
         restButton.querySelector('span').textContent = target.label
         restButton.querySelector('path').setAttribute('d', restIcons[target.id])
       }
@@ -406,29 +444,35 @@ export function setupControls({
       return
     }
     if (transition) {
-      const { start, fromFov, toFov } = transition
-      transition.t += dt
-      const t = smoothstep(transition.t, 0, 0.77)
-      desk.seat.visible = t > 0.43
-      camera.position.set(
-        lerp(start.x, player.x, t),
-        lerp(start.y, player.y, smoothstep(transition.t, 0, 0.51)),
-        lerp(start.z, player.z, t),
-      )
-      camera.rotation.set(lerp(start.pitch, player.pitch, t), lerp(start.yaw, player.yaw, t), 0, 'YXZ')
-      camera.fov = lerp(fromFov, toFov, t)
-      camera.updateProjectionMatrix()
-      if (t === 1) transition = null
+      if (advanceStand(transition, camera, desk.cushion, player, baseFov, dt)) transition = null
     } else {
-      // Lean over the keyboard only when looking into the lap. Keep the
-      // normal, responsive monitor framing and standing eye position intact.
       const down = smoothstep(-player.pitch, 0.58, 1.29)
       const portrait = 1 - smoothstep(camera.aspect, 0.48, 0.78)
-      const lean = walking ? 0 : down * smoothstep(Math.cos(player.yaw), 0, 0.8)
-      camera.position.set(player.x, player.y + offset, lerp(player.z, 1.23 + 0.09 * portrait, lean))
+      camera.position.set(player.x, player.y + offset, player.z)
+      if (!walking) {
+        const yaw = deskSwivel(Math.atan2(Math.sin(player.yaw), Math.cos(player.yaw)))
+        desk.cushion.rotation.y = yaw
+        camera.position.x = deskChair.x - seatedEyeOffset * Math.sin(yaw)
+        camera.position.z = deskChair.z - seatedEyeOffset * Math.cos(yaw)
+      }
       camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ')
       // Leave room for both sleeves in portrait when looking down.
-      const fov = baseFov + (walking ? 11 : 8) * portrait * down
+      let fov = walking ? baseFov + 11 * portrait * down : lerp(baseFov, 70 + 18 * portrait, down)
+      if (carry.cat) {
+        carry.update(dt, player)
+        const wide = 1 - smoothstep(camera.aspect, 0.48, 1.15)
+        fov = lerp(fov, 72 + 28 * wide, carry.weight)
+        if (!carry.cat) {
+          putDown.hidden = true
+          pose.hidden = false
+          // A second tap at the same spot must not sit the player at the desk.
+          pose.disabled = true
+          window.setTimeout(() => { pose.disabled = false }, 400)
+        } else if (!carry.busy) {
+          if (landingLabel.textContent !== carry.action) landingLabel.textContent = carry.action
+          if (putDown.disabled === carry.canPlace) putDown.disabled = !carry.canPlace
+        }
+      }
       if (camera.fov !== fov) {
         camera.fov = fov
         camera.updateProjectionMatrix()

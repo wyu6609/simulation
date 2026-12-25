@@ -4,7 +4,8 @@ import * as THREE from 'three'
 import { createInterior } from '../src/interior.js'
 import { poleLanding, windowHammock } from '../src/catPole.js'
 import { hammockPost } from '../src/hammocks.js'
-import { createRoamer } from '../src/roaming.js'
+import { deskChair } from '../src/navigation.js'
+import { createRoamer, treeLandings, treeTops } from '../src/roaming.js'
 import { bathroomDoorX, bedroomDoorX, createBedroomPocket, createPocket } from '../src/pocket.js'
 
 function roamer(random, pocket, bedroomPocket) {
@@ -14,10 +15,107 @@ function roamer(random, pocket, bedroomPocket) {
   root.add(shadow)
   const move = createRoamer(shadow, random, pocket, bedroomPocket)
   move(root, 0)
-  return { root, shadow, tick: (dt, pet) => move(root, dt, pet) }
+  return { root, shadow, tick: (dt, pet, others) => move(root, dt, pet, others), reset: move.reset }
 }
 
-test('Bean asks at both closed panels and resumes her rounds if ignored', () => {
+test('returning to the lounge resets a jump or scratch without replacing the shadow', () => {
+  const bedroom = createBedroomPocket()
+  bedroom.toggle()
+  bedroom.update(1)
+  let draws = 0
+  const { root, shadow, tick, reset } = roamer(() => { draws++; return 0.8 }, null, bedroom)
+  const material = shadow.material
+  const reference = roamer(() => 0.25)
+  for (const action of ['leap', 'scratch']) {
+    let frames = 0
+    while (tick(1 / 30)[action] < 0.8) assert.ok(++frames < 50 * 30)
+    draws = 0
+    reset()
+    const pose = tick(0)
+    assert.ok(draws > 0)
+    assert.deepEqual(root.position.toArray(), [-0.87, 0, 2.76])
+    assert.ok(root.quaternion.angleTo(reference.root.quaternion) < 1e-6)
+    assert.equal(pose.walk, 1)
+    assert.equal(pose.leap + pose.scratch + pose.phase + pose.sit, 0)
+    assert.ok(!pose.thanks && shadow.visible && shadow.material === material)
+  }
+})
+
+test('Loki yields on approach and resumes when the other cat steps aside or is picked up', () => {
+  for (const exit of ['side', 'up', 'behind']) {
+    const { root, tick } = roamer(() => 0.25)
+    const other = new THREE.Vector3(-1.48, exit === 'up' ? 0.3 : 0, 2.18)
+    const others = [other]
+    let pose
+    for (let n = 0; n < 90; n++) {
+      pose = tick(1 / 30, 0, others)
+      assert.ok(root.position.distanceTo(other) > 0.48)
+    }
+    assert.ok(pose.sit > 0.99)
+    const before = root.position.clone()
+    if (exit === 'side') other.x -= 0.9
+    if (exit === 'up') other.y = 0.91
+    if (exit === 'behind') other.set(-0.87, 0, 2.76)
+    for (let n = 0; n < 30; n++) tick(1 / 30, 0, others)
+    assert.ok(root.position.distanceTo(before) > 0.4)
+  }
+})
+
+test('Loki checks the landing spot before descending but never freezes mid-jump', () => {
+  const { root, tick } = roamer(() => 0.25)
+  const others = []
+  for (let i = 0; i < 15 * 30; i++) {
+    if (root.position.y > 0.35 && others.length === 0) others.push(new THREE.Vector3(-1.77, 0, 0.58))
+    tick(1 / 30, 0, others)
+  }
+  assert.equal(root.position.y, 1.413)
+  others[0].y = 0.98
+  for (let i = 0; i < 3 * 30; i++) tick(1 / 30, 0, others)
+  assert.ok(root.position.y < 0.1)
+})
+
+test('Loki waits clear of the tree until the occupant has jumped down and left', () => {
+  for (const [index, top] of [...treeTops, windowHammock].entries()) {
+    const { root, tick } = roamer(() => index === 1 ? 0.8 : 0.25)
+    const { x, z } = treeLandings[Math.min(index, 2)]
+    const others = [top]
+    for (let i = 0; i < 30 * 30; i++) {
+      tick(1 / 30, 0, others)
+      assert.ok(Math.hypot(root.position.x - x, root.position.z - z) > 1.2)
+    }
+    others.length = 0
+    let reached = false
+    for (let i = 0; i < 15 * 30; i++) {
+      tick(1 / 30, 0, others)
+      reached ||= root.position.distanceTo(top) < 0.001
+    }
+    assert.ok(reached)
+  }
+})
+
+test('Loki leaves an occupied doorway clear until the returning cat has stepped aside', () => {
+  for (const [x, z] of [[bedroomDoorX, 2.9], [bathroomDoorX, 5.95]]) {
+    const { root, tick } = roamer(() => 0.25, createPocket(), createBedroomPocket())
+    const other = new THREE.Vector3(x, 0, z)
+    const cats = [root.position, other]
+    let stopped, crossed = false
+    for (let i = 0; i < 100 * 20; i++) {
+      const pose = tick(1 / 20, 0, cats)
+      if (pose.sit > 0.99 && root.position.distanceTo(other) < 1.4) stopped ??= i
+      if (i === stopped + 80) {
+        assert.ok(root.position.x < x - 0.88)
+        other.z += 0.66
+      }
+      if (i > stopped + 80 && root.position.x > x + 0.45) {
+        crossed = true
+        break
+      }
+    }
+    assert.ok(crossed)
+  }
+})
+
+test('Loki asks at both closed panels and resumes her rounds if ignored', () => {
   const bath = createPocket(), bedroom = createBedroomPocket()
   for (const door of [bath, bedroom]) {
     door.toggle()
@@ -45,7 +143,7 @@ test('Bean asks at both closed panels and resumes her rounds if ignored', () => 
   assert.ok(bath.closed && bedroom.closed)
 })
 
-test('opening during a scratch or the quiet wait gives one heart and lets Bean in', () => {
+test('opening during a scratch or the quiet wait gives one heart and lets Loki in', () => {
   for (const room of ['bedroom', 'bath']) {
     for (const delay of [1, 5]) {
       const bath = createPocket(), bedroom = createBedroomPocket()
@@ -74,7 +172,7 @@ test('opening during a scratch or the quiet wait gives one heart and lets Bean i
   }
 })
 
-test('a closed bedroom keeps Bean in the lounge without blocking visits to the kitchen and bath', () => {
+test('a closed bedroom keeps Loki in the lounge without blocking visits to the kitchen and bath', () => {
   for (const seed of [0.25, 0.8]) {
     const bedroom = createBedroomPocket()
     bedroom.toggle()
@@ -94,7 +192,7 @@ test('a closed bedroom keeps Bean in the lounge without blocking visits to the k
   }
 })
 
-test('Bean waits on either side of a bedroom door closed mid-route until a manual reopen', () => {
+test('Loki waits on either side of a bedroom door closed mid-route until a manual reopen', () => {
   for (const side of [-1, 1]) {
     for (const dt of [0.085, 1 / 60]) {
       const door = createBedroomPocket()
@@ -125,7 +223,7 @@ test('Bean waits on either side of a bedroom door closed mid-route until a manua
   }
 })
 
-test('a shut bathroom door diverts Bean through the foyer without interrupting her rounds', () => {
+test('a shut bathroom door diverts Loki through the foyer without interrupting her rounds', () => {
   for (const seed of [0.25, 0.8]) {
     const door = createPocket()
     door.toggle()
@@ -145,7 +243,7 @@ test('a shut bathroom door diverts Bean through the foyer without interrupting h
   }
 })
 
-test('closing mid-route leaves Bean clear of the panel in both directions', () => {
+test('closing mid-route leaves Loki clear of the panel in both directions', () => {
   for (const side of [-1, 1]) {
     for (const dt of [0.085, 1 / 60]) {
       const door = createPocket()
@@ -176,13 +274,13 @@ test('closing mid-route leaves Bean clear of the panel in both directions', () =
   }
 })
 
-test('Bean clears the furniture, visits each room and lands on all three trees and the glass hammock', () => {
+test('Loki clears the furniture, visits each room and lands on all three trees and the glass hammock', () => {
   const scene = new THREE.Scene()
   const obstacles = [
     ...createInterior(scene),
     hammockPost,
     { x: 0, z: 0.6, w: 2.1, d: 0.84 },
-    { x: 0, z: 1.395, w: 0.6, d: 0.58 },
+    deskChair,
   ]
   const down = new THREE.Raycaster()
   down.ray.direction.set(0, -1, 0)
@@ -260,7 +358,7 @@ test('Bean clears the furniture, visits each room and lands on all three trees a
   }
 })
 
-test('Bean bends on the ground before launch and absorbs each landing independently of frame rate', () => {
+test('Loki bends on the ground before launch and absorbs each landing independently of frame rate', () => {
   for (const fps of [20, 30, 60]) {
     const { root, tick } = roamer(() => 0.25)
     let takeoff = 0, landing = 0

@@ -22,8 +22,8 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const bedroom = scene.getObjectByName('Bedroom')
   const bathroom = scene.getObjectByName('Bathroom')
   const tub = scene.getObjectByName('Tub slider')
-  // The default skinned bounds include a raised heart. These cats stay
-  // in their hammocks, so use their resting bounds until they react.
+  const cabinet = scene.getObjectByName('Medicine cabinet')
+  // The tighter resting bounds only apply while a cat is in its hammock.
   const hammocks = cats.filter(cat => cat.hammock).map(cat => ({
     cat,
     bounds: new THREE.Box3(new THREE.Vector3(-0.32, -0.08, -0.23), new THREE.Vector3(0.32, 0.36, 0.32))
@@ -50,10 +50,13 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     const lounge = (!inBedroom || throughBedroom) && (!inBathroom || throughBath) &&
       (x < 3.55 || inBedroom || throughFoyer)
     const seeBed = !inBathroom && (x >= 3.35 || throughBedroom)
-    const seeBath = !inBedroom && (x >= bathroomDoorX - 0.1 || throughBath) && (x >= 3.35 || throughFoyer)
+    // Sight lines in either mirror start inside the bathroom, even when
+    // the cabinet's reflected eye lands outside the doorway.
+    const seeBath = reflected || (!inBedroom && (x >= bathroomDoorX - 0.1 || throughBath) && (x >= 3.35 || throughFoyer))
     if (tub) tub.visible = baking || seeBath
+    if (cabinet) cabinet.visible = baking || seeBath
     for (const { cat, bounds } of hammocks) {
-      cat.root.visible = lounge && (cat.reacting || frustum.intersectsBox(bounds))
+      cat.root.visible = cat.held || cat.returning || (lounge && (cat.reacting || frustum.intersectsBox(bounds)))
     }
     for (const mesh of groups) {
       const visible = mesh === bedroom ? seeBed : mesh === bathroom || mesh === trays ? seeBath : lounge
@@ -66,5 +69,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     }
     return frustum
   }
-  return { apply, blockers: [structure, ...groups] }
+  const blockers = [structure, ...groups]
+  if (desk.cushion) blockers.push(desk.base, desk.cushion)
+  return { apply, blockers }
 }

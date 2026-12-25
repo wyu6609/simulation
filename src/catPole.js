@@ -1,4 +1,4 @@
-// Use the same contact points for the upholstery and Bean's paws.
+// Use the same contact points for the upholstery and Loki's paws.
 export const poleLanding = { x: 2.72, y: 1.08, z: 1.21 }
 export const windowHammock = { x: 2.61, y: 1.39, z: 0.29 }
 
@@ -61,9 +61,10 @@ export function createCatPole({ box, cyl, rod, ball, shadow, block }) {
     if (collars.some(c => Math.abs(y - c.y) + 0.009 < c.height / 2)) continue
     cyl(i % 3 ? 0xc69863 : 0xb48254, px, y, pz, 0.073, 0.006, 1, [0.05, 0, 0.05], false, 12, true)
   }
-  rod(bronze, [2.88, 1.59, 1.82], [2.88, 1.31, 1.82], 0.004)
-  ball(0xe06a40, 2.88, 1.271, 1.82, 0.048, 0.053, 0.048)
-  cyl(cream, 2.88, 1.307, 1.82, 0.031, 0.015)
+  // Hang the toy on the outer rim, clear of jumps to the lower cushion.
+  rod(bronze, [3.16, 1.59, 1.86], [3.16, 1.31, 1.86], 0.004)
+  ball(0xe06a40, 3.16, 1.271, 1.86, 0.048, 0.053, 0.048)
+  cyl(cream, 3.16, 1.307, 1.86, 0.031, 0.015)
 
   // A separate canvas sling held by four suction cups on one window pane.
   const { x, y, z } = windowHammock

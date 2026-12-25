@@ -3,14 +3,14 @@ import test from 'node:test'
 import * as THREE from 'three'
 import { createInterior } from '../src/interior.js'
 import { tubTravel } from '../src/tub.js'
-import { advanceGait, atCouch, atFrontDoor, movePlayer, nearbyRest, restSpots, steer, stepLength, walkSpeed } from '../src/navigation.js'
+import { advanceGait, atCouch, atFrontDoor, deskChair, movePlayer, nearbyRest, restSpots, steer, stepLength, walkSpeed } from '../src/navigation.js'
 import { hammockPost } from '../src/hammocks.js'
 
 const obstacles = [
   ...createInterior(new THREE.Scene()),
   hammockPost,
   { x: 0, z: 0.6, w: 2.1, d: 0.84 }, // standing desk
-  { x: 0, z: 1.395, w: 0.6, d: 0.58 }, // chair
+  deskChair,
 ]
 const spawn = () => ({ x: 0.76, z: 2.02 })
 const radius = 0.2
@@ -269,7 +269,7 @@ const hits = [
   ['hammock mount', 1.88, 0.48, -10, 0, 1.30 + radius, 0.48],
   ['cat pole', 1.88, 1.21, 10, 0, 2.55 - radius, 1.21],
   ['window hammock', 1.88, 0.33, 10, 0, 2.26 - radius, 0.33],
-  ['chair', 0, 2.02, 0, -10, 0, 1.685 + radius],
+  ['chair', 0, 2.02, 0, -10, 0, deskChair.z + deskChair.d / 2 + radius],
   ['couch', 0.76, 2.3, -10, 0, -2.44 + radius, 2.3],
   ['bed', 0.76, 2.9, 10, 0, 4.7445 - radius, 2.9],
   ['island', 0, 2.9, 0, 10, 0, 4.738 - radius],

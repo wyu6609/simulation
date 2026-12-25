@@ -6,11 +6,11 @@ import { createRoamer } from './roaming.js'
 const { sin, cos, PI } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
 
-// Pearl Garage's four travel cats, in src/model/tripCats.js order.
-// The collars echo their carrier shells. Give even the darkest coat tabby bars.
+// Snowball and Shadow share white fur with subtle silver tabby markings.
+const white = { base: 0xf8f6ef, shade: 0xd2d1cf, bib: 0xfffdf7 }
 const coats = [
   {
-    name: 'Mochi',
+    name: 'Ninja',
     base: 0x57545a,
     shade: 0x2b2932,
     bib: 0xfffaf0,
@@ -25,10 +25,8 @@ const coats = [
     width: 1,
   },
   {
-    name: 'Miso',
-    base: 0x909bac,
-    shade: 0x414b59,
-    bib: 0xe4e9f0,
+    name: 'Snowball',
+    ...white,
     eyes: 0xb6c38a,
     collar: 0x999fa7,
     blaze: 3.6,
@@ -40,7 +38,7 @@ const coats = [
     width: 0.93,
   },
   {
-    name: 'Bean',
+    name: 'Loki',
     base: 0x746e68,
     shade: 0x38343a,
     bib: 0xe0d4bf,
@@ -55,10 +53,8 @@ const coats = [
     width: 0.88,
   },
   {
-    name: 'Yuzu',
-    base: 0x908883,
-    shade: 0x4c484c,
-    bib: 0xfffcf5,
+    name: 'Shadow',
+    ...white,
     eyes: 0xcbbc91,
     collar: 0xe6dcd2,
     blaze: 4.3,
@@ -144,6 +140,7 @@ function buildRig(material) {
     // Conservative across all the poses, including an upright tail.
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 18, 0), 56)
     parent.add(mesh)
+    return bones
   }
   return { joint, add, oval, line, finish }
 }
@@ -289,7 +286,14 @@ function sculpt(rig, id) {
       add(heart, x === 1 && y === 1 ? 0xffcaca : 0xff4169, pixel.translate((x - 3) * 1.2, (3 - y) * 1.2, 0))
     }),
   )
-  return { torso, head, ears, lids, legs, tail, heart }
+  // Keep these in the same skinned draw as the rest of the face.
+  const mouth = joint(head), tongue = joint(head)
+  mouth.name = 'Mouth'
+  tongue.name = 'Tongue'
+  oval(mouth, ink, 0, 0, 0, 1.49, 1.2, 0.34, 0, 12)
+  oval(tongue, 0xff8095, 0, -0.65, 0, 1.04, 1.28, 0.38, 0, 12)
+  line(tongue, 0xbd526c, 0.065, [0, -0.09, 0.38], [0, -1.17, 0.38])
+  return { torso, head, ears, lids, legs, tail, heart, mouth, tongue }
 }
 
 function alignLeg(thigh, shin, foot) {
@@ -300,12 +304,12 @@ function alignLeg(thigh, shin, foot) {
   shin.rotation.x = Math.atan2(knee.z - paw.z, knee.y - paw.y)
 }
 
-function poseLegs(legs, walk, sit, phase, desk, leap, scurry, bend, stretch) {
+function poseLegs(legs, walk, sit, phase, desk, leap, scurry, bend, stretch, planted) {
   for (const { side, front, thigh, shin, foot } of legs) {
     // Diagonal pairs alternate. Only lift a paw on its return stroke.
     const a = phase + (side > 0 ? PI : 0) + (front ? 0 : PI + 0.46)
-    const lift = Math.max(0, sin(a)) * walk * (1 - leap) * (1 - bend)
-    const stride = -cos(a) * (7.7 + 1.6 * scurry) * walk * (1 - leap)
+    const lift = planted ? 0 : Math.max(0, sin(a)) * walk * (1 - leap) * (1 - bend)
+    const stride = planted ? 0 : -cos(a) * (7.7 + 1.6 * scurry) * walk * (1 - leap)
     const x = side * (front ? 4.86 : 5.97)
     const z = front ? 9.3 : -10
     const reach = front ? (10 + (desk ? side * 2 : 0)) * (1 - walk - sit) : 6 * (1 - walk)
@@ -320,7 +324,7 @@ function poseLegs(legs, walk, sit, phase, desk, leap, scurry, bend, stretch) {
     shin.position.set(x, elbowY, elbowZ)
     foot.position.set(x, toeY, toeZ)
     alignLeg(thigh, shin, foot)
-    foot.rotation.x = -lift * 0.3
+    foot.rotation.set(-lift * 0.3, 0, 0)
   }
 }
 
@@ -348,14 +352,14 @@ function scratchPaws(legs, weight, reach, time) {
 }
 
 // Sleeping belly up, forepaws tucked toward the chin and hind legs relaxed.
-function sleepingPaws(legs, breath, time, love) {
+function sleepingPaws(legs, breath, time, love, tucked = false) {
   for (const { side, front, thigh, shin, foot } of legs) {
     const z = front ? 8 : -9
     const x = side * (front ? 4.5 : 6.6)
-    const knee = front ? 5 : -5
+    const knee = front ? (tucked ? 1.4 : 5) : -5
     const curl = front ? 0.5 * love + 0.74 * Math.max(0, cos(time * 0.66 + side * 1.57)) ** 22 : 0
     const height = (front ? 19 : 17) + 0.3 * breath + curl * 0.86
-    const pawZ = front ? 9 + side - 1.1 * curl : -13 + side
+    const pawZ = front ? (tucked ? 3 : 9) + side - 1.1 * curl : -13 + side
     thigh.position.set(x, 10, z)
     thigh.scale.y = Math.hypot(height - 10, knee - z) / 8
     thigh.rotation.x = Math.atan2(z - knee, 10 - height)
@@ -364,6 +368,75 @@ function sleepingPaws(legs, breath, time, love) {
     shin.rotation.x = Math.atan2(knee - pawZ, -2)
     foot.position.set(x, height + 2, pawZ)
     foot.rotation.set(front ? 2.54 - 0.44 * curl : -2.7, side * 0.2, 0.1 * side)
+  }
+}
+
+// Bone transforms stay local to the cat. The arms own the world transform,
+// so a head turn or lick never pushes the body out of the player's hands.
+function cradle({ torso, head, legs, tail, ears, lids, heart }, t, age, root, eye) {
+  const breath = sin(t * 2.26)
+  const cycle = age % 4.6
+  const lick = Math.max(0, sin((cycle - 0.6) * 15)) ** 2 *
+    smoothstep(cycle, 0.5, 0.68) * (1 - smoothstep(cycle, 1.18, 1.32))
+  torso.position.y = 10.1 + 0.19 * breath
+  torso.rotation.set(-0.08, 0, PI - 0.27 + 0.038 * breath)
+  torso.scale.y = 1 + 0.018 * breath
+  sleepingPaws(legs, breath, t, lick, true)
+  head.position.set(1.35 + 0.52 * lick, 16.3 + 0.24 * breath + 0.48 * lick, 15.4)
+  // The player can raise the cat to eye level or look down at her.
+  // Resolve the gaze relative to the cat's head, not the center of the arms.
+  let pitch = -0.96, yaw = 1.95
+  if (eye) {
+    const dx = eye.x - root.position.x, dz = eye.z - root.position.z
+    const c = cos(root.rotation.y), s = sin(root.rotation.y), unit = 0.01 * root.scale.x
+    const x = c * dx - s * dz - unit * head.position.x
+    const y = eye.y - root.position.y - unit * head.position.y
+    const z = s * dx + c * dz - unit * head.position.z
+    const settle = smoothstep(age, 0.24, 0.48)
+    pitch = lerp(pitch, clamp(-Math.atan2(y, Math.hypot(x, z)), -1.18, -0.42), settle)
+    yaw = lerp(yaw, clamp(Math.atan2(x, z), 1.74, 2.26), settle)
+  }
+  head.rotation.set(pitch + 0.045 * sin(t * 2.1) + 0.075 * lick,
+    yaw + 0.077 * sin(t * 1.24), 1.14 + 0.085 * sin(t * 1.66), 'YXZ')
+  const blink = smoothstep(cos(age * 1.75 - 3.9), 0.953, 0.999)
+  lids.scale.y = Math.max(0.003, 1 - Math.max(blink, lick * 0.72))
+  for (let i = 0; i < 2; i++) {
+    const twitch = Math.max(0, cos(t * 1.6 + i * 3.14)) ** 40
+    ears[i].rotation.set(0, 0.25 * twitch, (1 - i * 2) * (0.19 + 0.22 * twitch))
+  }
+  // Wrap the tail along the flank so it stays on the forearm.
+  let x = 0, y = 9, z = -14
+  for (let i = 0; i < tail.length; i++) {
+    const yaw = -0.2 - Math.min(0.48 * i, 3.08) + smoothstep(i, 7, 11) * 0.21 * sin(3 * t - i * 0.38)
+    const tilt = i < 4 ? -0.19 : 0.12 + 0.06 * sin(t + i * 0.24)
+    tail[i].position.set(x, y, z)
+    tail[i].rotation.set(tilt, yaw, 0, 'YXZ')
+    x -= 2.9 * sin(yaw) * cos(tilt)
+    y += 2.9 * sin(tilt)
+    z -= 2.9 * cos(yaw) * cos(tilt)
+  }
+  heart.position.copy(head.position)
+  heart.scale.setScalar(0.001)
+  return lick
+}
+
+// Sample the actual pose (even midway through a blink or a stride) once,
+// then ease toward live animation without copying bones every frame.
+function poseBlend(bones, duration = 0.32) {
+  const from = bones.map(bone => ({
+    position: bone.position.clone(), scale: bone.scale.clone(), rotation: bone.quaternion.clone(),
+  }))
+  let age = 0
+  return dt => {
+    age += dt
+    const weight = 1 - smoothstep(age, 0, duration)
+    if (!weight) return true
+    for (let i = 0; i < bones.length; i++) {
+      bones[i].position.lerp(from[i].position, weight)
+      bones[i].scale.lerp(from[i].scale, weight)
+      bones[i].quaternion.slerp(from[i].rotation, weight)
+    }
+    return false
   }
 }
 
@@ -379,8 +452,9 @@ function shadowMaterial() {
   return new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
 }
 
-function makeCat(id, material, contact, random, pocket, bedroomPocket) {
+function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve) {
   const root = new THREE.Group()
+  const others = []
   const { name, size, width, tilt: headTilt, ear: earAngle } = coats[id]
   root.name = name
   root.scale.setScalar(size)
@@ -388,10 +462,11 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
     onIsland = id === 1,
     bellyUp = id === 3
   const rig = buildRig(material)
-  const { torso, head, ears, lids, legs, tail, heart } = sculpt(rig, id)
-  rig.finish(root)
+  const parts = sculpt(rig, id)
+  const { torso, head, ears, lids, legs, tail, heart, mouth, tongue } = parts
+  const bones = rig.finish(root)
   head.scale.x = width
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.64), contact)
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.64), id === 2 ? contact : contact.clone())
   shadow.rotation.x = -PI / 2
   shadow.position.y = 0.003
   shadow.raycast = () => {}
@@ -407,6 +482,20 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
     root.rotation.y = Math.atan2(islandSeat.x - islandCat.x, islandSeat.z - islandCat.z)
     shadow.scale.set(0.8, 0.7, 1)
   }
+  const home = move
+    ? { position: new THREE.Vector3(-0.87, 0, 2.76), yaw: Math.atan2(-1.48 + 0.87, 2.18 - 2.76) }
+    : { position: root.position.clone(), yaw: root.rotation.y }
+  const homeShadow = shadow.scale.clone()
+  let reservation = null
+  function occupy(position) {
+    if (reservation === position) return
+    reserve(id, reservation, position)
+    reservation = position
+  }
+  const landing = { walk: 1, sit: 0, phase: 0, planted: true, leap: 0, bend: 0 }
+  let impact = 0
+  let held = false, lowering = false, carriedTime = 0, returning = null, blend = null, grounded = true
+  let meowAge = 1, meowDuration = 0.56
   let sincePet = Infinity,
     scratchTime = 0,
     love = 0,
@@ -419,10 +508,110 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
     startLove = love
     sincePet = 0
   }
+  function carry() {
+    if (held || returning || !grounded) return false
+    held = true
+    carriedTime = 0
+    sincePet = Infinity
+    shadow.visible = false
+    blend = poseBlend(bones)
+    return true
+  }
+  // The arms continue to own the root through the descent, but the cat
+  // turns upright in the air, ready to land paws first.
+  function lower(placing) {
+    if (!held || lowering) return false
+    lowering = true
+    if (placing) occupy(placing)
+    blend = poseBlend(bones, 0.23)
+    landing.leap = landing.bend = 0
+    shadow.scale.set(1, 1, 1)
+    return true
+  }
+  function contactShadow(surface, pitch, weight = 1) {
+    const offset = (surface + 0.004 - root.position.y) / size
+    shadow.position.set(0, offset * cos(pitch), -offset * sin(pitch))
+    shadow.rotation.x = -PI / 2 - pitch
+    shadow.material.opacity = weight * (1 - smoothstep(root.position.y - surface, 0, 0.32))
+    shadow.visible = shadow.material.opacity > 0
+  }
+  function flight(t, pitch, surface) {
+    if (!lowering) return
+    // Tuck early, then reach down with all four paws before contact.
+    landing.leap = smoothstep(t, 0, 0.33) * (1 - smoothstep(t, 0.47, 0.93))
+    landing.bend = 0.68 * (1 - smoothstep(t, 0, 0.24))
+    contactShadow(surface, pitch, smoothstep(t, 0.58, 0.94))
+  }
+  function release(route) {
+    if (!held || typeof route !== 'function') return false
+    impact = lowering ? 0.15 : 0
+    held = lowering = false
+    occupy(null)
+    returning = route
+    if (!impact) blend = poseBlend(bones)
+    return true
+  }
+  function travel(dt) {
+    if (returning) {
+      if (impact > 0) {
+        impact = Math.max(0, impact - dt)
+        landing.leap = 0
+        landing.bend = 0.92 * sin(PI * impact / 0.15)
+        contactShadow(root.position.y, 0)
+        return landing
+      }
+      const pose = returning(dt, love)
+      occupy(pose.done ? null : returning.landing ?? null)
+      if (!pose.done) {
+        contactShadow(pose.surface ?? root.position.y, pose.pitch ?? 0)
+        return pose
+      }
+      returning = null
+      blend = poseBlend(bones)
+      root.position.copy(home.position)
+      root.rotation.set(0, home.yaw, 0, 'YXZ')
+      shadow.visible = true
+      shadow.material.opacity = 1
+      shadow.rotation.x = -PI / 2
+      shadow.position.set(0, 0.003, 0)
+      shadow.scale.copy(homeShadow)
+      if (move) {
+        move.reset()
+        return move(root, 0)
+      }
+    }
+    return move ? move(root, dt, love, others) : { walk: 0, sit: onIsland ? 1 : 0, phase: 0 }
+  }
   function update(time, dt = 0, eye) {
     sincePet += dt
     const t = time + id * 4.41
     love = lerp(startLove, 1, smoothstep(sincePet, 0, 0.24)) * (1 - smoothstep(sincePet, 1.18, 1.93))
+    let lick = 0
+    if (lowering) {
+      animate(time, dt, eye, t, landing)
+    } else if (held) {
+      carriedTime += dt
+      lick = cradle(parts, t, carriedTime, root, eye)
+    } else {
+      const pose = travel(dt)
+      grounded = !move || (root.position.y < 0.05 && !pose.leap)
+      animate(time, dt, eye, t, pose)
+      if (pose === landing && !impact) blend = poseBlend(bones, 0.16)
+    }
+    meowAge = Math.min(1, meowAge + dt / meowDuration)
+    const open = smoothstep(meowAge, 0, 0.19) * (1 - smoothstep(meowAge, 0.59, 1))
+    const jaw = Math.max(open, 0.53 * lick)
+    mouth.position.set(0, -3 - 0.67 * jaw, 9.29)
+    mouth.scale.setScalar(Math.max(0.001, jaw))
+    tongue.position.set(0, -3.14 - 0.64 * open, 9.54 + 0.76 * lick)
+    tongue.scale.setScalar(Math.max(0.001, lick, 0.39 * open))
+    if (blend?.(dt)) blend = null
+  }
+  function animate(time, dt, eye, t, pose) {
+    const atHome = !lowering && !returning
+    const watching = id === 0 && atHome
+    const onIsland = id === 1 && atHome
+    const bellyUp = id === 3 && atHome
     const {
       walk,
       sit,
@@ -434,7 +623,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
       scratch = 0,
       scratchReach = 0,
       thanks = false,
-    } = move ? move(root, dt, love) : { walk: 0, sit: onIsland ? 1 : 0, phase: 0 }
+    } = pose
     if (thanks) pet()
     scratchTime = scratch > 0 ? scratchTime + dt : 0
     const rest = 1 - walk - sit
@@ -442,11 +631,10 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
     const breath = sin(t * (bellyUp ? 1.63 : 2.68 - id * 0.12))
     const bob = (0.53 + scurry * 0.32) * walk * sin(phase * 2) * (1 - leap)
     torso.position.y = lerp(9.1 + 8.65 * walk + 4.86 * sit + bob - bend * 2.2, 13.74, stretch) + 0.19 * breath
-    torso.rotation.x = lerp(-0.49 * sit + bend * 0.055, 0.405, stretch)
-    if (bellyUp) torso.rotation.z = PI - 0.15
+    torso.rotation.set(lerp(-0.49 * sit + bend * 0.055, 0.405, stretch), 0, bellyUp ? PI - 0.15 : 0)
     torso.scale.y = 1 + 0.018 * breath
     if (bellyUp) sleepingPaws(legs, breath, time, love)
-    else poseLegs(legs, walk, sit, phase, watching, leap, scurry, bend, stretch)
+    else poseLegs(legs, walk, sit, phase, watching, leap, scurry, bend, stretch, pose.planted)
     head.position.set(
       0,
       lerp(12.06 + 9.7 * walk + 13.16 * sit - 2.65 * sleep + bob + 2.28 * love - bend * 2.8, 12.1, stretch) + 0.23 * breath,
@@ -457,8 +645,8 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
       head.position.y += 2.2 * scratch
       head.position.x = 0.68 * scratch * sin(scratchTime * 4 * PI)
       torso.rotation.z = -0.03 * scratch * sin(scratchTime * 4 * PI)
-    } else if (move) torso.rotation.z = 0
-    // Miso follows the keys, lifting her head just after the typist pauses.
+    }
+    // Snowball follows the keys, lifting her head just after the typist pauses.
     const glance = onIsland ? typingActivity(time - 0.19) : 0
     const basePitch = lerp(-0.08 - sit * 0.25 + 0.31 * sleep + 0.78 * glance, 0.14, stretch)
     const baseYaw = (onIsland ? 0.19 + 0.63 * glance : 0) + 0.1 * sin(t * 0.81)
@@ -549,7 +737,20 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
   return {
     root,
     name,
+    home,
+    others,
     update,
+    carry,
+    lower,
+    flight,
+    release,
+    get held() { return held },
+    get returning() { return !!returning },
+    get canCarry() { return !held && !returning && grounded },
+    meow(seconds = 0.56) {
+      meowAge = 0
+      meowDuration = clamp(seconds, 0.2, 2)
+    },
     hammock: watching || bellyUp,
     get reacting() { return love > 0 },
     pet,
@@ -559,8 +760,20 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket) {
 export function createCats(scene, random = Math.random, pocket, bedroomPocket) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true })
   const contact = shadowMaterial()
-  const cats = coats.map((_, id) => makeCat(id, material, contact, random, pocket, bedroomPocket))
-  for (const cat of cats) scene.add(cat.root)
+  const cats = coats.map((_, id) => makeCat(id, material, contact, random, pocket, bedroomPocket, reserve))
+  // Active return routes keep their array. Protect both the cat taking
+  // off and her landing spot until she has all four paws on the ground.
+  function reserve(id, previous, next) {
+    for (const [index, cat] of cats.entries()) {
+      if (index === id) continue
+      if (previous) cat.others.splice(cat.others.indexOf(previous), 1)
+      if (next) cat.others.push(next)
+    }
+  }
+  for (const cat of cats) {
+    for (const other of cats) if (other !== cat) cat.others.push(other.root.position)
+    scene.add(cat.root)
+  }
   return {
     cats,
     update(time, dt, eye) {

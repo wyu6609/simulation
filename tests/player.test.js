@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as THREE from 'three'
 import { createPlayerBody } from '../src/player/body.js'
-import { advanceGait, restSpots, walkSpeed } from '../src/navigation.js'
+import { advanceGait, deskChair, deskSwivel, restSpots, seatedEyeOffset, walkSpeed } from '../src/navigation.js'
 
 function setup() {
   const scene = new THREE.Scene()
@@ -20,11 +20,22 @@ function setup() {
   return { camera, state, mesh, position, frame }
 }
 
-test('seated hands stay on the keyboard and mouse when fitting the desktop to a phone', () => {
-  const { state, frame, position } = setup()
-  for (const z of [1.63, 1.93, 1.23]) {
-    state.player.z = z
+test('the chair stays under the hips and the arms keep their walking lengths as the player swivels', () => {
+  const { state, frame, position, camera, mesh } = setup()
+  for (const yaw of [0, 0.23, -0.66, 0.82, 1.4, Math.PI, -Math.PI / 2]) {
+    const pivot = deskSwivel(yaw)
+    state.player.x = deskChair.x - seatedEyeOffset * Math.sin(pivot)
+    state.player.z = deskChair.z - seatedEyeOffset * Math.cos(pivot)
+    camera.rotation.set(-1.42, yaw, 0, 'YXZ')
     frame()
+    const hips = position('Player')
+    assert.ok(Math.hypot(hips.x - deskChair.x, hips.z - deskChair.z) < 1e-6)
+    assert.ok(Math.abs(hips.y - 0.5115 - 0.09) < 0.01)
+    for (const side of ['Left', 'Right']) {
+      assert.equal(mesh(side + ' upper sleeve').scale.y, 1)
+      assert.equal(mesh(side + ' cuff').scale.y, 1)
+    }
+    if (pivot !== 0) continue
     const left = position('Left hand'),
       right = position('Right hand')
     assert.ok(Math.abs(left.x + 0.145) < 0.015 && Math.abs(left.z - 0.973) < 0.015)
