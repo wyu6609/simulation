@@ -119,6 +119,11 @@ test('idle actor uploads share geometry, never draw, and leave live visibility, 
   const {warm,calls,renderer,room} = fixture(0,{
     primed:true, prepareHead(){calls.push('head')}, prepareCompanion(){room.add(actor)},
   })
+  for (const name of ['Apartment','Loki']) {
+    const root = new Group()
+    root.name = name
+    room.add(root)
+  }
   renderer.info = {autoReset:true}
   renderer.shadowMap = {needsUpdate:true}
   renderer.render=stage=>{
@@ -139,7 +144,11 @@ test('idle actor uploads share geometry, never draw, and leave live visibility, 
     job({timeRemaining:()=>0})
   }
   assert.equal(uploads,2)
-  assert.deepEqual(calls.slice(0,2),['stock','head'])
+  const head = calls.indexOf('head')
+  assert.deepEqual(calls.slice(0,head),[
+    'stock',['Apartment',false],['Refrigerator',false],['Loki',false],['Vanity mirror',false],
+  ])
+  assert.ok(head > 0 && head < calls.findIndex(c=>c[0]==='Companion'))
   assert.equal(calls.filter(c=>c[0]==='Companion').length,2)
   assert.ok(!calls.some(c=>c[0]==='Bay'))
   assert.equal(unique.size,0)

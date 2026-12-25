@@ -26,16 +26,22 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
 
   function* jobs() {
     yield fridge.prepare
+    // First walk takes priority over the hidden faces. Otherwise a fast
+    // turn into the kitchen can still force shader linking on an input frame.
+    const offscreen = quality.tier >= 2
+    for (const name of ['Apartment','Refrigerator','Player','Loki','Snowball',
+      'Vanity mirror','Medicine cabinet','Tub slider','Laundry closet','PC chassis']) {
+      const root = room.getObjectByName(name)
+      if (root) yield () => compile(root, room, offscreen)
+    }
     // A first sighting can finish an actor between slices. Its iterator
     // then exits without submitting the same geometry a second time.
     for (const build of [options.prepareHead,options.prepareFace,options.prepareCompanion]) {
       if (build?.idle) yield* build.idle()
       else if (build) yield build
     }
-    const offscreen = quality.tier >= 2
     const actors = ['Companion','Player','Snowball']
-    for (const name of ['Refrigerator','Apartment',...actors,'Loki',
-      'Medicine cabinet','Tub slider','Vanity mirror','Laundry closet','PC chassis']) {
+    for (const name of ['Companion','Player head']) {
       const root = room.getObjectByName(name)
       if (root) yield () => compile(root, room, offscreen)
     }
