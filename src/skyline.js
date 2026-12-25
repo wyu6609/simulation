@@ -135,84 +135,111 @@ function hudson(reflection, sky) {
   return water
 }
 
-// A pair of nearby waterfront towers anchor the view and allow true parallax.
-function highRise(random, x, depth, stories) {
-  const ctx = bitmap(112, stories * 14)
+// Add window rows as the towers grow so panes keep their proportions.
+// Roof details follow the exact height, independent of rounding to whole floors.
+function highRise(random, { name, x, depth, width, length, yaw, style }) {
+  const curved = style === 'ellipse'
+  const office = style === 'office'
+  const stone = style === 'limestone'
+  const baseFloors = office ? 21 : 38
+  const height = (office ? 100 : baseFloors * 3.2) * BUILDING_SCALE
+  const floors = Math.round(baseFloors * BUILDING_SCALE)
+  const columns = curved ? 48 : office ? 24 : 12
+  const pitch = 16
+  const w = columns * pitch
+  const ctx = bitmap(w, floors * pitch)
   const rect = (...args) => rectangle(ctx, ...args)
-  const warm = x < 0
-  rect('#635479', 0, 0, 112, ctx.canvas.height)
-  for (let i = 0; i < stories; i++) {
-    const y = i * 14
-    rect('#ab7686', 0, y, 112, 1)
-    rect('#363456', 0, y + 1, 112, 2)
-    for (let j = 0; j < 10; j++) {
-      const light = random()
-      const color = light < 0.04 ? '#ffe198' : light < 0.12 ? '#eb996c' : light < 0.4 ? '#4a4771' : '#343758'
-      rect(color, 2 + j * 11, y + 3, 9, 10)
-      rect('#ffb47c30', 2 + j * 11, y + 3, 9, random() * 6)
-      rect('#272f5360', 2 + j * 11, y + 6, 9, 1)
+  // Reflections curve around the full perimeter of the glass tower. Bake
+  // the windows and spandrels once instead of drawing individual panes.
+  const gloss = ctx.createLinearGradient(0, 0, w, 0)
+  const palette = curved
+    ? ['#2b4463', '#74a7b7', '#d3babe', '#5a84a5', '#294365', '#779ab5', '#2b4463']
+    : ['#355578', '#709dbb', '#497399', '#88aabd', '#315373']
+  palette.forEach((color, i) => gloss.addColorStop(i / (palette.length - 1), color))
+  rect(gloss, 0, 0, w, ctx.canvas.height)
+  for (let row = 0; row < floors; row++) {
+    const y = row * pitch
+    for (let col = 0; col < columns; col++) {
+      const u = col * pitch
+      const shade = random()
+      const lit = shade < (office ? 0.06 : 0.125)
+      const tint = lit ? (shade < 0.035 ? '#ffe6ab' : '#efaf80')
+        : shade < 0.45 ? '#1b294887' : '#14274842'
+      rect(tint, u, y, pitch, pitch)
+      rect('#fff0cc35', u, y, pitch, 2 + random() * 6)
+      rect('#182f4b', u, y, 1, pitch)
+      if (stone) rect('#d1bca5', u + 1, y, 2, pitch)
+      if (curved && col % 12 < 4) {
+        rect('#aad7dd82', u, y + 10, pitch, 5)
+        rect('#dce9e8', u, y + 9, pitch, 1)
+      }
     }
-    for (const side of [0, 1]) {
-      const left = side * 87
-      rect('#302e57', left, y + 9, 25, 1)
-      for (let j = 0; j < 25; j += 3) rect('#37345e', left + j, y + 9, 1, 4)
-      rect('#c68886', left, y + 13, 25, 1)
-    }
+    rect('#1e324d', 0, y + 13, w, 3)
+    rect(office ? '#d4dce1' : stone ? '#e8d4b8' : '#a3bfcb', 0, y, w, office ? 4 : 2)
+    if (office) rect('#8796a9', 0, y + 4, w, 1)
   }
-  const map = pixels(ctx)
+  if (office) {
+    // Carry the recessed glass bay up to the parapet.
+    const mid = w / 2
+    rect('#162c47', mid - 48, 0, 96, ctx.canvas.height)
+    for (let u = mid - 48; u <= mid + 48; u += 16) rect('#42607d', u, 0, 2, ctx.canvas.height)
+    for (const sign of [-1, 1]) rect('#c0cdda', mid + sign * 49 - 2, 0, 4, ctx.canvas.height)
+  }
   const group = new THREE.Group()
-  const h = stories * 3.2 * BUILDING_SCALE
-  const walls = new THREE.BoxGeometry(25, h, 24)
-  const sunlit = new THREE.Color(warm ? '#ffa87b' : '#b698ca')
-  const colors = new Float32Array(walls.attributes.position.count * 3).fill(1)
-  // BoxGeometry starts with the two side faces, four vertices each.
-  for (let i = 0; i < 8; i++) sunlit.toArray(colors, i * 3)
+  group.name = name
+  group.userData.floors = floors
+  const walls = curved
+    ? new THREE.CylinderGeometry(1, 1, height, 48, 1, true).scale(width / 2, 1, length / 2)
+    : new THREE.BoxGeometry(width, height, length)
+  const normals = walls.attributes.normal
+  const colors = new Float32Array(normals.count * 3)
+  for (let i = 0; i < normals.count; i++) {
+    const side = 0.76 + 0.24 * normals.getZ(i)
+    colors.set([side, side, 0.24 + 0.76 * side], i * 3)
+  }
   walls.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-  const tower = new THREE.Mesh(walls, new THREE.MeshBasicMaterial({ map, vertexColors: true }))
-  tower.position.y = h / 2
+  const tower = new THREE.Mesh(walls, new THREE.MeshBasicMaterial({ map: pixels(ctx), vertexColors: true }))
+  tower.position.y = height / 2
   group.add(tower)
-  // Both roofs stay within the old penthouse height. All the details on
-  // each deck share a single draw, including the perimeter and pool glints.
   const parts = []
-  function roof(color, x, z, w, d, height, bottom = 0.5) {
-    parts.push([color, x, h + bottom + height / 2, z, w, height, d])
+  function box(color, x, y, z, w, h, d) {
+    parts.push([color, x, y + h / 2, z, w, h, d])
   }
-  roof(warm ? '#8d6879' : '#ad7d7a', 0, 0, 26, 25, 1, -0.5)
-  for (const side of [-1, 1]) {
-    roof('#d9a783', 12.7 * side, 0, 0.6, 25, 0.7)
-    roof('#e3b594', 0, 12.2 * side, 24.8, 0.6, 0.7)
-  }
-  if (warm) {
-    // Service penthouse, ducts and a row of louvered cooling units.
-    roof('#564468', 0, 0, 15, 12, 2.5)
-    roof('#b1888b', 0, 0, 15.6, 12.6, 0.4, 3)
-    roof('#c99e94', -7, 7.5, 6, 1.1, 0.9)
-    roof('#c99e94', -9.5, 1.5, 1, 11, 0.9)
-    for (const x of [-4.8, 0, 4.8]) {
-      roof('#625775', x, 0, 3.8, 7.4, 0.42, 3.4)
-      for (const z of [-2.6, 0, 2.6]) roof('#382f52', x, z, 2.9, 1.7, 0.18, 3.82)
-    }
+  if (curved) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.64, 48),
+      new THREE.MeshBasicMaterial({ color: '#b0c6ce' }))
+    cap.scale.set(width / 2 + 0.24, 1, length / 2 + 0.24)
+    cap.position.y = height
+    group.add(cap)
   } else {
-    roof('#554564', 6, -6, 8, 6, 3.1)
-    roof('#cb9993', 6, -6, 8.4, 6.4, 0.4, 3.6)
-    roof('#e5b997', -4.5, 0, 10, 19, 0.36)
-    roof('#297a9c', -4.5, 0, 8.6, 17.6, 0.14, 0.86)
-    roof('#43c6cb', -4.7, 0.4, 8.2, 16.8, 0.14, 1)
-    for (let i = 0; i < 4; i++) {
-      roof('#98e4db', -6.4 + (i * 7 % 5), 7.2 - i * 4, 2.4, 0.3, 0.14, 1.14)
-      roof('#ffe1b5', 4, i * 2.7, 2.8, 1.3, 0.44)
-      roof('#c17b77', 5, i * 2.7, 0.9, 1.3, 0.45, 0.94)
+    box('#8e909c', 0, height - 0.32, 0, width + 0.5, 0.64, length + 0.5)
+    for (const side of [-1, 1]) {
+      box('#c5b9ae', side * width / 2, height, 0, 0.48, 0.94, length)
+      box('#c5b9ae', 0, height, side * length / 2, width, 0.94, 0.48)
+      if (!stone) continue
+      // Continuous limestone piers extend above the parapet in pairs.
+      for (let i = -3; i <= 3; i++) {
+        const top = height + (Math.abs(i) === 3 ? 2.2 : 1.15)
+        box('#ebd7b9', i * width / 6, 0, side * length / 2, 0.85, top, 1)
+        box('#cfb79c', side * width / 2, 0, i * length / 6, 1, top, 0.85)
+      }
     }
-    roof('#456461', 9.5, 4, 2.1, 12, 1.15)
   }
-  const deck = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), parts.length)
-  parts.forEach(([color, x, y, z, w, height, d], i) => {
-    deck.setMatrixAt(i, new THREE.Matrix4().makeScale(w, height, d).setPosition(x, y, z))
-    deck.setColorAt(i, new THREE.Color(color))
+  // Roof plant, louvers and fins share one instanced draw per tower.
+  box('#526078', 0, height + 0.32, 0, 12, 2.6, 8)
+  box('#c2bdb4', 0, height + 2.92, 0, 12.6, 0.38, 8.6)
+  for (const x of [-4, 0, 4]) {
+    box('#728295', x, height + 3.3, 0, 3.4, 0.54, 6)
+    for (const z of [-1.4, 1.4]) box('#27354b', x, height + 3.84, z, 2.4, 0.1, 2.1)
+  }
+  const details = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), parts.length)
+  parts.forEach(([color, x, y, z, w, h, d], i) => {
+    details.setMatrixAt(i, new THREE.Matrix4().makeScale(w, h, d).setPosition(x, y, z))
+    details.setColorAt(i, new THREE.Color(color))
   })
-  group.add(deck)
-  group.position.set(x, RIVER, -depth)
-  group.rotation.y = warm ? 0.19 : -0.22
+  group.add(details)
+  group.position.set(x, RIVER + 2, -depth)
+  group.rotation.y = yaw
   return group
 }
 
@@ -299,20 +326,10 @@ function shore(random, buildings) {
     for (let i = 0; i < 8; i++) {
       const x = sign * (109 + i * 22),
         h = (20 + random() * 36) * BUILDING_SCALE
+      // Reserve the nearer lots for the waterfront towers and office.
+      if (i < 6) continue
       block('#59496b', x, -56, 18, 32, h)
       block('#825b7d', x, -56, 20, 33, 1, RIVER + h)
-      if (i < 4) {
-        // A service core, duct run and paired condenser banks on the nearer roofs.
-        const roof = RIVER + h + 1, direction = i % 2 ? -1 : 1
-        block('#ad7d86', x, -56, 18.5, 31.5, 0.23, roof)
-        block('#554968', x + sign * 3, -56 + direction * 7, 7, 9, 2.6, roof)
-        block('#c29a92', x + sign * 3, -56 + direction * 7, 7.5, 9.5, 0.35, roof + 2.6)
-        block('#e2b098', x - sign * 3, -56, 1.3, 18, 0.78, roof)
-        for (const dx of [0.8, 5]) {
-          block('#5e5772', x + sign * dx, -56 - direction * 8, 3.4, 6.4, 1.24, roof)
-          block('#393856', x + sign * dx, -56 - direction * 8, 2.3, 4.8, 0.19, roof + 1.24)
-        }
-      }
       for (let y = 4; y < h - 2; y += 3) {
         block('#423a65', x, -56, 18.3, 32.3, 1.8, RIVER + y)
       }
@@ -435,7 +452,17 @@ export function createSkyline(scene, [cloudsImage, ...islands]) {
   const surroundings = new THREE.Group()
   const buildings = []
   scene.userData.buildings = buildings
-  for (const tower of [highRise(random, -77, 74, 18), highRise(random, 91, 90, 15)]) {
+  // Keep the Hudson sightline open between the two residential piers.
+  const neighbors = [
+    { name: 'Newport glass residences', style: 'ellipse', x: -81, depth: 74, width: 27, length: 22, yaw: 0.19 },
+    { name: 'Exchange Place limestone residences', style: 'limestone', x: 82, depth: 89, width: 25, length: 24, yaw: -0.22 },
+    { name: 'Newport park residences', style: 'glass', x: -127, depth: 50, width: 30, length: 26, yaw: 0.05 },
+    { name: 'Newport waterfront residences', style: 'limestone', x: -175, depth: 86, width: 28, length: 34, yaw: 0.07 },
+    { name: 'Exchange Place glass residences', style: 'glass', x: 188, depth: 77, width: 29, length: 32, yaw: -0.04 },
+    { name: '575 Washington Blvd', style: 'office', x: 128, depth: 59, width: 48, length: 30, yaw: -1.19 },
+  ]
+  for (const neighbor of neighbors) {
+    const tower = highRise(random, neighbor)
     tower.boundingBox = new THREE.Box3().setFromObject(tower)
     buildings.push(tower)
     surroundings.add(tower)
