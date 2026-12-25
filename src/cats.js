@@ -351,7 +351,7 @@ function shadowMaterial() {
   return new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
 }
 
-function makeCat(id, material, contact, random) {
+function makeCat(id, material, contact, random, pocket) {
   const root = new THREE.Group()
   const { name, size, width, tilt: headTilt, ear: earAngle } = coats[id]
   root.name = name
@@ -368,7 +368,7 @@ function makeCat(id, material, contact, random) {
   shadow.position.y = 0.003
   shadow.raycast = () => {}
   root.add(shadow)
-  const move = id === 2 && createRoamer(shadow, random)
+  const move = id === 2 && createRoamer(shadow, random, pocket)
   if (watching || bellyUp) {
     const { x, y, z, yaw } = hammocks[bellyUp ? 1 : 0]
     root.position.set(x, y, z)
@@ -514,10 +514,10 @@ function makeCat(id, material, contact, random) {
   }
 }
 
-export function createCats(scene, random = Math.random) {
+export function createCats(scene, random = Math.random, pocket) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true })
   const contact = shadowMaterial()
-  const cats = coats.map((_, id) => makeCat(id, material, contact, random))
+  const cats = coats.map((_, id) => makeCat(id, material, contact, random, pocket))
   for (const cat of cats) scene.add(cat.root)
   return {
     cats,

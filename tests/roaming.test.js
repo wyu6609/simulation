@@ -5,16 +5,68 @@ import { createInterior } from '../src/interior.js'
 import { poleLanding, windowHammock } from '../src/catPole.js'
 import { hammockPost } from '../src/hammocks.js'
 import { createRoamer } from '../src/roaming.js'
+import { createPocket } from '../src/pocket.js'
 
-function roamer(random) {
+function roamer(random, pocket) {
   const root = new THREE.Group()
   const shadow = new THREE.Mesh()
   root.scale.setScalar(0.942)
   root.add(shadow)
-  const move = createRoamer(shadow, random)
+  const move = createRoamer(shadow, random, pocket)
   move(root, 0)
   return { root, shadow, tick: (dt, pet) => move(root, dt, pet) }
 }
+
+test('a shut bathroom door diverts Bean through the foyer without interrupting her rounds', () => {
+  for (const seed of [0.25, 0.8]) {
+    const door = createPocket()
+    door.toggle()
+    door.update(1)
+    const { root, tick } = roamer(() => seed, door)
+    let passed = false, returned = false
+    for (let frame = 0; frame < 120 * 20; frame++) {
+      tick(1 / 20)
+      const { x, z } = root.position
+      if (z > 5.4) {
+        assert.ok(x < 4.15)
+        if (x > 3.7) passed = true
+      }
+      if (passed && z < 3.6 && x < 0) returned = true
+    }
+    assert.ok(returned && !door.open)
+  }
+})
+
+test('closing mid-route leaves Bean clear of the panel in both directions', () => {
+  for (const side of [-1, 1]) {
+    for (const dt of [0.085, 1 / 60]) {
+      const door = createPocket()
+      const { root, tick } = roamer(() => 0.25, door)
+      let entered = false, paused = 0, crossed = false
+      for (let frame = 0; frame < 110 / dt; frame++) {
+        const { x, z } = root.position
+        if (side === 1 && z > 6.6 && x > 5.3) entered = true
+        if (!paused && z > 5.5 && z < 6.4 && (side < 0 ? x > 3.57 : entered && x < 5.37))
+          if (door.toggle(undefined, root.position)) paused = 1
+        door.update(dt, undefined, root.position)
+        const pose = tick(dt)
+        if (!paused) continue
+        if (!door.open) {
+          paused += dt
+          assert.ok((root.position.x - 4.56) * side > 0.35)
+          if (paused > 6) {
+            assert.ok(pose.sit > 0.99)
+            door.toggle()
+          }
+        } else if ((root.position.x - 4.56) * side < -0.4) {
+          crossed = true
+          break
+        }
+      }
+      assert.ok(crossed)
+    }
+  }
+})
 
 test('Bean clears the furniture, visits each room and lands on all three trees and the glass hammock', () => {
   const scene = new THREE.Scene()

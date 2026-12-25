@@ -31,7 +31,7 @@ const join = (a, b) => [...a, ...b.slice(1)]
 
 // Vary the tree order and the direction around the island. The waypoints
 // guide the splines through the open bedroom, foyer and bathroom doors.
-function* routes(random) {
+function* routes(random, pocket) {
   const fridge = [-2.06, 6.12]
   const bath = [
     [3.87, 5.94],
@@ -40,8 +40,6 @@ function* routes(random) {
     [5.54, 6.77],
   ]
   const left = [lounge, [-1.79, 3.51], [-1.98, 4.91], fridge]
-  const aisle = [fridge, [-1.15, 6.33], [1.42, 6.34], [2.71, 5.66], ...bath]
-  const right = [lounge, [0.69, 3.04], [1.8, 3.69], [2.05, 4.95], [2.84, 5.42], ...bath]
   while (true) {
     const [first, second] = random() < 0.5 ? trees : reverse(trees)
     const bedside = [4.17, 1.48 + random() * 0.53]
@@ -52,6 +50,11 @@ function* routes(random) {
     yield { points: join(reverse(bed), second.approach), tree: second }
 
     const exit = reverse(second.approach)
+    // With the door shut the foyer replaces the bathroom as the stop
+    // on this circuit. Use the same endpoint for the return path.
+    const visit = pocket && !pocket.open ? bath.slice(0, 1) : bath
+    const aisle = [fridge, [-1.15, 6.33], [1.42, 6.34], [2.71, 5.66], ...visit]
+    const right = [lounge, [0.69, 3.04], [1.8, 3.69], [2.05, 4.95], [2.84, 5.42], ...visit]
     if (random() < 0.5) {
       // Continue down the sofa side instead of doubling back across the lounge.
       const points =
@@ -81,7 +84,7 @@ function ground(x, z) {
 const heading = ({ x, z }) => atan2(x, z)
 const shortestTurn = (from, to) => atan2(sin(to - from), cos(to - from))
 
-function* animate(pose, random) {
+function* animate(pose, random, pocket) {
   const { position } = pose
   const tangent = new THREE.Vector3()
   let landing = 0
@@ -149,7 +152,7 @@ function* animate(pose, random) {
     yield jump(tree.top, base)
   }
 
-  for (const { points, tree } of routes(random)) {
+  for (const { points, tree } of routes(random, pocket)) {
     const curve = new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)))
     const distance = curve.getLength(),
       speed = 0.69 + random() * 0.15
@@ -196,16 +199,23 @@ function* animate(pose, random) {
   }
 }
 
-export function createRoamer(shadow, random = Math.random) {
+export function createRoamer(shadow, random = Math.random, pocket) {
   const pose = { position: new THREE.Vector3(), walk: 1, sit: 0, phase: 0, pitch: 0, leap: 0, scurry: 0, bend: 0, stretch: 0 }
-  const steps = animate(pose, random)
+  const steps = animate(pose, random, pocket)
   let step = steps.next().value,
     elapsed = 0,
-    sinceFlight = Infinity
+    sinceFlight = Infinity,
+    waiting = 0
   shadow.material = shadow.material.clone()
   return (root, dt, pet = 0) => {
     // Finish a jump even when petted. Hold still on the landing instead.
-    elapsed += dt * (step.airborne ? 1 : 1 - pet)
+    // The door may have been shut after this path was chosen. Brake on
+    // the correct side, with room for the muzzle, then sit until reopened.
+    const { x, z } = pose.position
+    const blocked = pocket && (!pocket.open || pocket.offset !== 0) && z > 5.43 && z < 6.46
+    const limit = blocked ? smoothstep(Math.abs(x - 4.56), 0.41, 0.68) : 1
+    waiting = lerp(waiting, limit < 0.08 ? 1 : 0, 1 - Math.exp(-dt * 8))
+    elapsed += dt * (step.airborne ? 1 : (1 - pet) * limit * (1 - waiting))
     while (elapsed >= step.duration) {
       step.sample?.(1)
       elapsed -= step.duration
@@ -225,7 +235,7 @@ export function createRoamer(shadow, random = Math.random) {
     // Freeze the route on contact but lower into a petting pose gradually.
     // A tap in midair must never fold all four legs in a single frame.
     sinceFlight = step.airborne ? 0 : sinceFlight + dt
-    const pause = pet * smoothstep(sinceFlight, 0, 0.24)
+    const pause = Math.max(waiting, pet * smoothstep(sinceFlight, 0, 0.24))
     return {
       walk: pose.walk * (1 - pause),
       sit: lerp(pose.sit, 1, pause),

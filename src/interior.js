@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { createBathroom } from './bathroom.js'
 import { slidingPane } from './tub.js'
+import { createPocket, drawPocket } from './pocket.js'
 import { createCatPole } from './catPole.js'
 import { createFloor } from './floor.js'
 import { createClock } from './clock.js'
@@ -39,7 +40,7 @@ function cylinderTemplate(ratio, sides, openEnded) {
 // Keep static solids in spatial batches so out-of-view rooms can be culled.
 // The clocks still index one shared light mesh. Transparent quads retain
 // their original order and never get sorted separately by room.
-function builder(scene) {
+function builder(scene, fixtures) {
   const batches = new Map()
   let area = 'Apartment'
   function zone(name) {
@@ -64,10 +65,13 @@ function builder(scene) {
   })
   function batch(material) {
     const name = material === solid ? area : material === glow ? 'Light fixtures' : 'Contact shadows'
-    if (!batches.has(name)) batches.set(name, { material, xyz: [], rgb: [], n: [], ix: [] })
+    if (!batches.has(name)) batches.set(name, { material, xyz: [], rgb: [], n: [], ix: [], switches: {} })
     return batches.get(name)
   }
-  function add(g, c, x, y, z, sx, sy, sz, rotation, material = solid, radius = 0) {
+  function dim(data, name, start, r, g, b) {
+    if (fixtures && name) (data.switches[name] ??= []).push(start, r, g, b)
+  }
+  function add(g, c, x, y, z, sx, sy, sz, rotation, material = solid, radius = 0, light) {
     const data = batch(material)
     const first = data.xyz.length / 3
     if (!rotation) quat.identity()
@@ -106,21 +110,31 @@ function builder(scene) {
       // need another light per pixel on every mobile frame.
       const { x: px, y: py, z: pz } = pos
       const k = material === glow ? 1 : 1 - 0.21 * Math.max(0, 1 - py * 4)
-      let spill = 0
+      let spill = 0, circuit
       if (material === solid) {
         if (pz > 6.7 && px < 3.4) {
+          circuit = 'kitchen'
           // The light strip under the cabinets washes down the tile.
           spill = 0.23 * Math.max(0, 1 - Math.abs(py - 1.5))
           if (pz > 7.1 && py < 1.63) spill += 0.72 * Math.max(0, py - 0.86)
         } else if (px > 4.7 && pz > 4.36) {
+          circuit = 'bath'
           const dz = Math.abs(pz - 5.87) - 0.56
           spill = 0.12 + 0.63 * Math.max(0, 1 - (6.92 - px) ** 2 - dz * dz - (py - 1.65) ** 2)
         } else if (px < -2 && pz > 3.1) {
+          circuit = 'reading'
           spill = 0.6 * Math.max(0, 1 - 0.55 * ((px + 3.11) ** 2 + (pz - 4.91) ** 2 + (py - 1.55) ** 2))
         } else if (px > 5.55 && pz < 4.23) {
+          circuit = pz < 2.4 ? 'bedLeft' : 'bedRight'
           const dz = Math.abs(pz - 2.4) - 1.269
           spill = 0.67 * Math.max(0, 1 - 0.69 * ((px - 6.6) ** 2 + dz * dz + (py - 1) ** 2))
         }
+        if (spill > 0.002 && area !== 'Litter trays') {
+          const base = circuit === 'bath' ? k * 0.56 : k
+          dim(data, circuit, data.rgb.length, color.r * base, color.g * base, color.b * base)
+        }
+      } else if (typeof light === 'string') {
+        dim(data, light, data.rgb.length, 0.19, 0.17, 0.153)
       }
       data.rgb.push(color.r * (k + spill), color.g * (k + 0.61 * spill), color.b * (k + 0.21 * spill))
     }
@@ -147,6 +161,7 @@ function builder(scene) {
       rot,
       lit ? glow : solid,
       Math.min(r, 0.49 * w, 0.49 * h, 0.49 * d),
+      lit,
     )
   }
   function ball(c, x, y, z, w, h, d, rot, faceted = false) {
@@ -155,7 +170,7 @@ function builder(scene) {
   function cyl(c, x, y, z, radius, h, ratio = 1, rot, lit, sides = 12, openEnded = false) {
     const key = ratio + '/' + sides + '/' + openEnded
     if (!geoCache.has(key)) geoCache.set(key, cylinderTemplate(ratio, sides, openEnded))
-    add(geoCache.get(key), c, x, y, z, radius, h, radius, rot, lit ? glow : solid)
+    add(geoCache.get(key), c, x, y, z, radius, h, radius, rot, lit ? glow : solid, 0, lit)
   }
   function rod(c, a, b, r, sides = 8) {
     delta.set(b[0] - a[0], b[1] - a[1], b[2] - a[2])
@@ -164,15 +179,18 @@ function builder(scene) {
     cyl(c, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, r, length, 1, quat, false, sides)
   }
   // Soft contact shadows and light spilling from fixtures.
-  function quad(c, a, b, d, e, aa, ab = aa, ad = aa, ae = aa) {
+  function quad(c, a, b, d, e, aa, ab = aa, ad = aa, ae = aa, light) {
     const data = batch(shade)
     const i = data.xyz.length / 3
     data.xyz.push(...a, ...b, ...d, ...e)
     color.set(c)
-    for (const alpha of [aa, ab, ad, ae]) data.rgb.push(color.r, color.g, color.b, alpha)
+    for (const alpha of [aa, ab, ad, ae]) {
+      if (light && alpha) dim(data, light, data.rgb.length + 1, color.g, color.b, 0)
+      data.rgb.push(color.r, color.g, color.b, alpha)
+    }
     data.ix.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
-  function shadow(x, z, w, d, y = 0.002, alpha = 0.42, spread = 0.17, c = 0x26152d) {
+  function shadow(x, z, w, d, y = 0.002, alpha = 0.42, spread = 0.17, c = 0x26152d, light) {
     const l = x - w / 2,
       r = x + w / 2,
       f = z - d / 2,
@@ -190,10 +208,10 @@ function builder(scene) {
       [r + s, y, b + s],
       [l - s, y, b + s],
     ]
-    quad(c, ...inner, alpha)
+    quad(c, ...inner, alpha, alpha, alpha, alpha, light)
     for (let i = 0; i < 4; i++) {
       const next = (i + 1) % 4
-      quad(c, inner[i], inner[next], outer[next], outer[i], alpha, alpha, 0, 0)
+      quad(c, inner[i], inner[next], outer[next], outer[i], alpha, alpha, 0, 0, light)
     }
   }
   function finish() {
@@ -204,6 +222,7 @@ function builder(scene) {
       g.setIndex(data.ix)
       g.setAttribute('position', new THREE.Float32BufferAttribute(data.xyz, 3))
       g.setAttribute('color', new THREE.Float32BufferAttribute(data.rgb, material === shade ? 4 : 3))
+      for (const [key, changes] of Object.entries(data.switches)) fixtures.bind(key, g.attributes.color, changes)
       if (material === glow) lightColors = g.attributes.color
       if (data.n.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(data.n, 3))
       g.computeBoundingBox()
@@ -234,12 +253,28 @@ function connectClocks(clock, segments, colors) {
       const color = numerals[digits[column]]?.includes(label) ? on : off
       for (let i = first; i < first + 4; i++) color.toArray(colors.array, i * 3)
     }
+    // A switch can update this same buffer before the next render.
+    const first = segments[0].first
+    colors.addUpdateRange(first * 3, (segments.at(-1).first + 4 - first) * 3)
     colors.needsUpdate = true
   })
 }
 
-export function createInterior(scene, clock = createClock()) {
-  const { add, box, ball, cyl, rod, quad, shadow, led, zone, finish } = builder(scene)
+// Give moving parts their own transform while keeping the same materials
+// and compact geometry as their static surroundings.
+function movable(scene, name, draw) {
+  const group = new THREE.Group()
+  group.name = name
+  const part = builder(group)
+  draw(part)
+  part.finish()
+  for (const mesh of group.children) mesh.name = name + (mesh.material.transparent ? ' glass' : ' frame')
+  scene.add(group)
+  return group
+}
+
+export function createInterior(scene, clock = createClock(), pocket = createPocket(), fixtures) {
+  const { add, box, ball, cyl, rod, quad, shadow, led, zone, finish } = builder(scene, fixtures)
   const obstacles = []
   const block = (x, z, w, d) => obstacles.push({ x, z, w, d })
   let seed = 481
@@ -264,11 +299,11 @@ export function createInterior(scene, clock = createClock()) {
     peach = 0xe69066
   const greens = [0x325344, 0x4e7650, 0x729855, 0x91b55f, 0x28574b]
   const spines = [rust, cream, gold, sage, ink, 0x7e4672, 0x358498, honey]
-  const glowing = (x, y, z, w, h, d, c = 0xffdd99) => box(c, x, y, z, w, h, d, 0, null, true)
-  function wallGlow(x, y, z, w, h, c, alpha) {
+  const glowing = (x, y, z, w, h, d, c = 0xffdd99) => box(c, x, y, z, w, h, d, 0, null, 'kitchen')
+  function wallGlow(x, y, z, w, h, c, alpha, light) {
     const point = (t) => [x, y + h * Math.cos((t * pi) / 10), z + w * Math.sin((t * pi) / 10)]
     for (let i = 0; i < 20; i++) {
-      quad(c, [x, y, z], point(i), point(i + 1), [x, y, z], alpha, 0, 0, alpha)
+      quad(c, [x, y, z], point(i), point(i + 1), [x, y, z], alpha, 0, 0, alpha, light)
     }
   }
   function plant(x, y, z, s, color = rust) {
@@ -399,10 +434,8 @@ export function createInterior(scene, clock = createClock()) {
   for (const z of [5.45, 6.53]) box(white, 4.56, 1.14, z, 0.18, 2.28, 0.08, 0.008)
   box(white, 4.56, 2.255, 5.99, 0.18, 0.09, 1.16, 0.008)
   box(stone, 4.56, 0.009, 5.99, 0.155, 0.018, 1.06)
-  // Open pocket door with a recessed brass pull.
-  box(teak, 4.56, 1.115, 6.454, 0.052, 2.19, 0.093)
-  for (const x of [4.531, 4.589]) box(brass, x, 1.015, 6.449, 0.009, 0.143, 0.031)
-  block(4.56, 6.454, 0.12, 0.093)
+  movable(scene, 'Bathroom door', drawPocket)
+  obstacles.push(pocket.obstacle)
   block(1.775, -0.05, 10.35, 0.1)
   box(0xf6ddbd, 3.45, 2.555, 3.8, 0.1, 0.59, 7.6)
   box(stone, 3.45, 2.816, 3.8, 0.125, 0.067, 7.6)
@@ -533,11 +566,11 @@ export function createInterior(scene, clock = createClock()) {
   shadow(-3.111, 4.91, 0.238, 0.275)
   cyl(ink, -3.111, 0.037, 4.91, 0.176, 0.074)
   cyl(brass, -3.111, 0.798, 4.91, 0.016, 1.549)
-  cyl(0xffdb95, -3.111, 1.552, 4.91, 0.238, 0.36, 0.67, null, true)
+  cyl(0xffdb95, -3.111, 1.552, 4.91, 0.238, 0.36, 0.67, null, 'reading')
   cyl(brass, -3.111, 1.733, 4.91, 0.16, 0.014)
   cyl(teak, -3.111, 1.375, 4.91, 0.24, 0.014)
-  shadow(-3.111, 4.91, 0.34, 0.31, 0.003, 0.15, 0.47, 0xffb334)
-  wallGlow(-3.397, 1.532, 4.91, 0.609, 0.901, 0xffb12f, 0.56)
+  shadow(-3.111, 4.91, 0.34, 0.31, 0.003, 0.15, 0.47, 0xffb334, 'reading')
+  wallGlow(-3.397, 1.532, 4.91, 0.609, 0.901, 0xffb12f, 0.56, 'reading')
 
   // Kitchen. The island top is cut all the way through around a recessed sink.
   zone('Island')
@@ -621,8 +654,8 @@ export function createInterior(scene, clock = createClock()) {
     cyl(brass, x, 2.208, 5.26, 0.052, 0.092)
     cyl(moss, x, 2.084, 5.26, 0.208, 0.197, 0.247)
     cyl(brass, x, 1.983, 5.26, 0.211, 0.014)
-    cyl(0xffe0a5, x, 1.975, 5.26, 0.196, 0.004, 1, null, true)
-    shadow(x, 5.24, 0.25, 0.227, 0.934, 0.13, 0.278, 0xffb457)
+    cyl(0xffe0a5, x, 1.975, 5.26, 0.196, 0.004, 1, null, 'kitchen')
+    shadow(x, 5.24, 0.25, 0.227, 0.934, 0.13, 0.278, 0xffb457, 'kitchen')
   }
   zone('Kitchen')
   block(0, 7.267, 6.8, 0.666)
@@ -705,6 +738,7 @@ export function createInterior(scene, clock = createClock()) {
       0.32,
       0,
       0,
+      'kitchen',
     )
   }
   // The appliances face -Z, so the keypad and the rightmost digits are at lower X.
@@ -804,15 +838,7 @@ export function createInterior(scene, clock = createClock()) {
   plant(2.997, 0.94, 7.282, 0.938, sage)
   zone('Bathroom')
   createBathroom({ add, box, ball, cyl, rod, quad, shadow, block, zone })
-  const slider = new THREE.Group()
-  slider.name = 'Tub slider'
-  const pane = builder(slider)
-  slidingPane(pane)
-  pane.finish()
-  slider.children[0].name = 'Glass frame'
-  slider.children[1].name = 'Shower glass'
-  slider.position.x = 0.26
-  scene.add(slider)
+  movable(scene, 'Tub slider', slidingPane).position.x = 0.26
 
   // Bedroom, layered bed linen and a walnut slat headboard.
   zone('Bedroom')
@@ -846,11 +872,12 @@ export function createInterior(scene, clock = createClock()) {
     }
     cyl(brass, 6.599, 0.608, nightstand, 0.127, 0.048)
     cyl(brass, 6.599, 0.758, nightstand, 0.015, 0.28)
-    cyl(0xffdb98, 6.599, 0.983, nightstand, 0.175, 0.266, 0.756, null, true)
-    wallGlow(6.947, 0.943, nightstand, 0.462, 0.592, 0xffb12f, 0.53)
+    const lamp = nightstand < 2.4 ? 'bedLeft' : 'bedRight'
+    cyl(0xffdb98, 6.599, 0.983, nightstand, 0.175, 0.266, 0.756, null, lamp)
+    wallGlow(6.947, 0.943, nightstand, 0.462, 0.592, 0xffb12f, 0.53, lamp)
   }
   print(6.914, 1.826, 2.394, 1.122, 0.904, -1, 2)
-  for (const z of [5.31, 6.43]) wallGlow(6.913, 1.65, z, 0.34, 0.538, 0xffdd96, 0.38)
+  for (const z of [5.47, 5.87, 6.27]) wallGlow(6.919, 2.26, z, 0.413, 0.456, 0xffdd96, 0.46, 'bath')
   // Recessed wardrobe with louvered panels.
   box(walnut, 5.224, 1.153, 4.191, 2.461, 2.306, 0.074)
   block(5.224, 4.16, 2.461, 0.14)

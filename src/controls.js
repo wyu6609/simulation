@@ -8,13 +8,17 @@ const byId = (id) => document.getElementById(id)
 const deskPitch = -0.169
 const standing = { x: 0.76, z: 2.02, y: 1.62, yaw: 2.12, pitch: -0.26 }
 const restIcons = {
+  lamp: 'M5 2h10l3 9H2zM9 11h2v5h4v2H5v-2h4z',
+  door: 'M3 1h14v18h-2V3H5v16H3zM7 5h6v14H7zm1 6v2h2v-2z',
   couch: 'M3 3h14v4h-3v4H6V7H3zM1 8h4v4h10V8h4v8h-2v2h-2v-2H5v2H3v-2H1z',
   stool: 'M3 2h14v4H3zM5 7h2v5h6V7h2v11h-2v-4H7v4H5z',
   toilet: 'M2 2h5v7H2zM2 10h16v2h-2v2h-3v4H5v-4H4v-2H2zM8 7h10v2H8z',
   bed: 'M1 3h2v7h14V8h2v9h-2v-3H3v3H1zM4 6h4v3H4zM9 7h7v2H9z',
 }
 
-export function setupControls({ view, camera, desk, pets, computer, sound, obstacles, blockers, tub }) {
+export function setupControls({
+  view, camera, desk, pets, computer, sound, obstacles, blockers, tub, pocket, panel, fixtures,
+}) {
   const controls = byId('controls'),
     pose = byId('pose'),
     restButton = byId('rest'),
@@ -60,7 +64,10 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
   reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
-  const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root), tub]
+  const hitTargets = [desk.screen, ...pets.cats.map((cat) => cat.root), tub, panel]
+  const bean = pets.cats.find((cat) => cat.name === 'Bean').root.position
+  const openDoor = { id: 'door', label: 'Open bathroom door' }
+  const closeDoor = { id: 'door', label: 'Close bathroom door' }
   let tubTarget = tub.position.x
   const touch = window.matchMedia('(pointer: coarse)')
   function resize(aspect) {
@@ -142,7 +149,15 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
     pose.querySelector('span').textContent = resting === restSpots.bed ? 'Get up' : resting ? 'Stand up' : 'Desk View'
     view.focus({ preventScroll: true })
   }
-  restButton.addEventListener('click', changeRest)
+  restButton.addEventListener('click', () => {
+    if (prompt?.id === 'lamp') {
+      if (fixtures.nearby(player) === prompt) fixtures.toggle(prompt.name)
+      view.focus({ preventScroll: true })
+    } else if (prompt?.id === 'door') {
+      if (pocket.nearby(player, bean)) pocket.toggle(player, bean)
+      view.focus({ preventScroll: true })
+    } else changeRest()
+  })
   function changePose() {
     if (manual.open) return
     if (resting) return changeRest()
@@ -230,6 +245,10 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
     if (transition || restMotion) return null
     cursor.set((x / view.clientWidth) * 2 - 1, 1 - (y / view.clientHeight) * 2)
     ray.setFromCamera(cursor, camera)
+    if (walking && !resting) {
+      const lamp = fixtures.nearby(player, ray.ray)
+      if (lamp) return lamp
+    }
     ray.far = 3.75
     const found = ray.intersectObjects(hitTargets, true)[0]
     if (!found) return null
@@ -243,6 +262,7 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
     if (found.object === desk.screen) return resting ? null : desk.screen
     let obj = found.object
     while (obj.parent && !hitTargets.includes(obj)) obj = obj.parent
+    if (obj === panel) return walking && !resting && found.distance < 1.46 && pocket.canToggle(player, bean) ? panel : null
     if (obj === tub) return walking && !resting && player.x > 4.63 && player.z > 5.17 && found.distance < 2.3 ? tub : null
     return pets.cats.find((cat) => cat.root === obj)
   }
@@ -279,6 +299,8 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
     const target = !computer.zoomed && !drag.moved && hit(e.clientX, e.clientY)
     drag = null
     if (target?.pet) target.pet()
+    else if (target?.id === 'lamp') fixtures.toggle(target.name)
+    else if (target === panel) pocket.toggle(player, bean)
     else if (target === tub) tubTarget = tubTarget < 0.5 ? 0.98 : 0
     else if (target === desk.screen) {
       sound.click()
@@ -340,9 +362,13 @@ export function setupControls({ view, camera, desk, pets, computer, sound, obsta
         advanceGait(gait, walked, dt)
       }
     }
+    pocket.update(dt, player, bean, reduced.checked)
+    panel.position.z = pocket.offset
     const busy = !walking || !!transition || !!restMotion || manual.open || !!resting
-    const hideExit = busy || !atFrontDoor(player)
-    const target = busy || !hideExit ? null : nearbyRest(player)
+    const door = !busy && pocket.nearby(player, bean) ? (pocket.open ? closeDoor : openDoor) : null
+    const lamp = busy ? null : fixtures.nearby(player)
+    const hideExit = busy || !!door || !!lamp || !atFrontDoor(player)
+    const target = busy || !hideExit ? null : lamp ?? door ?? nearbyRest(player)
     if (doorExit.hidden !== hideExit) doorExit.hidden = hideExit
     if (target !== prompt) {
       prompt = target

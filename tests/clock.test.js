@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { createClock } from '../src/clock.js'
+import { createFixtures } from '../src/fixtures.js'
 import { createInterior } from '../src/interior.js'
 
 // Sample the four digits from the player's side, in reading order.
@@ -26,7 +27,8 @@ function readDisplay(lights, x, y, z) {
 test('both appliances follow the computer clock across minute changes and daylight saving time', () => {
   const clock = createClock()
   const scene = new THREE.Scene()
-  createInterior(scene, clock)
+  const fixtures = createFixtures()
+  createInterior(scene, clock, undefined, fixtures)
   const lights = scene.getObjectByName('Light fixtures')
   let time
   clock.onMinute((value) => {
@@ -40,6 +42,7 @@ test('both appliances follow the computer clock across minute changes and daylig
     ['2026-12-24T11:47Z', '6:47 AM'],
   ]) {
     clock.update(Date.parse(utc))
+    fixtures.toggle('kitchen')
     assert.equal(time, expected)
     const digits = expected.replace(/\D/g, '').padStart(4)
     assert.equal(readDisplay(lights, 0.158, 1.868, 7.042), digits)

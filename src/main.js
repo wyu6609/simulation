@@ -13,13 +13,15 @@ import { setupControls } from './controls.js'
 import { createPlayerBody } from './player/body.js'
 import { createSound } from './sound.js'
 import { createMirror } from './mirror.js'
+import { createPocket } from './pocket.js'
+import { createFixtures } from './fixtures.js'
 import { bufferSize, createFrameClock, createResolution } from './resolution.js'
 import { createVisibility } from './visibility.js'
 
 const view = document.querySelector('#view')
 const loading = document.querySelector('#loading')
 
-function lightApartment(scene, renderer, compact) {
+function lightApartment(scene, renderer, compact, fixtures) {
   const ambient = new THREE.HemisphereLight(0xffefd9, 0xaca0b5, 1.95)
   scene.add(ambient)
   const sun = new THREE.DirectionalLight(0xffce90, 2.25)
@@ -61,7 +63,7 @@ function lightApartment(scene, renderer, compact) {
     ambient.intensity = 1.92 - 0.73 * night - 0.12 * overcast
     bounce.intensity = 0.79 + 0.23 * night
     monitor.intensity = 0.2 + 0.39 * night
-    pendants.intensity = 0.57 + 1.95 * night + 0.54 * overcast
+    pendants.intensity = fixtures.isOn('kitchen') ? 0.57 + 1.95 * night + 0.54 * overcast : 0
   }
 }
 
@@ -111,20 +113,23 @@ async function start() {
   exterior.name = 'Hudson'
   scene.add(exterior)
   const environment = createEnvironment(exterior, touch, clock)
-  const obstacles = createInterior(scene, clock)
+  const pocket = createPocket()
+  const fixtures = createFixtures()
+  const obstacles = createInterior(scene, clock, pocket, fixtures)
   const mirror = createMirror(scene, touch)
   const desk = createDesk(scene, textures)
-  const pets = createCats(scene)
+  const pets = createCats(scene, Math.random, pocket)
   const companion = createCompanion(scene)
   const visibility = createVisibility(scene, desk, exterior)
   const typist = scene.getObjectByName('Companion')
   const player = createPlayerBody(scene)
-  const light = lightApartment(scene, renderer, touch)
+  const light = lightApartment(scene, renderer, touch, fixtures)
   const sound = createSound()
   const computer = createComputer(desk.screen, camera, view, sound)
   const game = setupControls({
     view, camera, desk, pets, computer, sound, blockers: visibility.blockers,
     tub: scene.getObjectByName('Tub slider'),
+    pocket, fixtures, panel: scene.getObjectByName('Bathroom door'),
     obstacles: [...obstacles, ...desk.obstacles],
   })
   const resolution = createResolution(touch)

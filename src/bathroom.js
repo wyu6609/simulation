@@ -114,8 +114,8 @@ export function createBathroom({ add, box, ball, cyl, rod, shadow, quad, block, 
   for (const z of [5.47, 5.87, 6.27]) {
     rod(chrome, [6.9, 2.334, z], [6.765, 2.334, z], 0.016)
     cyl(steel, 6.765, 2.299, z, 0.036, 0.075)
-    cyl(0xfff6de, 6.765, 2.218, z, 0.086, 0.118, 0.53, null, true, 12, true)
-    cyl(0xfffbec, 6.765, 2.162, z, 0.078, 0.01, 1, null, true)
+    cyl(0xfff6de, 6.765, 2.218, z, 0.086, 0.118, 0.53, null, 'bath', 12, true)
+    cyl(0xfffbec, 6.765, 2.162, z, 0.078, 0.01, 1, null, 'bath')
   }
 
   // Soft-close toilet and paper holder alongside the cabinet.
