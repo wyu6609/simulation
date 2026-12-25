@@ -1,3 +1,5 @@
+import { footfall, windowAcoustics } from './audioAcoustics.js'
+
 const ambience = ['city', 'wind', 'rain']
 const steps = ['step0', 'step1', 'step2', 'step3']
 const url = (name) => './audio/' + name + (steps.includes(name) ? '.wav' : '.mp3')
@@ -27,15 +29,36 @@ async function readClip(name, signal) {
 function webAudio(context, preloaded) {
   const buffers = {}
   const layers = {}
-  let levels
-  function play(name, gain, loop = false) {
+  // All three outdoor loops are mono. Share one filter and panner while
+  // leaving UI, voices and footfalls independent of window acoustics.
+  const pan = context.createStereoPanner?.()
+  pan?.connect(context.destination)
+  function filter(type, frequency, gain, output = context.destination) {
+    const node = context.createBiquadFilter?.()
+    if (!node) return output
+    node.type = type
+    node.frequency.value = frequency
+    node.gain.value = gain
+    if (type === 'lowpass') node.Q.value = -3
+    node.connect(output)
+    return node
+  }
+  const windows = filter('lowpass', 9600, 0, pan)
+  const floors = {
+    wood: filter('peaking', 220, 1.6),
+    tile: filter('highshelf', 650, 4.5),
+    rug: filter('lowpass', 450, 0),
+  }
+  let levels, lastField
+  function play(name, gain, output = context.destination, rate = 1) {
     if (!buffers[name]) return
     const voice = context.createBufferSource()
     voice.buffer = buffers[name]
-    voice.loop = loop
+    voice.loop = ambience.includes(name)
+    voice.playbackRate.value = rate
     const volume = context.createGain()
     volume.gain.value = gain
-    voice.connect(volume).connect(context.destination)
+    voice.connect(volume).connect(output)
     voice.start()
     return { voice, gain: volume.gain }
   }
@@ -45,7 +68,7 @@ function webAudio(context, preloaded) {
       if (!data) return
       buffers[name] = await context.decodeAudioData(data)
       if (ambience.includes(name)) {
-        const gain = layers[name] = play(name, 0, true).gain
+        const gain = layers[name] = play(name, 0, windows).gain
         if (levels) gain.setTargetAtTime(levels[name], context.currentTime, 0.12)
       }
     } catch {
@@ -71,16 +94,24 @@ function webAudio(context, preloaded) {
       await clickReady
       if (context.state === 'running') play('click', 0.31)
     },
-    step: (name) => {
+    step(name, { surface, level, rate }) {
       // If a foot lands during loading, use another ready step on that
       // same contact. Never queue late taps after the player has stopped.
       if (context.state !== 'running') return
       const clip = buffers[name] ? name : steps.find(key => buffers[key])
-      if (clip) play(clip, stepVolume)
+      if (clip) play(clip, stepVolume * level, floors[surface], rate)
     },
-    mix(next) {
+    mix(next, field) {
+      const now = context.currentTime
+      if (pan && lastField?.pan !== field.pan) pan.pan.setTargetAtTime(field.pan, now, 0.075)
+      if (lastField?.cutoff !== field.cutoff) windows.frequency?.setTargetAtTime(field.cutoff, now, 0.14)
+      lastField = field
+      for (const name of ambience) {
+        // Restore the original centre level after equal-power mono panning.
+        if (pan) next[name] *= Math.SQRT2
+        if (layers[name] && levels?.[name] !== next[name]) layers[name].setTargetAtTime(next[name], now, 0.22)
+      }
       levels = next
-      for (const name in layers) layers[name].setTargetAtTime(levels[name], context.currentTime, 0.4)
     },
     resume() {
       if (context.state !== 'running') context.resume().catch(() => {})
@@ -119,7 +150,10 @@ function mediaAudio() {
       await done
     },
     click: () => play('click'),
-    step: play,
+    step(name, { level }) {
+      clips[name].volume = stepVolume * level
+      play(name)
+    },
     mix(levels) {
       for (const name of ambience) clips[name].volume += (levels[name] - clips[name].volume) * 0.4
     },
@@ -146,6 +180,10 @@ export function createSound() {
     ? Object.fromEntries(steps.map(name => [name, readClip(name)]))
     : null
   let mixer, remark, catVoice, lastStep = 0, nextMix = 0
+  let listener = {}
+  function setListener(camera, pocket, bedroomPocket) {
+    listener = { camera, pocket, bedroomPocket }
+  }
   const audible = () => toggle.checked && !document.hidden
   function start() {
     if (!audible()) return
@@ -233,10 +271,15 @@ export function createSound() {
     const landed = step !== lastStep && walking && !transition
     lastStep = step
     if (!mixer || !audible()) return
-    if (landed) mixer.step(steps[step % steps.length])
+    if (landed) mixer.step(steps[step % steps.length], footfall(player, gait.pace))
     if (time < nextMix) return
-    nextMix = time + 0.2
-    mixer.mix(outdoorLevels(outside, player.z))
+    nextMix = time + 0.1
+    const { camera, pocket, bedroomPocket } = listener
+    const ear = camera?.position ?? player
+    const field = windowAcoustics(ear, camera?.rotation.y ?? player.yaw, pocket, bedroomPocket)
+    const levels = outdoorLevels(outside, ear.z)
+    for (const name of ambience) levels[name] *= field.level
+    mixer.mix(levels, field)
   }
-  return { click, say, meow, update }
+  return { click, say, meow, update, setListener }
 }

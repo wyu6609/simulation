@@ -126,6 +126,7 @@ async function start() {
   const environment = createEnvironment(exterior, touch, clock, layers)
   const pocket = createPocket()
   const bedroomPocket = createBedroomPocket()
+  sound.setListener(camera, pocket, bedroomPocket)
   const fixtures = createFixtures()
   const obstacles = createInterior(scene, clock, pocket, fixtures, bedroomPocket)
   const stationFlow = createStationFlow(scene)
