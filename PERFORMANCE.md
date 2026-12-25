@@ -1,0 +1,83 @@
+# Phase 3 rendering measurements
+
+Compared with commit `e54aca0`. The priority was to avoid invisible work while keeping the same render resolution, visible particles, weather, shadows, and character detail. A touch viewport on a computer measures the mobile code path. It does not establish phone frame rates, heat, or battery life.
+
+## Combined results
+
+The table sums per-view mean counts across seven equally weighted views, including reflection passes. Each view had three warmup and six sampled frames. These are reproducible work counts, not percentages of frame time. A real player can spend more time in any one view.
+
+| Work | Before | After | Reduction |
+| --- | ---: | ---: | ---: |
+| Phone triangles | 228,797 | 189,585 | 17.1% |
+| Desktop triangles | 437,952 | 422,096 | 3.6% |
+| Phone draw calls | 159 | 155 | 2.5% |
+| Desktop draw calls | 242 | 241 | 0.4% |
+
+| Camera | Phone before | Phone after | Desktop before | Desktop after |
+| --- | ---: | ---: | ---: | ---: |
+| Desk | 55,687 | 42,331 | 103,609 | 98,241 |
+| Lounge | 33,424 | 33,424 | 107,780 | 107,780 |
+| Kitchen | 12,376 | 12,376 | 40,768 | 40,768 |
+| Refrigerator | 5,928 | 5,928 | 14,856 | 14,856 |
+| Window | 22,630 | 14,776 | 30,948 | 25,968 |
+| Bedroom | 44,822 | 30,686 | 53,622 | 48,114 |
+| Vanity | 53,930 | 50,064 | 86,369 | 86,369 |
+
+The phone used a 390 × 844 CSS viewport with a 566 × 1224 drawing buffer. Desktop used 1440 × 900. In Chromium with software WebGL, 13 of the 14 paired screenshots were identical. The phone vanity differed at 41 pixels out of 329,160, with normalized RGB RMSE 0.000704. The screenshot fixture hides the asynchronously loaded portfolio iframe. Its interactions are tested separately in Playwright.
+
+## Individual changes
+
+The following probes isolated each change. Several optimize the same frame, so their savings overlap.
+
+| Probe | Before | After |
+| --- | ---: | ---: |
+| Vanity and cabinet, mobile reflection texels across six views | 1,974,272 | 928,336 |
+| Same mobile reflection passes, draw calls | 912 | 578 |
+| Same mobile reflection passes, triangles | 1,463,036 | 965,250 |
+| Desktop reflection texels across six views | 12,451,840 | 10,650,232 |
+| Phone window, visible district bounds, triangles | 22,630 | 14,776 |
+| Phone river, eligible reflection texture reads in isolated window view | 786,882 | 615,093 |
+| Desk batch trimming alone, phone triangles | 55,687 | 48,103 |
+| Bedroom batch trimming alone, phone triangles | 44,822 | 36,806 |
+| Object matrix updates across seven phone views | 2,160 | 947 |
+| Object matrix updates across seven desktop views | 2,356 | 1,071 |
+| Heavy rain or snow, phone particle triangles | 3,520 | 1,760 |
+| Heavy rain or snow, desktop particle triangles | 6,400 | 3,200 |
+| Four near cat meshes, unique attribute and index bytes | 2,317,768 | 1,909,048 |
+| Floor and fleece source textures, bytes before mipmaps | 786,432 | 196,608 |
+| Keyboard legend texture, bytes including mipmaps | 2,389,228 | 1,194,614 |
+
+The mirrors reuse the original texel grid and guard its edges during camera turns. The six-view run kept all 16 phone and 44 desktop reflection passes. The river probe counted where the shader condition permits a lookup, using a 0.2 radian yaw and -0.18 radian pitch. Hardware caching and shader execution can change the actual bandwidth. The mesh and texture figures only cover the listed resources. Joint matrices and cat colors remain independent.
+
+## GPU timing check
+
+Chrome with hardware WebGL, three runs per build. Values are medians of the three per-run median GPU timer readings in milliseconds. Each run took 36 samples per view. The phone columns use the same desktop GPU. These short queries were noisy, especially at the window. They exclude CPU work, input and compositing. The timing run advances more animation frames than the work-count run, so the roaming cat can enter a different view.
+
+| Camera | Phone before | Phone after | Desktop before | Desktop after |
+| --- | ---: | ---: | ---: | ---: |
+| Desk | 0.105 | 0.113 | 0.441 | 0.412 |
+| Lounge | 0.018 | 0.018 | 0.101 | 0.101 |
+| Kitchen | 0.022 | 0.022 | 0.070 | 0.070 |
+| Refrigerator | 0.011 | 0.011 | 0.042 | 0.042 |
+| Window | 0.021 | 0.018 | 0.203 | 0.047 |
+| Bedroom | 0.034 | 0.034 | 0.078 | 0.077 |
+| Vanity | 0.129 | 0.033 | 0.466 | 0.313 |
+
+The mobile desk took 0.008 ms longer in this sample despite lower geometry counts. The strongest repeatable improvement was the mobile vanity. No overall FPS or total GPU memory target is inferred from these results.
+
+## Repeating the comparison
+
+Use the current profiler for both checkouts. Install dependencies in each checkout with `npm ci`. Run `npx playwright install chromium` in the current checkout. With an unchanged browser and GPU, compare the JSON lines from these commands in a POSIX shell.
+
+```sh
+PROFILE_DETAIL=1 PROFILE_SHOTS=/tmp/before node scripts/profile.mjs ../baseline
+PROFILE_DETAIL=1 PROFILE_SHOTS=/tmp/after node scripts/profile.mjs
+PROFILE_MIRRORS=1 node scripts/profile.mjs ../baseline
+PROFILE_MIRRORS=1 node scripts/profile.mjs
+PROFILE_WEATHER=65 node scripts/profile.mjs ../baseline
+PROFILE_WEATHER=65 node scripts/profile.mjs
+PROFILE_GPU=1 node scripts/profile.mjs ../baseline
+PROFILE_GPU=1 node scripts/profile.mjs
+```
+
+The mirror profile reports reflection totals over eight sampled frames at each of six camera angles. The normal profile reports mean per-frame counts. Use `PROFILE_DETAIL=1` for matrix updates and mesh detail. The GPU option requires Chrome with the WebGL disjoint timer query extension.

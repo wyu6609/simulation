@@ -1,6 +1,7 @@
 // Adapted for first-person use from William Yu's Pearl Garage model.
 // https://github.com/wyu6609/pearl-garage/blob/main/src/model/driverFleece.js
 import * as T from 'three'
+import { grayscaleMap } from '../grayscaleMap.js'
 
 const { sin, cos, PI } = Math
 const round = (v) => Math.sign(v) * Math.abs(v) ** 0.84
@@ -17,7 +18,7 @@ export function fleeceMaterial() {
     let seed = 571
     const noise = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296 - 0.5
     const yarn = Float32Array.from({ length: n * n }, noise)
-    const pixels = new Uint8Array(n * n * 4)
+    const pixels = new Uint8Array(n * n)
     for (let y = 0; y < n; y++)
       for (let x = 0; x < n; x++) {
         const loop = sin((PI * x) / 2 + 1.1 * cos((PI * y) / 3.2))
@@ -29,24 +30,24 @@ export function fleeceMaterial() {
           58,
           255,
         )
-        const p = (y * n + x) * 4
-        pixels[p] = pixels[p + 1] = pixels[p + 2] = value
-        pixels[p + 3] = 255
+        pixels[y * n + x] = value
       }
-    swatch = new T.DataTexture(pixels, n, n)
+    swatch = new T.DataTexture(pixels, n, n, T.RedFormat)
     swatch.wrapS = swatch.wrapT = T.RepeatWrapping
     swatch.generateMipmaps = true
     swatch.minFilter = T.LinearMipmapLinearFilter
     swatch.magFilter = T.LinearFilter
     swatch.needsUpdate = true
   }
-  return new T.MeshStandardMaterial({
+  const cloth = new T.MeshStandardMaterial({
     name: 'Heather gray fleece',
     map: swatch,
     vertexColors: true,
     side: T.DoubleSide,
     roughness: 0.97,
   })
+  cloth.onBeforeCompile = grayscaleMap
+  return cloth
 }
 
 // Unwrap both halves of a sleeve without a jump at the seam. Use the

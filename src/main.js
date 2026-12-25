@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { prepareTransforms } from './sceneTransforms.js'
 import { createSkyline } from './skyline.js'
 import { createWindowPass } from './sky/view.js'
 import { createWeather } from './weather.js'
@@ -122,7 +123,11 @@ async function start() {
     obstacles: [...obstacles, ...desk.obstacles, ...refrigerator.obstacles],
   })
   const resolution = createResolution(touch)
+  const beginTransforms = prepareTransforms(scene)
   const frames = createFrameClock(touch)
+  const stats = new URLSearchParams(location.search).get('debug') === 'performance'
+    ? (await import('./performance.js')).performancePanel(renderer, [scene, outdoorScene], resolution, frames)
+    : null
   // Capture also covers the on-screen buttons. Held inputs are tracked by
   // the controls so a long continuous joystick push never falls idle.
   const wake = () => frames.wake(performance.now())
@@ -175,6 +180,7 @@ async function start() {
       return
     }
     const dt = Math.min(0.085, elapsed)
+    stats?.begin()
     // Intentionally skipped frames say nothing about GPU load.
     if (bufferPending || (!computer.zoomed && !frames.idle && resolution.sample(elapsed))) sizeBuffer()
     time += dt
@@ -191,6 +197,7 @@ async function start() {
     light(outside)
     sound.update(game.state, outside, now * 0.001)
     if (typist.visible || (inMirror && !pocket.closed)) companion(time, dt)
+    beginTransforms()
     const cabinetPass = cabinet.render(renderer, camera.position, frustum, visibility.apply, now)
     if (mirror.render(renderer, camera.position, inMirror, visibility.apply, now, camera.quaternion) || cabinetPass) {
       visibility.apply(camera)
@@ -198,6 +205,7 @@ async function start() {
     if (exterior.visible) renderWindow(camera)
     else renderer.render(scene, camera)
     computer.project(width, height)
+    stats?.end(now)
   }
   draw(performance.now())
   loading.hidden = true

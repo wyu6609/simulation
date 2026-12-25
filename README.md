@@ -8,6 +8,10 @@ Built with Three.js. Characters from [Pearl Garage](https://github.com/wyu6609/p
 
 ## Checking performance
 
+Open [the live performance panel](https://wyu6609.github.io/simulation/?debug=performance) or append `?debug=performance` to a local preview. The optional panel shows frame time, GPU time when available, resolution, draw counts, enabled and hidden scene objects, and estimated mesh and texture memory. Object counts precede GPU clipping. Memory estimates exclude driver overhead and internal render buffers. The panel module only loads when requested.
+
+See [the phase 3 benchmarks](PERFORMANCE.md) for the before and after measurements and the six-view mirror profile.
+
 Run `npm ci` and `npx playwright install chromium`, then `npm run profile`. The profiler uses fixed weather, a local portfolio stub, a repeatable cat route and seven camera positions. It reports submitted draw calls and triangles per frame, including reflections, for a 390 × 844 touch viewport and a 1440 × 900 desktop viewport. Compare runs using the same browser and drawing buffer sizes. The touch viewport emulates screen dimensions and input. Measuring mobile frame time and battery impact requires a physical phone.
 
 Set `PROFILE_DETAIL=1` to identify the largest meshes or `PROFILE_SHOTS=/tmp/apartment` to save comparison screenshots. On a computer with Chrome and WebGL timer queries, `PROFILE_GPU=1` also samples GPU time. This excludes browser compositing and input latency. To compare against another checkout with its dependencies installed, run `npm run profile -- ../other-checkout`.

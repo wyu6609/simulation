@@ -1,3 +1,4 @@
+import { grayscaleMap } from './grayscaleMap.js'
 import { bedroom } from './bedroomLayout.js'
 import * as THREE from 'three'
 import { layout } from './entryLayout.js'
@@ -6,7 +7,7 @@ import { layout } from './entryLayout.js'
 // map so thin strips and holes between planks can't shimmer in the distance.
 function walnut() {
   const width = 256, height = 512
-  const texels = new Uint8Array(width * height * 4)
+  const texels = new Uint8Array(width * height)
   let seed = 38
   const noise = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   for (let strip = 0; strip < 8; strip++) {
@@ -24,13 +25,11 @@ function walnut() {
         const edge = x === 0 || x === 31 || y < 2 || y >= height - 2
         const shade = 216 + 30 * fibers[line] + 10 * Math.sin(grain * 0.62)
           + 9 * noise() - 42 * Math.max(0, 1 - ring / 15) - (edge ? 30 : 0)
-        const i = (width * y + strip * 32 + x) * 4
-        texels[i] = texels[i + 1] = texels[i + 2] = shade
-        texels[i + 3] = 255
+        texels[width * y + strip * 32 + x] = shade
       }
     }
   }
-  const map = new THREE.DataTexture(texels, width, height)
+  const map = new THREE.DataTexture(texels, width, height, THREE.RedFormat)
   map.generateMipmaps = true
   map.minFilter = THREE.LinearMipmapLinearFilter
   map.magFilter = THREE.LinearFilter
@@ -87,6 +86,7 @@ export function createFloor(scene, random) {
   const surface = new THREE.MeshPhongMaterial({
     map: walnut(), vertexColors: true, specular: 0x292432, shininess: 24,
   })
+  surface.onBeforeCompile = grayscaleMap
   const floor = new THREE.Mesh(g, surface)
   floor.name = 'Walnut floor'
   floor.receiveShadow = true

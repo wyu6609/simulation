@@ -120,7 +120,9 @@ function installRoomLight(structure, floor) {
   // lighting separate from the walls even when they sit flush against one.
   structure.material = structure.material.clone()
   for (const material of [structure.material, floor]) {
+    const prepare = material.onBeforeCompile
     material.onBeforeCompile = shader => {
+      prepare.call(material, shader)
       shader.uniforms.roomLight = { value: field }
       shader.uniforms.lampPower = { value: lamps }
       shader.vertexShader = 'varying vec4 vRoom;\n' + shader.vertexShader.replace('#include <project_vertex>', `

@@ -5,6 +5,7 @@ import { createServer } from 'vite'
 import { resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 
+const mirrors = process.env.PROFILE_MIRRORS === '1'
 const gpu = process.env.PROFILE_GPU === '1'
 
 // Supply a deterministic date and an optional WMO code so day, twilight,
@@ -35,7 +36,7 @@ const server = await createServer({
         renderer.info.autoReset = false
         let now = performance.now()
         window.measure = {
-          game, scene, renderer,
+          game, scene, renderer, Object3D: THREE.Object3D,
           outside: typeof outdoorScene === 'undefined' ? null : outdoorScene,
           step(ms) { renderer.info.reset(); draw(now += ms) }
         }
@@ -49,7 +50,14 @@ const browser = await chromium.launch({
   channel: gpu && !process.env.CHROMIUM_PATH ? 'chrome' : undefined,
   args: gpu ? [] : ['--enable-unsafe-swiftshader'],
 })
-const views = {
+const views = mirrors ? {
+  vanity: [6.12, 5.87, -Math.PI / 2, 0],
+  corner: [6.12, 5.87, -1.11, .26],
+  basin: [6.31, 5.88, -1.61, -.47],
+  cabinet: [6.34, 6.13, -.66, -.02],
+  doorway: [4.33, 5.95, -1.88, -.1],
+  faucet: [6.5, 5.92, -1.92, -.15],
+} : {
   desk: null,
   lounge: [0.76, 2.02, 2.12, -0.26],
   kitchen: [-1.4, 4.35, Math.PI - 0.32, -0.19],
@@ -84,9 +92,11 @@ try {
     }, forecast)
     await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => window.measure, null, { timeout: 45000 })
+    // Exclude the independently timed iframe handoff from pixel comparisons.
+    if (process.env.PROFILE_SHOTS) await page.addStyleTag({ content: '#monitor { visibility: hidden !important }' })
     for (const [name, pose] of Object.entries(views)) {
-      if (name === 'lounge') await page.keyboard.press('f')
-      const report = await page.evaluate(async ({ pose, detail, gpu }) => {
+      if (name === (mirrors ? 'vanity' : 'lounge')) await page.keyboard.press('f')
+      const report = await page.evaluate(async ({ pose, detail, gpu, mirrors }) => {
         const { game, renderer, scene, outside, step } = window.measure
         if (pose) {
           const [x, z, yaw, pitch] = pose
@@ -114,8 +124,36 @@ try {
           scene.traverse(record)
           outside?.traverse(record)
         }
+        // Count work on the sampled frames only. Remove all instrumentation
+        // before timing the GPU. Exclude the separate river capture camera.
+        let matrices = 0
+        if (detail) {
+          const proto = window.measure.Object3D.prototype
+          const update = proto.updateMatrix
+          proto.updateMatrix = function () {
+            matrices++
+            return update.call(this)
+          }
+          restore.push(() => { proto.updateMatrix = update })
+        }
+        const reflected = { passes: 0, texels: 0, calls: 0, triangles: 0 }
+        if (mirrors) {
+          const render = renderer.render
+          renderer.render = function (world, camera) {
+            const target = this.getRenderTarget()
+            if (world !== scene || !target) return render.call(this, world, camera)
+            reflected.passes++
+            reflected.texels += target.scissorTest
+              ? target.scissor.z * target.scissor.w : target.width * target.height
+            const { calls, triangles } = this.info.render
+            render.call(this, world, camera)
+            reflected.calls += this.info.render.calls - calls
+            reflected.triangles += this.info.render.triangles - triangles
+          }
+          restore.push(() => { renderer.render = render })
+        }
         const samples = []
-        for (let i = 0; i < 6; i++) {
+        for (let i = 0; i < (mirrors ? 8 : 6); i++) {
           step(1000 / 60)
           const { calls, triangles } = renderer.info.render
           samples.push([calls, triangles])
@@ -153,11 +191,13 @@ try {
         }
         const mean = i => Math.round(samples.reduce((sum, s) => sum + s[i], 0) / samples.length)
         return {
+          matrices: detail ? Math.round(matrices / samples.length) : undefined,
+          reflected: mirrors ? reflected : undefined,
           calls: mean(0), triangles: mean(1), gpuMs,
           buffer: [renderer.domElement.width, renderer.domElement.height],
           top: detail ? draws.sort((a, b) => b[1] - a[1]).slice(0, 18) : undefined,
         }
-      }, { pose, detail: !!process.env.PROFILE_DETAIL, gpu })
+      }, { pose, detail: !!process.env.PROFILE_DETAIL, gpu, mirrors })
       console.log(JSON.stringify({ device, name, ...report }))
       if (process.env.PROFILE_SHOTS) await page.screenshot({ path: process.env.PROFILE_SHOTS + '-' + device + '-' + name + '.png', scale: 'css' })
     }

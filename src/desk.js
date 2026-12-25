@@ -431,13 +431,17 @@ function mechanicalKeyboard(b, p) {
       }
     })
   })
-  // Three reads alphaMap.g. Keep all 1600×560 samples and their mip chain
-  // but store only RG8 instead of RGBA8.
-  mask.format = THREE.RGFormat
+  // All antialiasing samples in the legend mask are grayscale. Keep the
+  // full mip chain in R8 and sample red instead of the default green.
+  mask.format = THREE.RedFormat
   mask.colorSpace = THREE.NoColorSpace
   const legends = b.label(board, 0, 0.0473, 0, 0.406, 0.14, rgb)
   legends.rotation.x = -Math.PI / 2
   legends.material.alphaMap = mask
+  legends.material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <alphamap_fragment>',
+      'diffuseColor.a *= texture2D(alphaMap, vAlphaMapUv).r;')
+  }
   return (time) => {
     if (!reduceMotion) rgb.offset.x = (0.35 - time * 0.0625) % 1
   }

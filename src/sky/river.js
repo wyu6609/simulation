@@ -77,21 +77,27 @@ export function hudson(capture, sky, river) {
         float edge = 1. - smoothstep(.41,.5,abs(uv.x-.5));
         float nearWater = smoothstep(.08,.7,-ray.y);
         vec2 sampleUV = uv + slope * vec2(.007,.165+nearWater*.45);
-        // Sample with explicit LOD so choppy derivatives cannot blur an
-        // entire tower. A second tap stretches highlights down the river.
-        vec4 city = textureLod(reflected, clamp(sampleUV,0.,1.), .52+rough+nearWater);
-        vec4 trail = textureLod(reflected, vec2(sampleUV.x,.15+.31*abs(slope.y)), 1.5+rough);
         vec3 base = vec3(.028,.109,.196)*phase.x + vec3(.018,.033,.096)*phase.y
                   + vec3(.002,.009,.032)*phase.z;
         vec3 horizon = mix(vec3(.47,.68,.85),vec3(.72,.47,.5),phase.y);
         horizon = mix(horizon,vec3(.047,.077,.17),phase.z);
         float fresnel = pow(max(0.,1.+ray.y+.16*slope.y),4.);
         vec3 water = mix(base,horizon,.19*fresnel);
+        // Leave the ripples and surface lighting intact outside the
+        // projected city. Explicit LOD makes conditional reads safe and
+        // keeps choppy wave derivatives from blurring entire towers.
         float visible = edge * (1.-smoothstep(.88,1.,sampleUV.y)) * (1.-.9*fog);
-        water = mix(water,city.rgb,visible*city.a*(.32+.5*fresnel));
-        float shine = max(0.,max(trail.r,trail.b)-.11);
-        water += trail.rgb * shine * edge * (1.-nearWater) * (.46+1.1*phase.z)
-               * smoothstep(-.13,.37,slope.y)*(1.-gloom*.84);
+        if (visible > 0.) {
+          vec4 city = textureLod(reflected, clamp(sampleUV,0.,1.), .52+rough+nearWater);
+          water = mix(water,city.rgb,visible*city.a*(.32+.5*fresnel));
+        }
+        // The second tap stretches highlights only in the distance.
+        if (edge > 0. && nearWater < 1.) {
+          vec4 trail = textureLod(reflected, vec2(sampleUV.x,.15+.31*abs(slope.y)), 1.5+rough);
+          float shine = max(0.,max(trail.r,trail.b)-.11);
+          water += trail.rgb * shine * edge * (1.-nearWater) * (.46+1.1*phase.z)
+                 * smoothstep(-.13,.37,slope.y)*(1.-gloom*.84);
+        }
         water *= max(.36,1.+.56*slope.y+.24*detail.y);
         // Raised rain roughness scatters shore light over many short crests.
         water += (.007+.02*rain)*smoothstep(.35,.60,detail.x+chop.y*.45);

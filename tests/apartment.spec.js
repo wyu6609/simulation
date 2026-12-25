@@ -487,21 +487,32 @@ test.describe('touch', () => {
     const heading = await page.evaluateHandle(() => {
       const gl = document.querySelector('#view').getContext('webgl2')
       return new Promise(resolve => {
+        // The first program may be culled as the window leaves the
+        // viewport. Read the last active view matrix on every frame.
         const use = gl.useProgram
+        const locations = new WeakMap()
+        let current
         gl.useProgram = function (program) {
           use.call(gl, program)
           if (!program) return
-          const location = gl.getUniformLocation(program, 'viewMatrix')
-          if (!location) return
-          gl.useProgram = use
-          resolve(() => {
-            const view = gl.getUniform(program, location)
+          if (!locations.has(program)) locations.set(program, gl.getUniformLocation(program, 'viewMatrix'))
+          if (!locations.get(program)) return
+          if (!current) resolve(() => {
+            const view = gl.getUniform(current, locations.get(current))
             return Math.atan2(-view[8], view[0])
           })
+          current = program
         }
       })
     })
     const yaw = () => heading.evaluate(read => read())
+    // The joystick becomes visible before the desk exit finishes. Start
+    // the movement check at the settled portrait heading.
+    await expect.poll(yaw, ready).toBeCloseTo(1.63, 2)
+    const thumbCenter = async () => {
+      const thumb = await page.locator('#joy span').boundingBox()
+      return { x: thumb.x + thumb.width / 2, y: thumb.y + thumb.height / 2 }
+    }
     const before = await patch(page)
     const cdp = await page.context().newCDPSession(page)
     const touch = (type, touchPoints = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
@@ -533,16 +544,15 @@ test.describe('touch', () => {
       look.x += 105
       look.y -= 45
       await touch('touchMove', [stick, look])
-      const thumb = await page.locator('#joy span').boundingBox()
-      expect(thumb.y + thumb.height / 2).toBeLessThan(y - 15)
+      // CDP can acknowledge a touch before the compositor dispatches it.
+      await expect.poll(async () => (await thumbCenter()).y).toBeLessThan(y - 15)
       await expect.poll(yaw, { timeout: 8000 }).toBeLessThan(turned - 0.5)
     } finally {
       await touch('touchEnd')
       await heading.dispose()
     }
-    const released = await page.locator('#joy span').boundingBox()
-    expect(released.x + released.width / 2).toBeCloseTo(x, 0)
-    expect(released.y + released.height / 2).toBeCloseTo(y, 0)
+    await expect.poll(async () => (await thumbCenter()).x).toBeCloseTo(x, 0)
+    await expect.poll(async () => (await thumbCenter()).y).toBeCloseTo(y, 0)
     await page.locator('#pose').tap()
     await expect(page.locator('#joy')).toBeHidden()
     await waitForMonitor(page)

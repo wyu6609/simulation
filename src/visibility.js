@@ -1,6 +1,7 @@
 import { bedroom } from './bedroomLayout.js'
 import * as THREE from 'three'
 import { staticRanges } from './staticRanges.js'
+import { deskChair, seatedEyeOffset } from './navigation.js'
 import { islandSeat } from './island.js'
 import { layout } from './entryLayout.js'
 import { bathroomDoorX, bedroomDoorX } from './pocket.js'
@@ -88,6 +89,16 @@ function hammockInView(frustum, center) {
   return true
 }
 
+// Group the desk sides by their angle from the seated player. This only
+// chooses index order. Culling always uses the current camera and full
+// bounds, including while walking or looking in a mirror.
+function deskAngle({ min, max }) {
+  return Math.max(min.x - deskChair.x, deskChair.x - max.x, 0) / (deskChair.z - seatedEyeOffset - min.z)
+}
+// Preserve the order within the headboard and wall decor, moving
+// that whole strip to the back of the batch for views facing the river.
+const backWall = box => Number(box.min.z > 3.4)
+
 export function createVisibility(scene, desk, exterior, pocket, cats = [], bedroomPocket) {
   const structure = scene.getObjectByName('Apartment')
   const groups = [...structure.children, ...desk.solids, ...(desk.lights ?? [])]
@@ -101,8 +112,10 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const ranges = new Map()
   for (const mesh of groups) {
     const g = mesh.geometry
-    if ((g.index?.count ?? g.attributes?.position.count) > 3000 && !mesh.children?.length) {
-      ranges.set(mesh, staticRanges(g))
+    if ((g.index?.count ?? g.attributes?.position.count) > 3000) {
+      const order = mesh.name === 'Desk hammocks' || mesh.name === 'Desk' ? deskAngle :
+        mesh.name === 'Bedroom' ? backWall : undefined
+      ranges.set(mesh, staticRanges(g, order))
     }
   }
   // Textured panels, the PC internals and moving chair are separate from the
@@ -208,7 +221,13 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
       const trim = ranges.get(mesh)
       if (baking && trim) mesh.geometry.setDrawRange(0, Infinity)
       mesh.visible = baking || (visible && inView(box) &&
-        (!reflected || mesh === station || inReflection(camera.position, box)) && (!trim || trim(inView)))
+        (!reflected || mesh === station || inReflection(camera.position, box)))
+      // The bedroom batch also parents its articulated desk. Keep that
+      // transform reachable if the whole static batch misses the view.
+      if (!baking && mesh.visible && trim && !trim(inView)) {
+        if (mesh.children?.length) mesh.geometry.setDrawRange(0, 0)
+        else mesh.visible = false
+      }
     }
     if (companion) companion.visible = lounge && frustum.intersectsBox(seat) && (!reflected || inReflection(camera.position, seat))
     exterior.visible = (lounge || inBedroom) && frustum.intersectsBox(glass) &&

@@ -83,3 +83,53 @@ test('closer neighborhoods leave the glass tower and both Art Deco crowns visibl
     assert.ok(hit && Math.abs(hit.point.z + depth) < 40, `blocked view of ${x}, ${depth}, ${height}`)
   }
 })
+
+test('city batches trim only invisible towers and expand for the next camera without buffer changes', () => {
+  const city = createManhattan({}, river, true)
+  city.updateMatrixWorld()
+  const matrix = new THREE.Matrix4()
+  const frustum = new THREE.Frustum()
+  const districts = city.children.filter(mesh => mesh.isInstancedMesh).map(mesh => {
+    const bounds = Array.from({ length: mesh.count }, (_, i) => {
+      mesh.getMatrixAt(i, matrix)
+      matrix.premultiply(mesh.matrixWorld)
+      return mesh.geometry.boundingBox.clone().applyMatrix4(matrix)
+    })
+    return { mesh, bounds, version: mesh.instanceMatrix.version }
+  })
+  const total = districts.reduce((n, district) => n + district.mesh.count, 0)
+  const camera = new THREE.PerspectiveCamera(64, 390/844, 6, 16000)
+  function validate() {
+    camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    let drawn = 0
+    for (const { mesh, bounds, version } of districts) {
+      mesh.onBeforeRender(null, null, camera)
+      drawn += mesh.count
+      assert.equal(mesh.instanceMatrix.version, version)
+      assert.ok(mesh.count <= bounds.length)
+      for (let i = mesh.count; i < bounds.length; i++) {
+        assert.equal(frustum.intersectsBox(bounds[i]), false, 'discarded a potentially visible tower')
+      }
+    }
+    return drawn
+  }
+  camera.position.set(-1.48, 1.62, .74)
+  camera.rotation.set(-.18, .2, 0, 'YXZ')
+  const phone = validate()
+  assert.ok(phone > 0 && phone < total / 2)
+  for (const aspect of [390/844, 1440/900, 844/390]) {
+    camera.aspect = aspect
+    camera.updateProjectionMatrix()
+    camera.position.set(7, 1.62, 3)
+    for (const yaw of [-1.2, -.4, .2, .9, 1.5]) {
+      camera.rotation.set(-.05, yaw, 0, 'YXZ')
+      validate()
+    }
+  }
+  // The reflection target uses a much wider, off-axis projection.
+  camera.position.set(0, 2*river - 1.62, 0)
+  camera.rotation.set(0, 0, 0)
+  camera.projectionMatrix.makePerspective(-510,510,159,6,300,8200)
+  assert.ok(validate() > phone)
+})

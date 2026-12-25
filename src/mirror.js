@@ -28,13 +28,13 @@ export function mirrorInSight(eye, pocket) {
 
 // Reflect the eye across the glass. An off-center frustum through the four
 // mirror edges gives every pixel of the target to the mirror at any angle.
-export function alignReflection(camera, eye) {
-  aimMirror(camera, eye, x, y, z, -Math.PI / 2, halfWidth, halfHeight)
+export function alignReflection(camera, eye, target) {
+  aimMirror(camera, eye, x, y, z, -Math.PI / 2, halfWidth, halfHeight, target)
 }
 
 // The two upright mirrors use the same asymmetric projection. Their local
 // horizontal axis is reversed in the texture so lettering reads backwards.
-export function aimMirror(camera, eye, cx, cy, cz, angle, w, h) {
+export function aimMirror(camera, eye, cx, cy, cz, angle, w, h, target) {
   const nx = Math.sin(angle), nz = Math.cos(angle)
   const dx = eye.x - cx, dz = eye.z - cz
   const distance = dx * nx + dz * nz
@@ -44,14 +44,48 @@ export function aimMirror(camera, eye, cx, cy, cz, angle, w, h) {
   camera.near = distance
   camera.far = 32
   const u = dx * nz - dz * nx, v = cy - eye.y
-  camera.projectionMatrix.makePerspective(u - w, u + w, v + h, v - h, distance, camera.far)
+  // Clip the projection and viewport together. Each retained texel still
+  // samples exactly the same ray as in a full reflection.
+  let left = u - w, right = u + w, top = v + h, bottom = v - h
+  if (target?.scissorTest) {
+    const rect = target.viewport
+    left += 2 * w * rect.x / target.width
+    bottom += 2 * h * rect.y / target.height
+    right = left + 2 * w * rect.z / target.width
+    top = bottom + 2 * h * rect.w / target.height
+  }
+  camera.projectionMatrix.makePerspective(left, right, top, bottom, distance, camera.far)
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+  return true
+}
+
+// Bound the visible part of the vanity in reflection texture space.
+// Its U axis points toward -Z. For each frustum plane, maximize distance
+// along one axis to obtain a conservative bound on the other.
+function visibleGlass(frustum, size, rect) {
+  let left = 0, right = 1, bottom = 0, top = 1
+  for (const { normal: n, constant } of frustum.planes) {
+    const d = n.x * x + n.y * (y - halfHeight) + n.z * (z + halfWidth) + constant
+    const a = -2 * halfWidth * n.z, b = 2 * halfHeight * n.y
+    const dx = -d - Math.max(b * bottom, b * top)
+    if (a > 1e-8) left = Math.max(left, dx / a)
+    if (a < -1e-8) right = Math.min(right, dx / a)
+    const dy = -d - Math.max(a * left, a * right)
+    if (b > 1e-8) bottom = Math.max(bottom, dy / b)
+    if (b < -1e-8) top = Math.min(top, dy / b)
+    if (left >= right || bottom >= top) return false
+  }
+  // Include the neighbors sampled by the linear texture filter.
+  rect.set(Math.max(0, Math.floor(size * left) - 2), Math.max(0, Math.floor(size * bottom) - 2),
+    Math.min(size, Math.ceil(size * right) + 2), Math.min(size, Math.ceil(size * top) + 2))
   return true
 }
 
 export function createMirror(scene, touch, pocket, fixtures) {
   const size = touch ? 384 : 640
   const target = new THREE.WebGLRenderTarget(size, size, { samples: touch ? 0 : 2 })
+  const required = new THREE.Vector4(0, 0, size, size)
+  const viewport = target.viewport
   target.texture.repeat.x = -1
   target.texture.offset.x = 1
   const surface = new THREE.Mesh(
@@ -72,13 +106,18 @@ export function createMirror(scene, touch, pocket, fixtures) {
   function invalidate() {
     lastPass = lastCabinet = -Infinity
   }
+  function covered() {
+    return required.x >= viewport.x && required.y >= viewport.y &&
+      required.z <= viewport.x + viewport.z && required.w <= viewport.y + viewport.w
+  }
   // The cabinet is visited first. On phones let the larger mirror win a
   // tie, then let the older texture go first so neither can starve at low
   // frame rates. A new face needs an image immediately, even on a tie.
   function reserveCabinetPass(now, newFace, swinging) {
     if (!newFace && now >= lastCabinet && lastCabinet !== -Infinity) {
       if (now - lastCabinet < (touch && !swinging ? idleInterval : activeInterval)) return false
-      if (touch && surface.visible && lastPass <= lastCabinet && now - lastPass >= activeInterval) return false
+      if (touch && surface.visible &&
+          (!covered() || (lastPass <= lastCabinet && now - lastPass >= activeInterval))) return false
     }
     lastCabinet = now
     return true
@@ -90,7 +129,8 @@ export function createMirror(scene, touch, pocket, fixtures) {
     }
     // Leave the texture on the glass between passes. Ignore only the
     // sub-millimetre residual of the camera bob after walking stops.
-    if (surface.visible && now >= lastPass && lastPass !== -Infinity &&
+    const cached = covered()
+    if (cached && surface.visible && now >= lastPass && lastPass !== -Infinity &&
         edge === pocket?.edge && revision === fixtures?.revision && slide === glass?.position.x &&
         !renderer.shadowMap?.needsUpdate) {
       const moving = lastEye.distanceToSquared(eye) >= 1e-10 || (orientation && !lastRotation.equals(orientation))
@@ -98,8 +138,16 @@ export function createMirror(scene, touch, pocket, fixtures) {
         if (lastCabinet === now || now - lastPass < (moving ? activeInterval : idleInterval)) return false
       } else if (!moving && now - lastPass < activeInterval) return false
     }
+    // Allow small head movements between mobile refreshes. If a fast
+    // turn outruns this margin, fill the entire target for that refresh.
+    const rapid = !cached && surface.visible && now - lastPass < activeInterval
+    const guard = touch ? (rapid ? size : 16) : 2
     surface.visible = false
-    alignReflection(reflected, eye)
+    const left = Math.max(0, required.x - guard), bottom = Math.max(0, required.y - guard)
+    viewport.set(left, bottom, Math.min(size, required.z + guard) - left, Math.min(size, required.w + guard) - bottom)
+    target.scissor.copy(viewport)
+    target.scissorTest = viewport.z < size || viewport.w < size
+    alignReflection(reflected, eye, target)
     // Reflected sight lines can reach past the main camera's field of view.
     prepare?.(reflected, renderer.shadowMap?.needsUpdate, true)
     const previous = renderer.getRenderTarget()
@@ -120,7 +168,8 @@ export function createMirror(scene, touch, pocket, fixtures) {
   }
   return {
     surface,
-    visible: (eye, frustum) => frustum.intersectsBox(bounds) && mirrorInSight(eye, pocket),
+    visible: (eye, frustum) => frustum.intersectsBox(bounds) && mirrorInSight(eye, pocket) &&
+      visibleGlass(frustum, size, required),
     invalidate,
     reserveCabinetPass,
     render,

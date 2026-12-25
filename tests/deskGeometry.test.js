@@ -71,3 +71,21 @@ test('the display and PC stay pickable and the fans and chair move independently
   scene.updateMatrixWorld(true)
   assert.notDeepEqual(desk.cushion.matrixWorld, desk.base.matrixWorld)
 })
+
+test('keyboard legends keep full resolution in one channel and use it for alpha', () => {
+  const { scene } = buildDesk()
+  const masks = []
+  scene.traverse(o => {
+    if (o.material?.alphaMap) masks.push(o.material)
+  })
+  assert.equal(masks.length, 1)
+  const [material] = masks
+  const mask = material.alphaMap
+  assert.equal(mask.format, THREE.RedFormat)
+  assert.equal(mask.colorSpace, THREE.NoColorSpace)
+  assert.ok(mask.generateMipmaps)
+  assert.deepEqual([mask.image.width, mask.image.height], [1600, 560])
+  const shader = { fragmentShader: THREE.ShaderLib.basic.fragmentShader }
+  material.onBeforeCompile(shader)
+  assert.match(shader.fragmentShader, /texture2D\(alphaMap, vAlphaMapUv\)\.r/)
+})

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { trimTowers } from './towerRanges.js'
 import { facadeMaterial, cityLights } from './facade.js'
 
 // Metres above the Hudson. Wind the footprint counterclockwise as seen from
@@ -30,7 +31,7 @@ function district(mobile) {
     const world = ([u, v], y) => [x + u * c + v * s, y, -depth - u * s + v * c]
     const light = (y, kind, size, u = 0, v = 0) => lights.push([...world([u, v], y), kind, size])
     const box = (base, top, w, d, style, u = 0, v = 0) => {
-      const batch = blocks[x < -depth * 0.65 ? 0 : x > depth * 0.65 ? 2 : 1]
+      const batch = blocks[x < -depth * 0.41 ? 0 : x > depth * 0.41 ? 2 : 1]
       batch.push([...world([u, v], (base + top) / 2), w, top - base, d, yaw, style, seed])
     }
     // Facet UVs are projections, so the mullions stay vertical as a wall
@@ -236,7 +237,11 @@ export function createManhattan(sky, river, mobile = false) {
   group.position.y = river
   const material = facadeMaterial(sky)
   const matrix = new THREE.Matrix4(), scale = new THREE.Vector3()
+  // Keep each broad ground slab first so it cannot hold the entire
+  // district in the draw. Other lots are ordered away from the centre.
+  const extent = ([x, , , width]) => width > 1000 ? 0 : Math.abs(x)
   for (const batch of blocks) {
+    if (batch !== blocks[1]) batch.sort((a, b) => extent(a) - extent(b))
     const cube = new THREE.BoxGeometry()
     // The whole apartment and the reflected eye fit on one side of
     // each distant block. Rotate the footprint by quarter turns to draw
@@ -263,6 +268,8 @@ export function createManhattan(sky, river, mobile = false) {
       meta.setXYZW(i, style, seed, w, h)
     })
     mesh.computeBoundingBox()
+    mesh.computeBoundingSphere()
+    trimTowers(mesh)
     group.add(mesh)
   }
   const geometry = new THREE.BufferGeometry()

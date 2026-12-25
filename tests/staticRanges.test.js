@@ -54,3 +54,39 @@ test('a culled wall still renders its children and shadow bakes restore every in
   assert.ok(shell.visible && !child.visible)
   assert.deepEqual(shell.geometry.drawRange, { start: 288, count: 288 })
 })
+
+test('sorting opaque blocks keeps every face, including a partial block moved to the beginning', () => {
+  const g = strip()
+  const ids = g.index
+  const trim = staticRanges(g, box => -box.max.x)
+  const version = ids.version
+  assert.ok(trim(box => box.min.x > 7))
+  assert.deepEqual(g.drawRange, { start: 0, count: 3 })
+  assert.deepEqual([...ids.array.slice(0, 3)], [6, 7, 8])
+  assert.ok(trim(box => box.min.x < -7))
+  assert.deepEqual(g.drawRange, { start: 291, count: 288 })
+  assert.ok(trim(() => true))
+  assert.deepEqual(g.drawRange, { start: 0, count: ids.count })
+  for (let i = 3; i < ids.count; i += 3) {
+    assert.deepEqual([...ids.array.slice(i, i + 3)], i < 291 ? [3, 4, 5] : [0, 1, 2])
+  }
+  assert.equal(g.index.version, version, 'camera motion never reuploads the reordered index')
+})
+
+test('coarse groups trim the same faces as testing the fine blocks alone', () => {
+  const g = new T.BufferGeometry()
+  const points = [], ids = []
+  for (let i = 0; i < 61; i++) {
+    const x = (i * 17) % 61
+    points.push(x, 0, 0, x, 1, 0, x, 1, 1)
+    for (let j = 0; j < 24; j++) ids.push(3 * i, 3 * i + 1, 3 * i + 2)
+  }
+  g.setAttribute('position', new T.Float32BufferAttribute(points, 3))
+  g.setIndex(ids)
+  const trim = staticRanges(g, box => box.min.x)
+  for (let x = 0; x < 61; x++) {
+    assert.ok(trim(box => box.min.x <= x && box.max.x >= x))
+    assert.deepEqual(g.drawRange, { start: 72 * x, count: 72 })
+  }
+  assert.ok(!trim(() => false))
+})

@@ -17,7 +17,25 @@ export function createPrecipitation(scene, compact) {
     'position',
     new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3),
   )
-  geometry.setAttribute('particle', new THREE.InstancedBufferAttribute(seeds, 4))
+  // Preserve the seeded pairs (and their blend order) during a crossfade.
+  // For a single weather type, pack just that half into the same GPU buffer.
+  // The layout changes only when the forecast changes, never per ripple.
+  const particles = new THREE.InstancedBufferAttribute(new Float32Array(seeds.length), 4)
+  geometry.setAttribute('particle', particles)
+  let layout
+  function select(type) {
+    if (type === layout) return
+    layout = type
+    if (type === 'mixed') {
+      particles.array.set(seeds)
+    } else {
+      const offset = type === 'rain' ? 0 : 4
+      for (let i = 0; i < count; i++) {
+        for (let j = 0; j < 4; j++) particles.array[i * 4 + j] = seeds[i * 8 + offset + j]
+      }
+    }
+    particles.needsUpdate = true
+  }
 
   const uniforms = {
     time: { value: 0 },
@@ -129,8 +147,12 @@ export function createPrecipitation(scene, compact) {
     uniforms.time.value = time
     uniforms.wind.value = breeze
     uniforms.light.value.set(day, dusk, night)
-    uniforms.density.value.set(Math.sqrt(rain), Math.sqrt(snow))
-    geometry.instanceCount = 2 * Math.ceil(count * Math.min(1, Math.sqrt(peak) / 0.86))
+    const density = uniforms.density.value.set(Math.sqrt(rain), Math.sqrt(snow))
+    // The shader rejects a particle until density exceeds rank * .86.
+    const first = 0.5 / count * 0.86
+    select(density.y < first ? 'rain' : density.x < first ? 'snow' : 'mixed')
+    const active = Math.ceil(count * Math.min(1, Math.sqrt(peak) / 0.86))
+    geometry.instanceCount = layout === 'mixed' ? active * 2 : active
     field.visible = true
   }
 }

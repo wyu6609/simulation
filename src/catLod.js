@@ -29,13 +29,23 @@ function distantIndex(triangles, spheres) {
 // The four coats have different vertex data but the same topology. Share
 // the immutable element buffers within this scene when the layouts agree.
 export function catIndices() {
-  let full, distant
-  return (triangles, spheres) => {
+  let full, distant, skinIndex, skinWeight
+  return (triangles, spheres, joints) => {
     if (!full || triangles.length !== full.count || triangles.some((v, i) => v !== full.array[i])) {
       full = new THREE.Uint16BufferAttribute(triangles, 1)
       distant = distantIndex(triangles, spheres)
     }
-    return { full, distant }
+    // All vertices are rigid. The pose lives in the skeleton, independent
+    // of these read-only bindings. Keep a private layout if a rig diverges.
+    if (!skinIndex || joints.length !== skinIndex.count || joints.some((v, i) => v !== skinIndex.getX(i))) {
+      skinIndex = new THREE.Uint8BufferAttribute(new Uint8Array(joints.length * 4), 4)
+      skinWeight = new THREE.Uint8BufferAttribute(new Uint8Array(joints.length * 4), 4, true)
+      for (let i = 0; i < joints.length; i++) {
+        skinIndex.array[4 * i] = joints[i]
+        skinWeight.array[4 * i] = 255
+      }
+    }
+    return { full, distant, skinIndex, skinWeight }
   }
 }
 

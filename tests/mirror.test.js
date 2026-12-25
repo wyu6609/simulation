@@ -161,3 +161,76 @@ test('mirror tracks the eye and reveals the walking player without obstructing f
   assert.equal(passes, 2)
   assert.equal(surface.visible, false)
 })
+
+test('cropped vanity preserves full-resolution texel positions at arbitrary view angles', () => {
+  const main = new THREE.PerspectiveCamera(64, 390 / 844, 0.018, 3000)
+  const frustum = new THREE.Frustum()
+  const matrix = new THREE.Matrix4()
+  const world = new THREE.Vector3(), pixel = new THREE.Vector3()
+  for (const touch of [true, false]) {
+    const scene = new THREE.Scene()
+    const mirror = createMirror(scene, touch)
+    const { x, y, z } = mirror.surface.position
+    const size = touch ? 384 : 640
+    let target, stored, visible = 0, cropped = 0
+    const renderer = {
+      getRenderTarget: () => null,
+      setRenderTarget(t) { target = t },
+      render(scene, reflected) {
+        stored = target
+        const rect = target.viewport
+        if (target.scissorTest) cropped++
+        assert.equal(target.width, size)
+        assert.ok(rect.equals(target.scissor))
+        reflected.updateMatrixWorld()
+        for (let j = 0; j <= 32; j++) for (let i = 0; i <= 32; i++) {
+          const u = i / 32, v = j / 32
+          world.set(x, y + (v - 0.5) * 1.1, z - (u - 0.5) * 1.21)
+          if (!frustum.containsPoint(world)) continue
+          visible++
+          pixel.copy(world).project(reflected)
+          assert.ok(Math.abs(pixel.x) <= 1.000001 && Math.abs(pixel.y) <= 1.000001)
+          assert.ok(Math.abs(rect.x + (1 + pixel.x) * rect.z / 2 - u * size) < 1e-6)
+          assert.ok(Math.abs(rect.y + (1 + pixel.y) * rect.w / 2 - v * size) < 1e-6)
+        }
+      },
+    }
+    let now = 0
+    for (const aspect of [390 / 844, 844 / 390, 1.6]) {
+      main.aspect = aspect
+      main.updateProjectionMatrix()
+      for (const dx of [0.68, 1.12, 1.73]) {
+        main.position.set(x - dx, 1.62, z + 0.12)
+        for (const yaw of [-0.72, 0, 0.31]) for (const pitch of [-0.56, 0, 0.33]) {
+          main.rotation.set(pitch, yaw - Math.PI / 2, 0, 'YXZ')
+          main.updateMatrixWorld()
+          frustum.setFromProjectionMatrix(matrix.multiplyMatrices(main.projectionMatrix, main.matrixWorldInverse))
+          const seen = mirror.visible(main.position, frustum)
+          mirror.render(renderer, main.position, seen, null, now += 100, main.quaternion)
+          if (seen && pitch === 0 && yaw === 0 && aspect < 1 && dx < 1)
+            assert.ok(stored.viewport.z < size / 2)
+        }
+      }
+    }
+    assert.ok(visible > 1000 && cropped > 12)
+  }
+})
+
+test('a fast turn refreshes newly exposed vanity texels before the normal mobile deadline', () => {
+  const main = new THREE.PerspectiveCamera(64, 390 / 844, 0.018, 3000)
+  main.position.set(6.12, 1.62, 5.87)
+  const mirror = createMirror(new THREE.Scene(), true)
+  const renderer = { getRenderTarget: () => null, setRenderTarget() {}, render() {} }
+  function draw(yaw, now) {
+    main.rotation.y = -Math.PI / 2 + yaw
+    main.updateMatrixWorld()
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(main.projectionMatrix, main.matrixWorldInverse))
+    assert.ok(mirror.visible(main.position, frustum))
+    return mirror.render(renderer, main.position, true, null, now, main.quaternion)
+  }
+  assert.ok(draw(0, 0))
+  assert.ok(!draw(0.005, 10))
+  assert.ok(draw(0.47, 20))
+  assert.ok(!draw(-0.41, 30))
+})
