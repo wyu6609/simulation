@@ -68,7 +68,8 @@ function buildRig(material) {
     colors = [],
     normals = [],
     indices = [],
-    weights = []
+    weights = [],
+    triangles = []
   const color = new THREE.Color()
   function joint(parent) {
     const j = new THREE.Bone()
@@ -79,7 +80,11 @@ function buildRig(material) {
   }
 
   function add(bone, paint, shape) {
-    const { position: pos, normal } = (shape.index ? shape.toNonIndexed() : shape).attributes
+    const { position: pos, normal } = shape.attributes
+    const offset = vertices.length / 3
+    for (let i = 0; i < (shape.index?.count ?? pos.count); i++) {
+      triangles.push(offset + (shape.index ? shape.index.getX(i) : i))
+    }
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i),
         y = pos.getY(i),
@@ -111,6 +116,7 @@ function buildRig(material) {
 
   function finish(parent) {
     const geo = new THREE.BufferGeometry()
+    geo.setIndex(triangles)
     geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
     geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
     // One rigid influence per vertex. A normalized byte represents 0 and 1

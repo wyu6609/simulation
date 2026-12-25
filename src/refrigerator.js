@@ -257,6 +257,7 @@ export function createRefrigerator(scene) {
       Object.assign(obstacles[i], { x, z, w: Math.cos(angle) * 0.50 + 0.12 + 0.13 * Math.sin(angle), d: Math.sin(angle) * 0.50 + 0.12 })
     }
     shelves.visible = progress > 0.001
+    light.visible = shelves.visible
     light.intensity = 0.22 * THREE.MathUtils.smoothstep(progress, 0, 0.42)
     root.updateMatrixWorld(true)
   }

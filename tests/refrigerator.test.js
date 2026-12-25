@@ -14,11 +14,12 @@ test('both French doors open around their hinges, with bins and photographs atta
   assert.ok(shelves.getObjectByName('Glass shelves and crisper'))
   assert.equal(shelves.visible, false)
   assert.equal(light.intensity, 0)
+  assert.equal(light.visible, false)
   assert.equal(unit.nearby(front).label, 'Open refrigerator')
   assert.ok(unit.toggle(front))
   unit.update(0.275, front)
   assert.ok(unit.progress > 0 && unit.progress < 1)
-  assert.ok(shelves.visible && light.intensity > 0)
+  assert.ok(shelves.visible && light.visible && light.intensity > 0)
   assert.ok(doors[0].rotation.y > 0 && doors[1].rotation.y < 0)
   assert.ok(unit.obstacles.every(o => o.d > 0.3))
   unit.update(1, front)
@@ -30,6 +31,7 @@ test('both French doors open around their hinges, with bins and photographs atta
   assert.equal(unit.progress, 0)
   assert.equal(shelves.visible, false)
   assert.equal(light.intensity, 0)
+  assert.equal(light.visible, false)
 })
 
 test('doors close automatically on leaving and never open through the viewer', () => {

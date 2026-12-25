@@ -22,7 +22,8 @@ test('reference coats preserve each cat’s individual blaze, body, and sock pat
   for (const cat of cats) {
     const mesh = cat.root.getObjectByProperty('isSkinnedMesh', true)
     assert.ok(mesh.geometry.attributes.normal.count === mesh.geometry.attributes.position.count)
-    assert.ok(mesh.geometry.attributes.position.count < 100000, 'keep a small rigid-skinned mesh')
+    assert.ok(mesh.geometry.index, 'reuse vertices across triangles')
+    assert.ok(mesh.geometry.attributes.position.count < 20000, 'keep the rigid-skinned mesh efficient')
     const blaze = lightness(coatAt(mesh, 1, 0, 2, 8))
     const cheek = lightness(coatAt(mesh, 1, 7, 2, 6))
     const paw = lightness(coatAt(mesh, 8, 0, 1, 3.5))
