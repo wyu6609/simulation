@@ -6,6 +6,10 @@ Explore my Jersey City apartment in first person. Browse my live portfolio on th
 
 Built with Three.js. Characters from [Pearl Garage](https://github.com/wyu6609/pearl-garage) · Weather adapted from [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
+## Desk chair
+
+Walk up to the swivel chair or face it from the aisle. **Sit at desk** replaces **Desk View** while the chair is in reach. Press **F** or tap the prompt to sit down and resume the monitor session. Walk away to restore **Desk View**.
+
 ## Basement garage
 
 Stand up with **F**, walk to the apartment's front door, then face it and press **F** or tap **Enter B1 garage**. You can also [start in B1](https://wyu6609.github.io/simulation/?view=garage). Walk with WASD or the joystick. Look down to see the same animated arms, hands and feet as upstairs. Drag to look, then click or tap any of the RAV4's four doors, the hood or the liftgate. Press **E** or tap **Return to Apartment Desk** from anywhere in the garage.
@@ -34,6 +38,8 @@ Open **?** and choose **Graphics**. Auto uses the existing WebGL context and coa
 The HUD stays at CSS resolution. Medium and the lower tiers reproject the waterfront on camera movement and redraw it on fast turns. Only the outdoor layer is cached. Interior geometry, window frames and player controls continue to use the current camera. Fewer particles, pedestrians and wake segments reduce work on distant objects. Room lighting stays baked. A change in furniture can invalidate the sun map. On phones, Medium gathers bloom at a quarter of each screen dimension and samples it once per pixel. Medium keeps its reflection probe, High refreshes it on light or weather changes and the lower tiers skip it.
 
 The apartment clips the visible window span through open doorways before drawing the waterfront. In B1, concrete columns mask fully covered objects. Pearl's opaque body panels also mask enclosed parts when all panels are closed. A moving door, hood or hatch restores those parts immediately. Mirrors and picking use their own view of the full car.
+
+On phones with GPU timing support, Auto samples the whole frame asynchronously about seven times a second during active use. It protects resolution during moderate CPU slowdowns and reacts earlier to sustained GPU load. Severe slowdowns still trigger the safety limit. The performance panel separates CPU submission time from GPU time when available.
 
 Auto checks the last 90 active frame times twice a second. After sustained pressure (2.5 seconds over 21 ms mean or 32 ms p95) it drops a single tier. A steady capped 30 Hz cadence is exempt. Recovery requires 12 seconds of headroom at full resolution, plus a 22-second recovery hold after a downgrade. Auto can rise one tier above its hardware estimate, subject to floating-point framebuffer support. Loading, idle, hidden tabs, reading and resume warm-up are excluded. The phone renderer targets 60 FPS during interaction and rests at 30 FPS when idle. Actual rates depend on the GPU and browser. The 3D experience requires WebGL 2.
 
@@ -74,7 +80,7 @@ Run `npm ci` and `npx playwright install chromium`, then `npm run profile`. The 
 
 For walking hitches run `PROFILE_WALK=1 PROFILE_GPU=1 PROFILE_CPU=4 PROFILE_DEVICE=phone PROFILE_QUALITY=ultra-low npm run profile`. This compares first and repeat visits to the kitchen, refrigerator, glass and bathroom. It waits 1.1 seconds at the desk before standing. Times measure CPU submission in milliseconds under Chrome throttling, including any driver stalls. The fixed camera traces do not measure display FPS. `over` counts steps above 16.67 ms and `programs` reports the net change in linked programs.
 
-After the first desk frame, idle tasks build the seated character and reflected player head in stages, then prepare shelf geometry, shaders and vertex buffers. A camera turn finishes any visible actor in time for the first pose. Movement can interrupt preparation, so an immediate turn may still cost more than a repeat visit. Ultra-low uses a 256² vanity at up to 20 Hz in motion and a 96 × 192 cabinet mirror. Low uses 320² and 128 × 256. Exposing new glass overrides the refresh limit. The refrigerator light is local to the appliance.
+While materials decode, the app builds the skyline and river. After the first desk frame, idle tasks build the seated character and reflected player head in stages, then prepare shelf geometry, shaders and vertex buffers. A camera turn finishes any visible actor in time for the first pose. Movement can interrupt preparation, so an immediate turn may still cost more than a repeat visit. Ultra-low uses a 256² vanity at up to 20 Hz in motion and a 96 × 192 cabinet mirror. Low uses 320² and 128 × 256. Distant mirrors refresh less frequently and simplify facial detail when the reflection is small. Exposing new glass overrides the refresh limit. The refrigerator light is local to the appliance.
 
 Set `PROFILE_DETAIL=1` to identify the largest meshes or `PROFILE_SHOTS=/tmp/apartment` to save comparison screenshots. On a computer with Chrome and WebGL timer queries, `PROFILE_GPU=1` also samples GPU time. This excludes browser compositing and input latency. To compare against another checkout with its dependencies installed, run `npm run profile -- ../other-checkout`.
 

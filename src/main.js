@@ -1,4 +1,5 @@
 import { createApartmentFrame, createEnvironment } from './apartmentFrame.js'
+import { createSkyline, prepareSkyline } from './skyline.js'
 import { watchContext } from './contextRecovery.js'
 import { loading } from './loading.js'
 import { createGarage } from './garage.js'
@@ -21,6 +22,7 @@ import { createComputer, loadPortfolio } from './computer.js'
 import { createDesk } from './desk.js'
 import { createDeskLift } from './bedroomDesk.js'
 import { disposeRooms } from './disposeRooms.js'
+import { timer } from './gpuTimer.js'
 import { frameBudget } from './frameBudget.js'
 import { bindDisplayClock, displays } from './displays.js'
 import { setupControls } from './controls.js'
@@ -61,7 +63,7 @@ async function start() {
   const portfolio = loadPortfolio(touch)
   let fraction = 0, built = 0
   function report() {
-    loading.step(built < 20 ? 'Setting up the apartment' : 'Finishing materials', 10+built+Math.round(30*fraction))
+    loading.step(built < 20 ? 'Setting up the apartment' : 'Building the waterfront', 10+built+Math.round(30*fraction))
   }
   loading.step('Setting up the apartment', 10)
   const surfaces = loadSurfaces(renderer, done => { fraction = done; report() })
@@ -80,15 +82,16 @@ async function start() {
   const desk = createDesk(scene, textures)
   textures.bindMain(desk.screen.material)
   built = 20
-  report()
-  await surfaces
-  await loading.stage('Building the waterfront', 62)
+  await loading.stage('Building the waterfront', 30 + Math.round(30*fraction))
   const outdoorScene = new THREE.Scene()
   const renderWindow = createWindowPass(renderer, scene, outdoorScene)
   const exterior = new THREE.Group()
   exterior.name = 'Hudson'
   outdoorScene.add(exterior)
-  const environment = createEnvironment(scene, exterior, touch, clock, renderer)
+  const skyline = prepareSkyline(exterior, touch)
+  await surfaces
+  loading.step('Building the waterfront', 62)
+  const environment = createEnvironment(scene, touch, clock, createSkyline(exterior, renderer, touch, skyline))
   await loading.stage('Furnishing the rooms', 74)
   const fixtures = createFixtures()
   const obstacles = createInterior(scene, clock, pocket, fixtures, bedroomPocket)
@@ -161,7 +164,7 @@ async function start() {
   const frames = createFrameClock(touch)
   const budget = frameBudget()
   const overlay = document.getElementById('showPerformance')
-  let stats, disposed = false
+  let stats, gpu, disposed = false, nextSample = 0
   async function showStats() {
     if (!overlay.checked) {
       stats?.dispose()
@@ -193,6 +196,7 @@ async function start() {
     if (view.width !== w || view.height !== h) renderer.setSize(w, h, false)
   }
   quality.select.addEventListener('change', () => {
+    resetTimer()
     resolution.restart()
     budget.reset()
     bufferPending = true
@@ -226,7 +230,13 @@ async function start() {
         prepareFace:companion.prepareFace, prepareCompanion:companion.prepare,
       })
   }
+  function resetTimer() {
+    gpu?.dispose()
+    gpu = undefined
+    nextSample = 0
+  }
   function resetClocks() {
+    resetTimer()
     frames.reset()
     resolution.reset()
     budget.reset()
@@ -244,6 +254,7 @@ async function start() {
     scene, outdoorScene, garage, loading,
     pause() {
       renderer.setAnimationLoop(null)
+      resetTimer()
       warm?.dispose()
       stats?.dispose()
       stats = null
@@ -270,6 +281,7 @@ async function start() {
     if (elapsed === null) return
     const paused = computer.zoomed || frames.idle
     if (paused !== pausedSampling) {
+      resetTimer()
       if (!paused) resolution.reset()
       pausedSampling = paused
     }
@@ -281,6 +293,14 @@ async function start() {
     }
     const dt = Math.min(0.085, elapsed)
     stats?.begin()
+    // Measure all scene passes together. Use the same timer for telemetry
+    // and Auto so simultaneous TIME_ELAPSED queries can never overlap.
+    let gpuMs
+    if ((stats || (touch && quality.automatic && !paused)) && now >= nextSample) {
+      gpu ??= timer(renderer.getContext())
+      gpuMs = gpu.start()
+      nextSample = now + 145
+    }
     // Intentionally skipped frames say nothing about GPU load.
     if (bufferPending) sizeBuffer()
     else if (!paused) {
@@ -291,7 +311,7 @@ async function start() {
         mirror.invalidate()
         resolution.reset()
         sizeBuffer()
-      } else if (resolution.sample(elapsed,quality.value,game.interacting)) sizeBuffer()
+      } else if (resolution.sample(elapsed,quality.value,game.interacting,gpuMs)) sizeBuffer()
     }
     if (!downstairs) quality.constrain(budget.constrained)
     const low = quality.tier <= 1
@@ -303,14 +323,14 @@ async function start() {
       const avatar = player(camera,game.state,garageTime,dt,garage.scene)
       garage.draw(camera,avatar)
       sound.update(game.state,null,now*.001,time)
-      stats?.end(now)
-      return
+    } else {
+      time += dt
+      apartmentFrame(now, dt, time)
+      warm.schedule()
+      computer.project(width, height)
     }
-    time += dt
-    apartmentFrame(now, dt, time)
-    warm.schedule()
-    computer.project(width, height)
-    stats?.end(now)
+    const gpuTime = gpu?.stop()
+    stats?.end(now, gpuTime)
   }
   draw(performance.now())
   if (!context.lost && !garage.busy && !garage.active) loading.finish()
@@ -320,6 +340,7 @@ async function start() {
     // A bfcache entry can be resumed with the same WebGL context.
     if (event.persisted || disposed) return
     disposed = true
+    resetTimer()
     context.dispose()
     warm.dispose()
     renderer.setAnimationLoop(null)

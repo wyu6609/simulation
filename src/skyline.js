@@ -14,7 +14,9 @@ import { createBoatTraffic } from './boats.js'
 const RIVER = -(2 + 37 * 3.2)
 const SUN = 0.308
 
-export function createSkyline(scene, renderer, mobile) {
+// The shoreline atlas is only needed by the plaza and station. Build
+// everything else while the texture workers finish transcoding it.
+export function prepareSkyline(scene, mobile) {
   const sky = {
     resolution: { value: new THREE.Vector2() },
     noiseMap: { value: weatherNoise() },
@@ -40,8 +42,14 @@ export function createSkyline(scene, renderer, mobile) {
   const surroundings = new THREE.Group()
   const buildings = []
   scene.userData.buildings = buildings
+  const newport = createNewport(sky, RIVER, buildings)
+  return { sky, city, capture, boats, flights, surroundings, buildings, newport }
+}
+
+export function createSkyline(scene, renderer, mobile, prepared = prepareSkyline(scene, mobile)) {
+  const { sky, city, capture, boats, flights, surroundings, buildings, newport } = prepared
   surroundings.add(
-    createNewport(sky, RIVER, buildings),
+    newport,
     createEsplanade(sky, RIVER, buildings, mobile),
     createPromenadeCrowd(sky, RIVER, buildings, mobile),
   )

@@ -409,6 +409,19 @@ kbd {
   background: #ccc5de;
   box-shadow: 0 2px #88839e;
 }
+/* One way back to the desk at a time. Preserve the control bar's height
+   when Desk View was its only button so the utility buttons stay put. */
+#rest.desk:not([hidden]) ~ #controls #pose {
+  display: none;
+}
+@media (any-pointer: coarse), (max-width: 360px) {
+  #rest.desk:not([hidden]) ~ #controls nav {
+    visibility: hidden;
+  }
+  #rest.desk:not([hidden]) ~ #controls #pose {
+    display: flex;
+  }
+}
 #rest.pickup {
   top: min(76%, calc(100% - var(--bottom) - 117px));
 }

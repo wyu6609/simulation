@@ -121,18 +121,33 @@ export function createPicker(random = Math.random) {
   }
 }
 
-const delay = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000))
-
 export function createRemarks(caption, sound) {
   const pick = createPicker()
-  let queue = Promise.resolve()
-  async function speak([file, duration, first, ...rest]) {
+  let queue = Promise.resolve(), session = 0, cancelDelay
+
+  function clear() {
+    caption.hidden = true
+    caption.textContent = ''
+  }
+  function delay(seconds) {
+    return new Promise(resolve => {
+      const timer = setTimeout(resolve, seconds * 1000)
+      cancelDelay = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+    })
+  }
+
+  async function speak([file, duration, first, ...rest], ticket) {
+    if (ticket !== session) return
     caption.textContent = first[1]
     caption.hidden = false
     async function subtitles() {
       let previous = 0
       for (const [time, words] of rest) {
         await delay(time - previous)
+        if (ticket !== session) return
         caption.textContent = words
         previous = time
       }
@@ -141,15 +156,30 @@ export function createRemarks(caption, sound) {
     // Start the cue clock on playback, even if the download was slow.
     // Muted and unsupported browsers get the same full line as text.
     let cues
-    await sound.say(file, () => { cues = subtitles() })
+    await sound.say(file, () => {
+      if (ticket === session) cues = subtitles()
+    })
+    if (ticket !== session) return
     await (cues ?? subtitles())
-    caption.hidden = true
-    caption.textContent = ''
+    if (ticket === session) {
+      cancelDelay = null
+      clear()
+    }
   }
-  // Speech belongs to the player. Walking away never cancels a punchline.
-  return seat => {
-    const line = pick(seat)
-    queue = queue.then(() => speak(line))
+  function request(seat) {
+    const ticket = session, line = pick(seat)
+    queue = queue.then(() => speak(line, ticket))
     return queue
   }
+  // A desk exit can interrupt a pending download, a spoken line or a
+  // queued remark. Old callbacks must never overwrite a new visit.
+  request.cancel = () => {
+    session++
+    queue = Promise.resolve()
+    cancelDelay?.()
+    cancelDelay = null
+    clear()
+    sound.stopRemark()
+  }
+  return request
 }

@@ -178,3 +178,17 @@ test('pixel budget can fall while moving but only regains detail after input set
   play(state,60,2)
   assert.equal(state.quality,.92)
 })
+
+test('GPU pressure can lower resolution earlier without penalizing a CPU-bound phone',()=>{
+  function run(hz,ms) {
+    const s = createResolution(true)
+    for(let i=0;i<Math.ceil(hz*2.2);i++) s.sample(1/hz,'medium',true,i%8===0 ? ms : undefined)
+    return s.quality
+  }
+  assert.equal(run(55,18),.91)
+  assert.equal(run(55,undefined),1)
+  assert.equal(run(42,4),1)
+  assert.equal(run(42,undefined),.91)
+  assert.equal(run(30,24),1)
+  assert.ok(run(18,4)<1)
+})

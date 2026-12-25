@@ -36,6 +36,31 @@ function bounds(x, y, z, endX, endY, endZ) {
   return new T.Box3(new T.Vector3(x, y, z), new T.Vector3(endX, endY, endZ))
 }
 
+test('only identical static passes reuse room ranges, including after a mirror or shadow bake', t => {
+  const { look, apply, camera, scene } = room()
+  const geometry = scene.getObjectByName('Apartment').geometry
+  const writes = t.mock.method(geometry, 'setDrawRange').mock
+  look(0, 2.8, 0)
+  assert.ok(writes.callCount() > 0)
+  writes.resetCalls()
+  apply(camera)
+  assert.equal(writes.callCount(), 0)
+  camera.fov += 2
+  camera.updateProjectionMatrix()
+  apply(camera)
+  assert.ok(writes.callCount() > 0)
+  const range = { ...geometry.drawRange }
+  apply(camera, true)
+  assert.equal(geometry.drawRange.count, Infinity)
+  apply(camera)
+  assert.deepEqual(geometry.drawRange, range)
+  apply(camera, false, true)
+  writes.resetCalls()
+  apply(camera)
+  assert.ok(writes.callCount() > 0)
+  assert.deepEqual(geometry.drawRange, range)
+})
+
 test('only boxes entirely hidden by the desk surface can be skipped', () => {
   const eye = new T.Vector3(deskChair.x, 1.229, deskChair.z - seatedEyeOffset)
   const under = bounds(-0.12, 0, 0.22, 0.12, 0.5, 0.55)

@@ -86,3 +86,32 @@ test('several cats on one ray keep the same nearest pet and sorted intersections
   assert.equal(hits[0].object.parent, roots[1])
   assert.equal(hits.at(-1).object.parent, roots[0])
 })
+
+test('meowing retains precise rigid picking, while arbitrary position edits still fall back', () => {
+  const cat = createCats(new THREE.Scene()).cats[0]
+  const mesh = cat.root.getObjectByProperty('isSkinnedMesh', true)
+  const original = mesh.getVertexPosition
+  let skinned = 0
+  mesh.getVertexPosition = function (index, point) {
+    skinned++
+    return original.call(this, index, point)
+  }
+  cat.meow(.5)
+  for (const [time, dt] of [[1, .15], [2, 1]]) {
+    cat.update(time, dt)
+    cat.root.updateMatrixWorld(true)
+    const center = mesh.skeleton.bones[1].getWorldPosition(new THREE.Vector3())
+    const ray = aim(center, new THREE.Vector3(.3, .1, .54))
+    assert.ok(compare(mesh, ray).length)
+    skinned = 0
+    mesh.raycast(ray, [])
+    assert.equal(skinned, 0, 'a known jaw edit stays on the rigid path')
+  }
+  mesh.geometry.attributes.position.needsUpdate = true
+  cat.meow(.5)
+  cat.update(3, .15)
+  cat.root.updateMatrixWorld(true)
+  const head = mesh.skeleton.bones[1].getWorldPosition(new THREE.Vector3())
+  mesh.raycast(aim(head, new THREE.Vector3(.3, .1, .54)), [])
+  assert.ok(skinned > 0, 'a jaw edit must not mask a previous unrelated change')
+})

@@ -78,35 +78,47 @@ export function furCards(add, bone, paint, surface, region) {
   const { position, normal } = surface.attributes
   const row = (surface.parameters?.radialSegments ?? surface.userData.grids[region === 'chest' ? 1 : 0].width) + 1
   const points = [], normals = [], indices = []
-  const sample = i => new THREE.Vector3().fromBufferAttribute(position, i)
-  function card(i, tangent, sweep, length) {
-    const n = new THREE.Vector3().fromBufferAttribute(normal, i)
-    const root = sample(i).addScaledVector(n, -0.19)
-    const tip = root.clone().addScaledVector(n, length).add(sweep)
-    const first = points.length / 3
-    for (const [p, side] of [[root, -1], [root, 1], [tip, 0.8], [tip, -0.8]]) {
-      points.push(...p.clone().addScaledVector(tangent, side).toArray())
-      normals.push(n.x, n.y, n.z)
-    }
-    // The cupped pinnae and tufts share one double-sided material.
-    for (const k of [0, 1, 2, 0, 2, 3]) indices.push(first + k)
+  const n = new THREE.Vector3(), root = new THREE.Vector3(), tip = new THREE.Vector3()
+  const tangent = new THREE.Vector3(), sweep = new THREE.Vector3()
+  function corner(p, side) {
+    points.push(p.x + tangent.x * side, p.y + tangent.y * side, p.z + tangent.z * side)
+    normals.push(n.x, n.y, n.z)
   }
-  const along = (i, step, size) => sample(i + step).sub(sample(i - step)).setLength(size)
+  function card(i, length) {
+    n.fromBufferAttribute(normal, i)
+    root.fromBufferAttribute(position, i).addScaledVector(n, -0.19)
+    tip.copy(root).addScaledVector(n, length).add(sweep)
+    const first = points.length / 3
+    corner(root, -1)
+    corner(root, 1)
+    corner(tip, 0.8)
+    corner(tip, -0.8)
+    indices.push(first, first + 1, first + 2, first, first + 2, first + 3)
+  }
+  function along(i, step, size) {
+    tangent.fromBufferAttribute(position, i + step)
+      .sub(root.fromBufferAttribute(position, i - step)).setLength(size)
+  }
   if (region === 'ear') {
+    sweep.set(0, 0.5, 0.1)
     for (const side of [7, 21]) for (let y = 1; y <= 15; y++) {
       const i = y * row + side
-      card(i, along(i, row, 0.62), new THREE.Vector3(0, 0.5, 0.1), 0.55)
+      along(i, row, 0.62)
+      card(i, 0.55)
     }
   } else if (region === 'chest') {
+    sweep.set(0, -0.08, -1.35)
     for (let j = 11; j <= 17; j++) for (let x = -6 + j % 2; x <= 6; x += 2) {
       const i = surface.userData.grids[1].offset + j * row + (x + row - 1) % (row-1)
-      card(i, along(i, 1, 1.24), new THREE.Vector3(0, -0.08, -1.35), 0.86)
+      along(i, 1, 1.24)
+      card(i, 0.86)
     }
   } else {
+    sweep.set(0, 0, -1.98)
     for (let i = 0; i < 16; i += 2) {
       const angle = i * Math.PI / 8
-      card(i + 17, new THREE.Vector3(Math.cos(angle), -Math.sin(angle), 0).multiplyScalar(.72),
-        new THREE.Vector3(0, 0, -1.98), 0.57)
+      tangent.set(Math.cos(angle), -Math.sin(angle), 0).multiplyScalar(.72)
+      card(i + 17, 0.57)
     }
   }
   const geo = new THREE.BufferGeometry()

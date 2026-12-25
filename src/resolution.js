@@ -48,18 +48,26 @@ export function createFrameClock(touch = false) {
 // Use sustained frame times, not a single expensive frame (e.g. first
 // mirror visit). Ignore the period immediately following a resize or resume.
 export function createResolution(touch) {
-  let percent = 100
+  let percent = 100, samples, busy, cool
   let warmup, frames, elapsed, fast, slow, headroom, quiet
   function reset() {
+    samples = busy = cool = 0
     warmup = 0.45
     frames = elapsed = fast = slow = headroom = quiet = 0
   }
   reset()
-  function sample(dt, preset = 'medium', interacting = false) {
+  function sample(dt, preset = 'medium', interacting = false, gpuMs) {
     if (dt <= 0) return false
     if (warmup > 0) {
       warmup -= dt
       return false
+    }
+    // Count fresh asynchronous results only. Evenly fast frames with
+    // infrequent CPU hiccups do not justify softening the whole image.
+    if (touch && Number.isFinite(gpuMs) && gpuMs > 0) {
+      samples++
+      if (gpuMs > 16.7) busy++
+      if (gpuMs < 9) cool++
     }
     frames++
     if (dt < .021) headroom++
@@ -75,13 +83,15 @@ export function createResolution(touch) {
     // evidence of faster frames before spending resolution on a 60 Hz
     // target. Idle and portfolio-reader frames never enter this sampler.
     const active60 = headroom >= 4 || fps > 34
-    frames = elapsed = headroom = 0
-    fast = fps > (touch ? 57 : 51) ? fast + 1 : 0
+    const gpuBound = samples >= 3 && busy*3 >= samples*2
+    const cpuBound = samples >= 3 && cool*4 >= samples*3
+    frames = elapsed = headroom = samples = busy = cool = 0
+    fast = !gpuBound && fps > (touch ? 57 : 51) ? fast + 1 : 0
     let next = percent
     if (slow >= 8 || fps < (touch ? 28 : 25)) {
       const floor = touch ? (preset === 'low' || preset === 'ultra-low' ? 58 : 68) : 82
       if (percent > floor) next = Math.max(floor, percent - (touch ? 16 : 9))
-    } else if (touch && active60 && fps < (preset==='high' ? 46 : 53)) {
+    } else if (touch && active60 && !cpuBound && fps < (gpuBound ? 57 : preset==='high' ? 46 : 53)) {
       const floor = preset==='high' ? 88 : preset==='medium' ? 82 : 76
       if (percent > floor) next = Math.max(floor,percent-9)
     } else if (fast >= 2 && quiet >= .35) {

@@ -37,20 +37,29 @@ function distantIndex(triangles, spheres, solidCount) {
   return new THREE.Uint16BufferAttribute(ids, 1)
 }
 
+function matches(attribute, samples) {
+  if (!attribute || attribute.count !== samples.length) return false
+  const { array, itemSize } = attribute
+  for (let i = 0; i < samples.length; i++) {
+    if (samples[i] !== array[i * itemSize]) return false
+  }
+  return true
+}
+
 // The four coats have different vertex data but the same topology. Share
 // the immutable element buffers within this scene when the layouts agree.
 export function catIndices() {
   let full, distant, skinIndex, skinWeight
   return (triangles, spheres, joints, solidCount) => {
-    if (!full || triangles.length !== full.count || triangles.some((v, i) => v !== full.array[i])) {
-      full = new THREE.Uint16BufferAttribute(triangles, 1)
+    if (!matches(full, triangles)) {
+      full = new THREE.BufferAttribute(triangles, 1)
       distant = distantIndex(triangles, spheres, solidCount)
     }
     // All vertices are rigid. The pose lives in the skeleton, independent
     // of these read-only bindings. Keep a private layout if a rig diverges.
-    if (!skinIndex || joints.length !== skinIndex.count || joints.some((v, i) => v !== skinIndex.getX(i))) {
-      skinIndex = new THREE.Uint8BufferAttribute(new Uint8Array(joints.length * 4), 4)
-      skinWeight = new THREE.Uint8BufferAttribute(new Uint8Array(joints.length * 4), 4, true)
+    if (!matches(skinIndex, joints)) {
+      skinIndex = new THREE.BufferAttribute(new Uint8Array(joints.length * 4), 4)
+      skinWeight = new THREE.BufferAttribute(new Uint8Array(joints.length * 4), 4, true)
       for (let i = 0; i < joints.length; i++) {
         skinIndex.array[4 * i] = joints[i]
         skinWeight.array[4 * i] = 255

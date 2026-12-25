@@ -5,7 +5,7 @@ import { facingCloset, layout } from '../src/entryLayout.js'
 import { bed, bedroom, bedroomDesk, bedside } from '../src/bedroomLayout.js'
 import { createInterior } from '../src/interior.js'
 import { tubTravel } from '../src/tub.js'
-import { advanceGait, atCouch, atFrontDoor, deskChair, movePlayer, nearbyRest, restSpots, steer, stepLength, walkSpeed } from '../src/navigation.js'
+import { advanceGait, atCouch, atFrontDoor, deskChair, deskPrompt, movePlayer, nearbyRest, restSpots, steer, stepLength, walkSpeed } from '../src/navigation.js'
 import { hammockPost } from '../src/hammocks.js'
 
 const apartment = new THREE.Scene()
@@ -109,6 +109,18 @@ test('the bedroom desktop spans the standing desk footprint at standing height',
     const [top] = down.intersectObject(furniture)
     assert.ok(top && Math.abs(top.point.y - 1.1) < 0.001)
   }
+})
+
+test('the desk chair offers a seat up close and from the aisle when facing it', () => {
+  const { x, z } = deskChair
+  for (const [dx, dz] of [[0.6,0], [-0.6,0], [0,0.6], [0,-0.6]]) {
+    assert.equal(nearbyRest({ x:x+dx, z:z+dz, yaw:Math.PI }), deskPrompt)
+  }
+  assert.equal(nearbyRest({ x, z:z+1.25, yaw:0 }), deskPrompt)
+  assert.equal(nearbyRest({ x, z:z+1.25, yaw:Math.PI }), null)
+  assert.equal(nearbyRest({ x, z:z+1.5, yaw:0 }), null)
+  for (const yaw of [1.63,2.12]) assert.equal(nearbyRest({ ...spawn(), yaw }), null)
+  assert.equal(nearbyRest({ ...spawn(), yaw:0.92 }), deskPrompt)
 })
 
 test('the couch action only appears near the cushions and facing the seat', () => {

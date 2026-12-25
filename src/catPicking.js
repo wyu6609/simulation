@@ -1,5 +1,38 @@
 import * as THREE from 'three'
 
+// Parametric sheets run in contiguous rows. Short, ordered ranges let a
+// head hit skip the whiskers and most rows, without changing face indices.
+export function appendCatRanges(parts, bone, start, shape, count, jaw) {
+  const chunk = 128 * 3
+  if (!jaw && (count <= chunk || !shape.userData.grids)) {
+    if (!shape.boundingBox) shape.computeBoundingBox()
+    parts.push({ bone, start, count, bounds: shape.boundingBox })
+    return
+  }
+  const index = shape.index.array, position = shape.attributes.position
+  const point = new THREE.Vector3()
+  for (let i = 0; i < count; i += chunk) {
+    const end = Math.min(count, i + chunk)
+    let first = Infinity, last = -Infinity
+    for (let k = i; k < end; k++) {
+      first = Math.min(first, index[k])
+      last = Math.max(last, index[k])
+    }
+    const bounds = new THREE.Box3()
+    for (let k = first; k <= last; k++) bounds.expandByPoint(point.fromBufferAttribute(position, k))
+    // Linear jaw morphs stay between their rounded end points.
+    if (jaw) {
+      for (const { k, y, z, dy, dz } of jaw) {
+        const vertex = (k - 1) / 3
+        if (vertex < first) continue
+        if (vertex > last) break
+        bounds.expandByPoint(point.set(position.getX(vertex), Math.fround(y + dy), Math.fround(z + dz)))
+      }
+    }
+    parts.push({ bone, start: start + i, count: end - i, bounds })
+  }
+}
+
 // The rig packs multiple shapes into one draw, but every shape has one
 // rigid bone. Reject its entire index range when the ray misses its posed
 // box. Use the original index/vertex arrays and Three's triangle tests so
@@ -61,5 +94,15 @@ export function installCatPicking(mesh, parts) {
       picker.raycast(raycaster, hits)
     }
     for (let i = first; i < hits.length; i++) hits[i].object = mesh
+  }
+  // Both extremes of the jaw are included in the prepared head box.
+  // Accept only this known edit. A prior external change leaves the
+  // version check mismatched and still falls back to the general raycast.
+  const positions = rigid[0]
+  return () => {
+    const attribute = positions.attribute
+    const trusted = attribute.version === positions.version
+    attribute.needsUpdate = true
+    if (trusted) positions.version = attribute.version
   }
 }

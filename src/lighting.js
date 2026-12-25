@@ -45,11 +45,16 @@ export function lightApartment(scene, renderer, compact, fixtures) {
   const floor = scene.getObjectByName('Walnut floor').material
   const spill = installRoomLight(structure, floor)
   const indirect = installBounce(scene)
-  let revision = -1
+  let revision = -1, lastDay, lastNight, lastOvercast
   return function update({ day, night, clouds, fog, rain, snow }) {
     // The static shadow map already projects the desk and individual window
     // frames. The floor catches that light directly, including in moonlight.
     const overcast = Math.max(fog, clouds, rain, snow)
+    indirect.contacts?.()
+    if (revision === fixtures.revision && day === lastDay && night === lastNight && overcast === lastOvercast) return
+    lastDay = day
+    lastNight = night
+    lastOvercast = overcast
     if (revision !== fixtures.revision) {
       revision = fixtures.revision
       spill.set(+fixtures.isOn('reading'), +fixtures.isOn('bedLeft'), +fixtures.isOn('bedRight'))

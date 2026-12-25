@@ -1,11 +1,9 @@
 import * as THREE from 'three'
 import { bathroomDoorX } from './pocket.js'
-
 import { activeInterval, mirrorBudget } from './renderTiers.js'
 export { mirrorBudget }
 
 const x = 7.246, y = 1.635, z = 5.87, halfWidth = 0.605, halfHeight = 0.55
-
 
 const bounds = new THREE.Box3(
   new THREE.Vector3(x, y - halfHeight, z - halfWidth),
@@ -148,8 +146,14 @@ export function createMirror(scene, touch, pocket, fixtures) {
   function reserveCabinetPass(now, newFace, swinging, eye) {
     const { share, moving: movingInterval, idle } = mirrorBudget(scene.userData.tier, touch, scene.userData.constrained)
     if (!newFace && now >= lastCabinet && lastCabinet !== -Infinity) {
-      // From the kitchen the edge-on pane is only a few pixels wide.
-      const interval = share && !swinging ? (eye.x < 3.45 ? 4 * idle : idle) : activeInterval
+      // Through the hall the side pane is almost edge-on. Share its
+      // refreshes with the vanity, but keep a swinging door responsive.
+      let interval = activeInterval
+      if (share && !swinging) {
+        interval = idle
+        if (eye.x < 3.45) interval *= 4
+        else if (eye.x < bathroomDoorX && touch && scene.userData.tier <= 2) interval *= 2
+      }
       if (now - lastCabinet < interval) return false
       if (share && surface.visible &&
           (!covered() || (lastPass <= lastCabinet && now - lastPass >= movingInterval))) return false
@@ -171,8 +175,20 @@ export function createMirror(scene, touch, pocket, fixtures) {
         !renderer.shadowMap?.needsUpdate) {
       const moving = lastEye.distanceToSquared(eye) >= 1e-10 || (orientation && !lastRotation.equals(orientation))
       if (share) {
-        const interval = moving ? movingInterval : idle
-        if (lastCabinet === now || now - lastPass < (eye.x < 3.45 ? 3 * interval : interval)) return false
+        let interval = moving ? movingInterval : idle
+        // In the hall the reflected head is at least 4.5 m away. A
+        // straight approach moves the image very little. Reuse it for an
+        // extra beat, but follow lateral motion, head turns and newly
+        // exposed texels at the normal cadence.
+        if (eye.x < 3.45) interval *= 3
+        else if (touch && scene.userData.tier <= 2 && moving &&
+            eye.x < bathroomDoorX && lastEye.x < bathroomDoorX &&
+            Math.abs(eye.z - lastEye.z) < .012 && Math.abs(eye.y - lastEye.y) < .012 &&
+            Math.abs(eye.x - lastEye.x) < .14 &&
+            (!orientation || Math.abs(orientation.dot(lastRotation)) > .9999)) {
+          interval = Math.min(idle, 2 * movingInterval)
+        }
+        if (lastCabinet === now || now - lastPass < interval) return false
       } else if (!moving && now - lastPass < activeInterval) return false
     }
     // If a turn exposes uncached texels, expand the guard for this refresh.
@@ -187,6 +203,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
     target.scissor.copy(viewport)
     target.scissorTest = viewport.z < size || viewport.w < size
     alignReflection(reflected, eye, target)
+    reflected.userData.distantPortrait = touch && scene.userData.tier <= 2 && eye.x < bathroomDoorX
     // Reflected sight lines can reach past the main camera's field of view.
     prepare?.(reflected, renderer.shadowMap?.needsUpdate, true)
     const previous = renderer.getRenderTarget()

@@ -126,3 +126,34 @@ test('GPU sampling falls back without timing support and never waits on a pendin
   gpu.start()
   assert.equal(gpu.stop(), undefined)
 })
+
+test('GPU timing reuses a query and never counts a stale result as a fresh sample',()=>{
+  let available = false, created = 0, deleted = 0, reads = 0, active = false
+  const gpu = timer({
+    getExtension:()=>({TIME_ELAPSED_EXT:4}),isContextLost:()=>false,
+    QUERY_RESULT_AVAILABLE:1,QUERY_RESULT:2,
+    getParameter:()=>false,
+    getQueryParameter(q,key) {
+      if(key===1) return available
+      reads++
+      return 17e6
+    },
+    createQuery:()=>++created,
+    deleteQuery(){deleted++},
+    beginQuery(){assert.ok(!active);active=true},
+    endQuery(){assert.ok(active);active=false},
+  })
+  assert.equal(gpu.start(),undefined)
+  gpu.stop()
+  assert.equal(gpu.start(),undefined)
+  assert.equal(reads,0)
+  available = true
+  assert.equal(gpu.start(),17)
+  gpu.stop()
+  available = false
+  assert.equal(gpu.start(),undefined)
+  assert.equal(gpu.stop(),17)
+  gpu.dispose()
+  assert.equal(created,1)
+  assert.equal(deleted,1)
+})

@@ -108,3 +108,28 @@ test('mobile Medium keeps close cat poses and retires both index buffers after a
     assert.equal(retired,4)
   }
 })
+
+test('hidden travel and deferred distant poses catch up on the first visible frame', () => {
+  const visible = pets(), hidden = pets()
+  const camera = new THREE.Vector3(8, 1, 8)
+  for (const id of [0, 2]) {
+    const a = visible[id], b = hidden[id]
+    const bones = rig(b).skeleton.bones
+    const prior = bones[0].position.clone()
+    b.root.visible = false
+    for (let frame = 1; frame <= 120; frame++) {
+      for (const cat of [a, b]) cat.update(frame / 60, 1 / 60, camera, false, true)
+      assert.deepEqual(a.root.position, b.root.position)
+    }
+    assert.deepEqual(bones[0].position, prior, 'the hidden torso was left alone')
+    b.root.visible = true
+    // Resting rigs can skip this sample on Medium. Roaming rigs
+    // can reappear in reflections before the next simulation tick.
+    if (id === 0) for (const cat of [a, b]) cat.update(2.01, .01, camera, false, true)
+    for (const cat of [a, b]) cat.root.updateMatrixWorld(true)
+    const expected = rig(a).skeleton.bones
+    for (let i = 0; i < bones.length; i++) {
+      assert.deepEqual(bones[i].matrixWorld, expected[i].matrixWorld, 'pose on first exposure')
+    }
+  }
+})

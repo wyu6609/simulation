@@ -61,22 +61,21 @@ export function irisTextures() {
   const pixels = coats.map(() => new Uint8Array(n*n*4))
   const tint = coats.map(coat => rgb(coat.eyes))
   const pupils = [4.12, 4.83, 5.84, 4.27]
+  const narrowest = Math.min(...pupils)
   const dark = rgb(0x151413),
     glint = rgb(0xffffff)
   const tone = new T.Color()
+  function write(data, k) {
+    data[k] = Math.min(255, 255 * tone.r)
+    data[k + 1] = Math.min(255, 255 * tone.g)
+    data[k + 2] = Math.min(255, 255 * tone.b)
+    data[k + 3] = 255
+  }
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const x = 30 * (i / n - 0.5),
         y = 30 * (j / n - 0.5)
-      const angle = Math.atan2(y, x)
-      const r = Math.hypot(x, y)
-      const fibers =
-        0.93 +
-        0.052 * cos(64 * angle + sin(r * 1.55)) +
-        0.047 * cos(109 * angle + r) +
-        0.04 * cos(23 * angle + 0.5 * r)
-      const brightness = fibers * (1.23 - 0.52 * smooth(y, -4, 8))
-      const rim = smooth(r, 7.82, 10.72)
+      const r = sqrt(x*x + y*y)
       // The same high window is reflected in both corneas. A soft upper
       // reflection sits behind the two much smaller, sharper catchlights.
       const shine =
@@ -85,19 +84,31 @@ export function irisTextures() {
         0.064 * gaussian((x - 2.2) / 6) * gaussian((y - 4.22) / 2.7) +
         0.12 * gaussian((x + 4.8) / 0.99) * gaussian((y + 3.3) / 0.84)
       const k = 4 * (j * n + i)
+      // Outside the limbus or inside the narrowest pupil all four eyes
+      // have the same dark base and glint. Shade and encode it just once.
+      const vertical = (y / 8.85) ** 2
+      if (r >= 10.72 || (x / narrowest) ** 2 + vertical <= .937 ** 2) {
+        tone.copy(dark).lerp(glint, Math.min(1,shine)).convertLinearToSRGB()
+        for (const data of pixels) write(data, k)
+        continue
+      }
+      const angle = Math.atan2(y, x)
+      const fibers =
+        0.93 +
+        0.052 * cos(64 * angle + sin(r * 1.55)) +
+        0.047 * cos(109 * angle + r) +
+        0.04 * cos(23 * angle + 0.5 * r)
+      const brightness = fibers * (1.23 - 0.52 * smooth(y, -4, 8))
+      const rim = smooth(r, 7.82, 10.72)
       for(let c=0;c<coats.length;c++) {
-        const opening = Math.hypot(x / pupils[c], y / 8.85)
+        const opening = sqrt((x / pupils[c]) ** 2 + vertical)
         tone.copy(tint[c])
           .multiplyScalar(brightness * (0.73 + 0.27 * smooth(opening, 0.82, 1.44)))
           .lerp(dark, rim)
           .lerp(dark, 1 - smooth(opening, 0.937, 1))
           .lerp(glint, Math.min(1,shine))
           .convertLinearToSRGB()
-        const data = pixels[c]
-        data[k] = Math.min(255, 255 * tone.r)
-        data[k + 1] = Math.min(255, 255 * tone.g)
-        data[k + 2] = Math.min(255, 255 * tone.b)
-        data[k + 3] = 255
+        write(pixels[c], k)
       }
     }
   return pixels.map(data => {
@@ -119,7 +130,7 @@ function batch(pivot = [0, 0, 0]) {
   const grids = []
   const solid = new T.Color()
 
-  function sheet(n, m, point, paint, tile = 0) {
+  function sheet(n, m, point, paint, project) {
     const varying = typeof paint === 'function'
     if (!varying) solid.set(paint)
     grids.push({ start:idx.length, count:6*n*m, offset:pos.length/3, width:n, height:m, sheet:true })
@@ -133,12 +144,11 @@ function batch(pivot = [0, 0, 0]) {
         const { r, g, b } = color.isColor ? color : rgb(color)
         tint.push(r, g, b)
         pos.push(x - pivot[0], y - pivot[1], z - pivot[2])
-        if (typeof tile === 'function') uv.push(...tile(x, y, z))
-        else uv.push(tile * (u + 0.012 * sin(16 * v + 8 * u)), tile * v * 0.5)
+        if (project) uv.push(...project(x, y, z))
         if (j < m && i < n) idx.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2)
       }
   }
-  function oval([x, y, z], [a, b, c], paint, n = 16, tile = 1) {
+  function oval([x, y, z], [a, b, c], paint, n = 16) {
     sheet(
       n,
       n / 2,
@@ -148,9 +158,9 @@ function batch(pivot = [0, 0, 0]) {
         return [x + a * cos(t) * cos(h), y + b * sin(h), z + c * sin(t) * cos(h)]
       },
       paint,
-      tile,
     )
   }
+  const sample = new T.Vector3(), xyz = []
   function strand(points, radius, paint, steps = 12, sides = 6) {
     const line = new T.CatmullRomCurve3(points.map((v) => new T.Vector3(...v)))
     const frames = line.computeFrenetFrames(steps, false)
@@ -161,24 +171,24 @@ function batch(pivot = [0, 0, 0]) {
       (u, v) => {
         const i = Math.round(v * steps)
         const r = typeof radius === 'function' ? radius(v) : radius
-        return centers[i]
-          .clone()
+        return sample.copy(centers[i])
           .addScaledVector(frames.normals[i], r * cos(tau * u))
           .addScaledVector(frames.binormals[i], r * sin(tau * u))
-          .toArray()
+          .toArray(xyz)
       },
       paint,
-      sides > 8 ? 2 : 0,
     )
   }
-  function finish() {
+  function finish(normals = true) {
     const geo = new T.BufferGeometry()
     geo.userData.grids = grids
     geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
     geo.setAttribute('color', new T.Float32BufferAttribute(tint, 3))
-    geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+    // Only the separately textured eyes use UVs. Fur grain is sampled
+    // from the bone-local position in the coat shader.
+    if (uv.length) geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
     geo.setIndex(idx)
-    geo.computeVertexNormals()
+    if (normals) geo.computeVertexNormals()
     return geo
   }
   return { sheet, oval, strand, finish }
@@ -201,9 +211,11 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
   const rand = () => (state = Math.imul(state, 16807) >>> 0) / 4294967296
   const chest = batch()
   const head = batch()
+  // Each sample is copied into the batch before the next point is shaded.
+  const sample = new T.Color()
+  const cheekHighlight = rgb(plain ? 0xbaaa96 : 0xf1d6b5)
   function color(level = 1, bib = 0, dark = 0) {
-    return slate
-      .clone()
+    return sample.copy(slate)
       .lerp(umber, dark * coat.stripes)
       .lerp(white, bib)
       .multiplyScalar(level)
@@ -231,8 +243,8 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
     const angle = (v-.5)*PI
     const r = cos(angle)
     return [-49 + 155*sin(angle), 78 + 75*sin(tau*u)*r, [80,72,70,75][index]*cos(tau*u)*r]
-  },brindle,5)
-  chest.oval([69, 86, 0], [76, 84, 67], collar, 40, 4)
+  },brindle)
+  chest.oval([69, 86, 0], [76, 84, 67], collar, 40)
   // Keep the ruff wispy on its profile. Each tapered tuft is batched with
   // its root instead of drawing layers of transparent hair cards.
   for (let i = 0; i < 64; i++) {
@@ -250,7 +262,7 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
       collar(x, y, z).multiplyScalar(0.81 + 0.35 * rand()),
     )
   }
-  const ruff = chest.finish()
+  const ruff = chest.finish(false) // compute once after shaping the neck
   const p = ruff.attributes.position
   for (let i=ruff.userData.grids[1].offset;i<p.count;i++) {
     // Taper the back of the neck away from the skull as the head turns.
@@ -352,15 +364,12 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
       gaussian((a - eyeGap + width + 1 + (y + 1) * 0.32) / 2.8) * gaussian((y + 3.2) / 5.1)
     tint.lerp(umber, 0.72 * tear)
     if (index > 0)
-      tint.lerp(rgb(plain ? 0xbaaa96 : 0xf1d6b5), front * (0.52 * cheekLight + 0.22 * browLight))
+      tint.lerp(cheekHighlight, front * (0.52 * cheekLight + 0.22 * browLight))
     return tint
   }
   const skullU = 80,
     skullV = 52
-  head.sheet(skullU, skullV, skullPoint, mask, (x, y, z) => [
-    (z * (1 + 0.29 * sin(0.047 * y)) + 0.16 * x) / 42,
-    (y + 0.012 * z * z - 0.12 * x) / 42,
-  ])
+  head.sheet(skullU, skullV, skullPoint, mask)
   for (let i = 0; i < 104;) {
     const s = i % 2 ? 1 : -1
     const [x, y, z] = skullPoint(0.5 + s * (0.105 + 0.235 * rand()), 0.195 + 0.48 * rand())
@@ -410,16 +419,17 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
       const cup = 18 * rim - 26 * Math.max(0, rim) ** 4
       return [9 - 15 * v + (cup - 8 * w) * r, 12 + h * v + 3.4 * w * r, s * a]
     }
+    const earTone = rgb(index === 0 ? 0xb38079 : 0xd6998e), pink = new T.Color()
     function pinnaColor(x, y, z, u, v) {
       const rim = abs(u - 0.5)
       const inside =
         (1 - smooth(rim, 0.119, 0.185)) * smooth(v, 0.065, 0.34) * (1 - smooth(v, 0.8, 0.985))
-      const pink = rgb(index === 0 ? 0xb38079 : 0xd6998e).multiplyScalar(
+      pink.copy(earTone).multiplyScalar(
         0.15 + 0.56 * v + 0.15 * sin(24 * u + 3 * v),
       )
       return color(0.73 + 0.21 * v, 0.07 * gaussian((rim - 0.17) / 0.026)).lerp(pink, inside)
     }
-    ear.sheet(28, 18, pinna, pinnaColor, 1.7)
+    ear.sheet(28, 18, pinna, pinnaColor)
     for (let i = 0; i < 72; i++) {
       const side = i % 3 ? -1 : 1
       const v = 0.25 + rand() * 0.63
@@ -451,6 +461,7 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
     side: T.DoubleSide,
   })
   const eyes = batch()
+  const limbus = rgb(0x352c28), glint = rgb(0xffffff)
   const cant = [1.12, 1.46, 1.21, 1.23][index]
   for (const s of [-1, 1]) {
     eyes.sheet(
@@ -466,14 +477,14 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
       (x, y, z, u, v) => {
         const edge = Math.min(v, 0.78 * (1 - v), 1.4 * u, 1.1 * (1 - u))
         const shade = 1 - 0.37 * smooth(v, 0.59, 0.96)
-        return rgb(0x352c28)
-          .lerp(rgb(0xffffff), smooth(edge, 0.02, 0.096))
+        return sample.copy(limbus)
+          .lerp(glint, smooth(edge, 0.02, 0.096))
           .multiplyScalar(shade)
       },
       (x, y, z) => [0.5 + (z - s * (eyeGap - 0.36)) / 30, 0.5 + (y - 1.6) / 30],
     )
   }
-  const iris = new T.Mesh(eyes.finish(),eyeMaterial)
+  const iris = new T.Mesh(eyes.finish(false),eyeMaterial)
   const vertices = iris.geometry.attributes.position
   const closed = vertices.clone()
   for (let i = 0; i < vertices.count; i++) {
@@ -495,6 +506,7 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
   // down to reveal the tongue while the paired whisker pads stay in place.
   const lipY = (z) => -30.7 - 1.55 * sin(abs(z) * 0.18) - 0.045 * abs(z)
   const lips = batch([60, -31, 0])
+  const lip = rgb(0x26151b), tongueTone = rgb(0xe08487)
   lips.sheet(
     28,
     14,
@@ -506,11 +518,11 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
     },
     (x, y, z, u, v) => {
       const tongue = gaussian(z / 7.4) * gaussian((v - 0.78) / 0.148)
-      return rgb(0x26151b).lerp(rgb(0xe08487), tongue)
+      return sample.copy(lip).lerp(tongueTone, tongue)
     },
   )
   rig.add(mouth, null, fit(lips.finish(),faceSize))
-  const leather = rgb(plain ? 0x986459 : 0xed999a)
+  const leather = rgb(plain ? 0x986459 : 0xed999a), nostrilTone = rgb(0x422725)
   head.sheet(
     28,
     14,
@@ -525,10 +537,9 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
     (x, y, z, u, v) => {
       const nostril =
         gaussian((abs(z) - 5.94) / 1.65) * gaussian((y + 18 + 0.4 * (abs(z) - 5.7)) / 1.03)
-      return leather
-        .clone()
+      return sample.copy(leather)
         .multiplyScalar(0.42 + 0.55 * v - 0.16 * gaussian(z / 1.1))
-        .lerp(rgb(0x422725), Math.min(1, 1.7 * nostril))
+        .lerp(nostrilTone, Math.min(1, 1.7 * nostril))
     },
   )
   const onFace = (y, z, lift = 0.38) => [profile(y, z) + lift, y, z]
@@ -582,28 +593,26 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
   // Blend the lower face into a meowing pose. Move the cheeks with the
   // jaw and pull the lips apart to reveal the mouth behind them.
   const skin = face.attributes.position
-  const meow = skin.clone()
+  const changes = []
   for (let i = 0; i < (skullU + 1) * (skullV + 1); i++) {
     const x = skin.getX(i),
       y = skin.getY(i),
       z = skin.getZ(i)
+    if (x <= 10 || y >= -31) continue
     const jaw = smooth(x, 10, 35) * smooth(-y, 31, 38) * gaussian(z / 24)
     const inset =
       smooth(x, 20, 36) * smooth(-y, 31, 34) * gaussian((y + 34.7) / 4.5) * gaussian(z / 17)
-    meow.setXYZ(i, x - 2.6 * jaw - 9 * inset, y - 9 * jaw, z)
+    // Fit rotates the face a quarter turn, taking local X into Z.
+    // Round the two endpoints exactly as the Float32 positions do.
+    const closedY = Math.fround(y * faceSize), closedZ = Math.fround(x * faceSize)
+    const dy = Math.fround(y - 9 * jaw) * faceSize - closedY
+    const dz = Math.fround(x - 2.6 * jaw - 9 * inset) * faceSize - closedZ
+    if (abs(dy) + abs(dz) > .0001) changes.push({ k:i*3+1, y:closedY, z:closedZ, dy, dz })
   }
-  // Only the lower rows of the skull move. Patching that slice on an
-  // actual meow keeps picking accurate without a second full-body morph.
-  const offset = rig.add(skull,null,fit(face,faceSize))
-  const changes = []
-  for (let k=0; k<(skullU+1)*(skullV+1); k++) {
-    const y = skin.getY(k), z = skin.getZ(k)
-    const dy = meow.getY(k)*faceSize - y
-    const dz = meow.getX(k)*faceSize - z
-    if (abs(dy)+abs(dz)>.0001) changes.push({k:k*3+1,y,z,dy,dz})
-  }
+  fit(face, faceSize)
+  const offset = rig.add(skull,null,face,changes)
   let previous = 0
-  return (time, closed, jaw, position) => {
+  return (time, closed, jaw, position, markJaw) => {
     iris.morphTargetInfluences[0] = closed
     irisMap.repeat.y = 1 - .95 * closed
     irisMap.offset.set(.022*sin(time*.83)+.013*sin(time*1.7),.013*cos(time*.64)+.38*closed)
@@ -617,6 +626,6 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
     }
     position.clearUpdateRanges()
     position.addUpdateRange(start + changes[0].k,changes.at(-1).k-changes[0].k+2)
-    position.needsUpdate = true
+    markJaw()
   }
 }

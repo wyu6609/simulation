@@ -722,7 +722,12 @@ function* makePassengerHead(matte) {
     [105, 16, 65, 110],
     [107, 1, 86, 89],
   ]
+  // Each ring shares one profile, and the eye and lip projections also
+  // ask for the same section twice. Keep just the most recent sample.
+  let lastY, lastSection
   function section(y) {
+    if (y === lastY) return lastSection
+    lastY = y
     let i = 1
     while (i < profile.length - 1 && profile[i][0] < y) i++
     const a = profile[i - 1],
@@ -731,7 +736,7 @@ function* makePassengerHead(matte) {
     // A monotone cubic between samples avoids visible plane changes
     // along the cheek, jaw and brow without adding any new triangles.
     const c = profile[Math.max(0,i-2)], d = profile[Math.min(profile.length-1,i+1)]
-    return [1,2,3].map(j => {
+    lastSection = [1,2,3].map(j => {
       const slope = (p,q) => 2*p*q / (p+q)
       const h = b[0]-a[0], sec = (b[j]-a[j])/h
       const prev = c===a ? sec : (a[j]-c[j])/(a[0]-c[0])
@@ -740,6 +745,7 @@ function* makePassengerHead(matte) {
       const n = next*sec>0 ? h*slope(sec,next) : 0
       return mix(a[j],b[j],t*t*(3-2*t))+t*(1-t)*((1-t)*m-t*n)
     })
+    return lastSection
   }
   const bell = (x, scale) => exp(-((x / scale) ** 2))
   function contour(y, angle) {
@@ -891,9 +897,9 @@ function* makePassengerHead(matte) {
         closed.push(face(y, z, 0.7)[0] + points[i] - top[0], y + points[i + 1] - top[1], z)
       }
     }
+    yield
   }
 
-  yield
   // A soft lip line curves with the small smile when she looks up.
   function mouth(u, v, jaw, rounded, grin, annoyed) {
     const z = (u - 0.5) * (46.5 + 5.8 * jaw - 16 * rounded + 5.8 * grin - 2.5 * annoyed)

@@ -72,3 +72,53 @@ test('a second seat waits for actual playback to finish even after the caption c
   await next
   assert.ok(caption.hidden)
 })
+
+test('leaving the desk clears muted cues immediately and drops queued remarks', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const caption = { hidden: true }
+  let starts = 0
+  const speak = createRemarks(caption, { say() { starts++ }, stopRemark() {} })
+  const first = speak('desk'), queued = speak('desk')
+  await Promise.resolve()
+  await Promise.resolve()
+  assert.ok(caption.textContent)
+  speak.cancel()
+  assert.ok(caption.hidden)
+  assert.equal(caption.textContent, '')
+  await Promise.all([first, queued])
+  t.mock.timers.tick(12000)
+  assert.equal(starts, 1)
+  assert.equal(caption.textContent, '')
+})
+
+test('a delayed desk voice cannot restart captions or clear a later visit', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const caption = { hidden: true }, voices = []
+  let stops = 0
+  const speak = createRemarks(caption, {
+    say(file, start) { return new Promise(end => voices.push({ start, end })) },
+    stopRemark() { stops++ },
+  })
+  const old = speak('desk')
+  await Promise.resolve()
+  speak.cancel()
+  assert.equal(stops, 1)
+  const current = speak('desk')
+  await Promise.resolve()
+  const visible = caption.textContent
+  assert.ok(visible)
+  voices[0].start()
+  voices[0].end()
+  await old
+  t.mock.timers.tick(15000)
+  await Promise.resolve()
+  assert.equal(caption.textContent, visible)
+  assert.equal(caption.hidden, false)
+  voices[1].start()
+  speak.cancel()
+  voices[1].end()
+  await current
+  t.mock.timers.tick(15000)
+  assert.ok(caption.hidden)
+  assert.equal(caption.textContent, '')
+})

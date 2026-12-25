@@ -1,6 +1,7 @@
 // Adapted from William Yu's Pearl Garage driver for the apartment mirror.
 // https://github.com/wyu6609/pearl-garage/blob/main/src/model/driverHead.js
 import * as T from 'three'
+import { distantGrid, finishSurface } from '../companionLod.js'
 
 // Sculpt in millimetres relative to the bridge of the nose. The meshes
 // share a vertex colour palette so even tiny details batch by finish.
@@ -18,9 +19,13 @@ export function* makeDriverHead() {
   const scratch = new T.Color()
   const skin = 0xd99e7e
   const batches = new Map()
+  const distant = []
   function sheet(nx, ny, point, color, finish = 'matte') {
     if (!batches.has(finish)) batches.set(finish, { points: [], colors: [], ids: [] })
     const { points, colors, ids } = batches.get(finish)
+    // Build a second index range for a small distant portrait. Sample
+    // the original surface, preserving normals, colors and the seam.
+    if (finish === 'matte') distantGrid(distant, points.length / 3, nx, ny, nx >= 16 ? 2 : 1, ny >= 16 ? 2 : 1)
     for (let j = 0; j <= ny; j++) {
       for (let i = 0; i <= nx; i++) {
         const k = points.length / 3
@@ -334,16 +339,24 @@ export function* makeDriverHead() {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(points, 3))
     geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-    geo.setIndex(ids)
     geo.scale(0.001, 0.001, 0.001)
-    geo.computeVertexNormals()
+    finishSurface(geo, ids, finish === 'matte' ? distant : ids)
     const mat = new T.MeshStandardMaterial({
       vertexColors: true,
       side: T.DoubleSide,
       ...properties[finish],
     })
     if (finish === 'eyes') head.userData.blink = blinkController(geo.attributes.position, closed)
-    head.add(new T.Mesh(geo, mat))
+    const mesh = new T.Mesh(geo, mat)
+    if (finish === 'matte') {
+      // Keep sharp glasses, eyes and mouth, omit subpixel hair wisps.
+      const full = ids.length, small = distant.length
+      mesh.onBeforeRender = (_, scene, camera) => {
+        if (camera.userData.distantPortrait) geo.setDrawRange(full, small)
+        else geo.setDrawRange(0, full)
+      }
+    }
+    head.add(mesh)
   }
   return head
 }

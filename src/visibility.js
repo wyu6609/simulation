@@ -238,6 +238,8 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const shoreView = new THREE.Matrix4(), shoreEye = new THREE.Vector3()
   let shoreCount = -1
   const vp = new THREE.Matrix4()
+  const staticView = new THREE.Matrix4(), staticEye = new THREE.Vector3()
+  let staticFlags = -1
   const eye = new THREE.Vector3()
   const inView = box => frustum.intersectsBox(box) && !belowDesk(eye, box, frustum)
   // Filter whole batches and their smaller draw ranges with the same
@@ -286,7 +288,17 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     if (closet) closet.visible = !inBedroom && (!inBathroom || throughBath) &&
       (x >= 3.4 || z >= layout.kitchenBack) && frustum.intersectsBox(closetBounds)
     const deskInView = baking || (lounge && loungeView(workstation))
-    for (const { mesh, trim } of shared) {
+    // Each pass leaves its static draw ranges on the meshes. An unchanged
+    // stationary camera can reuse them. A mirror, door, shadow bake, resize
+    // or even a small change in the view invalidates this one-entry cache.
+    const flags = +baking | (+reflected << 1) | (+throughBedroom << 2) | (+throughBath << 3)
+    const changed = flags !== staticFlags || !staticView.equals(vp) || !staticEye.equals(eye)
+    if (changed) {
+      staticView.copy(vp)
+      staticEye.copy(eye)
+      staticFlags = flags
+    }
+    if (changed) for (const { mesh, trim } of shared) {
       if (baking) mesh.geometry.setDrawRange(0, Infinity)
       const visible = baking || trim(inView)
       if (mesh !== structure) mesh.visible = visible
@@ -316,7 +328,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
         (roomVisible && (nearby || frustum.intersectsBox(box)))
     }
     const seeStation = !inBedroom && (!inBathroom || throughBath) && (x >= 3.35 || z >= layout.kitchenBack || throughFoyer)
-    for (const mesh of groups) {
+    if (changed) for (const mesh of groups) {
       const inBath = mesh === bathroom || mesh === trays
       const visible = mesh === station ? seeStation : mesh === bedroomMesh ? seeBed : inBath ? seeBath : lounge
       const test = inBath ? (inBathroom ? inView : bathroomView) :

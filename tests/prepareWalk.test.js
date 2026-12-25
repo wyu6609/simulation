@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Group, Scene, Mesh, BoxGeometry } from 'three'
 import { prepareWalk, primeWaterfront } from '../src/prepareWalk.js'
 
-function fixture(tier, options) {
+function fixture(tier, options, parallel = false) {
   const room = new Scene(), river = new Scene(), hudson = new Group()
   hudson.name = 'Hudson'
   river.add(hudson)
@@ -19,6 +19,7 @@ function fixture(tier, options) {
   const calls = []
   let ready = true, target = null
   const renderer = {
+    extensions:{has: () => parallel},
     getRenderTarget: () => target,
     setRenderTarget(value) { target = value },
     compile(root, camera, scene) {
@@ -156,4 +157,23 @@ test('idle actor uploads share geometry, never draw, and leave live visibility, 
   assert.equal(actor.visible,false)
   assert.equal(renderer.getRenderTarget(),null)
   assert.ok(renderer.info.autoReset && renderer.shadowMap.needsUpdate)
+})
+
+test('idle binding discovery only visits linked shaders and skips retired handles', t => {
+  let next
+  t.mock.method(globalThis,'setTimeout',fn=>{next=fn;return fn})
+  const {warm,renderer} = fixture(2, {primed:true}, true)
+  const visited = []
+  const program = (name, ready) => ({program:{}, isReady:()=>ready, getUniforms:()=>visited.push(name)})
+  const done = program('linked',true), gone = program('lost',true), pending = program('pending',false)
+  gone.program = undefined
+  renderer.properties = {get: currentProgram => ({currentProgram})}
+  renderer.compile = () => new Set([done,gone,pending])
+  warm.schedule()
+  while(next){
+    const job = next
+    next = null
+    job({timeRemaining:()=>0})
+  }
+  assert.deepEqual(visited,['linked'])
 })

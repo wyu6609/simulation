@@ -195,10 +195,12 @@ export function installBounce(scene) {
       `)
     })
   }
-  return (sun,day,night,overcast,fixtures) => {
+  const update = (sun,day,night,overcast,fixtures) => {
     sunlight.copy(sun).multiplyScalar((.17+.06*day-.15*night)*(1-.48*overcast))
     artificial.set(fixtures.isOn('kitchen') ? .11+.08*night : 0,
       fixtures.isOn('reading') ? .16+.05*night : 0,.23)
-    slings?.()
   }
+  // Cat contact changes independently of weather and wall switches.
+  update.contacts = slings
+  return update
 }

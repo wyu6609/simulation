@@ -6,6 +6,7 @@ export const stepLength = 0.52
 export const walkSpeed = 2.15
 export const deskChair = { x: 0.015, z: 1.455, w: 0.6, d: 0.58 }
 export const seatedEyeOffset = 0.195
+export const deskPrompt = { id: 'desk', label: 'Sit at desk' }
 
 // Small glances turn only the head. A larger turn swivels the seat
 // and the player's hips together around the fixed column.
@@ -55,14 +56,20 @@ export const restSpots = {
   },
 }
 
-function facingTarget({ x, z, yaw }, tx, tz) {
+function facingTarget({ x, z, yaw }, tx, tz, alignment = 0.45) {
   const dx = tx - x, dz = tz - z
   const distance = Math.hypot(dx, dz)
-  return distance < 1.37 && -Math.sin(yaw) * dx - Math.cos(yaw) * dz > 0.45 * distance
+  return distance < 1.37 && -Math.sin(yaw) * dx - Math.cos(yaw) * dz > alignment * distance
 }
 
 export function nearbyRest(player) {
   const { x, z } = player
+  // Within a step of the swivel chair the seat is often below the
+  // screen. Farther out, require a look toward it from the open aisle.
+  const dx = x - deskChair.x, dz = z - deskChair.z
+  const distanceSq = dx * dx + dz * dz
+  if (distanceSq < 0.82 ** 2 || (dz >= -deskChair.d / 2 && distanceSq < 1.37 ** 2 &&
+      facingTarget(player, deskChair.x, deskChair.z, 0.8))) return deskPrompt
   if (atCouch(player)) return restSpots.couch
   if (x > 0 && x < 2.2 && z > 3.2 && z < 4.78 && facingTarget(player, 0.806, 4.579))
     return restSpots.stool

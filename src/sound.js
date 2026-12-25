@@ -278,13 +278,14 @@ export function createSound() {
   async function say(file, started) {
     if (!audible()) return
     start()
-    remark = new AbortController()
+    const voice = new AbortController()
+    remark = voice
     try {
-      await mixer?.say('remarks/' + file, remark.signal, started)
+      await mixer?.say('remarks/' + file, voice.signal, started)
     } catch {
       // Captions still run when the browser blocks audio.
     } finally {
-      remark = null
+      if (remark === voice) remark = null
     }
   }
   function click() {
@@ -357,6 +358,7 @@ export function createSound() {
   }
   return {
     click, say, meow, update, setListener,
+    stopRemark() { remark?.abort() },
     // B1 shares the input-unlocked context and follows the same mute and
     // document visibility settings as footsteps and apartment ambience.
     get audioContext() {

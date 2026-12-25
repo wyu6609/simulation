@@ -1,11 +1,9 @@
 import * as THREE from 'three'
 import { prepareTransforms } from './sceneTransforms.js'
-import { createSkyline } from './skyline.js'
 import { createWeather } from './weather.js'
 import { createPrecipitation } from './precipitation.js'
 
-export function createEnvironment(scene, exterior, touch, clock, renderer) {
-  const sky = createSkyline(exterior, renderer, touch)
+export function createEnvironment(scene, touch, clock, sky) {
   // Particles can pass right outside the glass, inside the distant camera's
   // near clip. Keep them in the room pass but cull with the same windows.
   const weatherLayer = new THREE.Group()
@@ -18,10 +16,11 @@ export function createEnvironment(scene, exterior, touch, clock, renderer) {
   })
   const outside = { ...getWeather() }
   const factors = ['day', 'dusk', 'night', 'clouds', 'wind', 'windSpeed', 'fog', 'rain', 'snow']
-  let last
+  let last, settled = false
   return function update(time, dt, covered = false, windowVisible = true) {
     const target = getWeather()
     if (last !== target) {
+      settled = false
       last = target
       const status =
         target.source === 'offline'
@@ -30,8 +29,20 @@ export function createEnvironment(scene, exterior, touch, clock, renderer) {
       clock.update()
       document.querySelector('#weather').textContent = status
     }
-    const blend = 1 - Math.exp(-dt * 1.65)
-    for (const key of factors) outside[key] += (target[key] - outside[key]) * blend
+    // Snap imperceptible tails of the weather transition. Stable light
+    // values can reuse the same room uniforms. Wind and time still advance.
+    if (!settled) {
+      const blend = 1 - Math.exp(-dt * 1.65)
+      settled = true
+      for (const key of factors) {
+        const delta = target[key] - outside[key]
+        if (Math.abs(delta) < 1e-6) outside[key] = target[key]
+        else {
+          outside[key] += delta * blend
+          settled = false
+        }
+      }
+    }
     if (covered) return outside
     sky(time, dt, outside, windowVisible)
     precipitate(time, outside)

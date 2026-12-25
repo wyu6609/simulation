@@ -23,6 +23,21 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
   const idle = globalThis.requestIdleCallback
   let done = false, pending = null, linear, staging, hidden
   const seen = new Set(), proxies = []
+  // WebGLRenderer.compile links the shaders, but Three defers uniform and
+  // attribute discovery to the first use. Do that work between idle jobs
+  // only for finished links. Synchronous drivers keep their normal path.
+  const parallel = renderer.extensions?.has('KHR_parallel_shader_compile')
+  const linked = new Set(), queued = new WeakSet()
+  function prepareBindings() {
+    for (const p of linked) {
+      if (!p.program) linked.delete(p)
+      else if (p.isReady()) {
+        linked.delete(p)
+        p.getUniforms()
+        break
+      }
+    }
+  }
 
   function* jobs() {
     yield fridge.prepare
@@ -68,7 +83,14 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
     const previous = renderer.getRenderTarget()
     try {
       if (texture) renderer.setRenderTarget(linear ??= scratchTarget())
-      renderer.compile(root, camera, scene)
+      const materials = renderer.compile(root, camera, scene)
+      if (parallel && materials) for (const material of materials) {
+        const p = renderer.properties.get(material).currentProgram
+        if (p?.isReady && p.getUniforms && !queued.has(p)) {
+          queued.add(p)
+          linked.add(p)
+        }
+      }
     } finally {
       if (texture) renderer.setRenderTarget(previous)
     }
@@ -124,6 +146,7 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
     if (done || !available()) return
     const start = performance.now()
     do {
+      if (linked.size) prepareBindings()
       const job = queue.next()
       if (job.done) return dispose()
       job.value()
@@ -142,6 +165,7 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
     }
     queue.return()
     proxies.length = 0
+    linked.clear()
     seen.clear()
     hidden?.dispose()
     staging?.clear()

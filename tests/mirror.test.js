@@ -335,3 +335,70 @@ test('distant phone reflections reuse a quarter of the texture and restore full 
   assert.ok(look(2.4, 155))
   assert.equal(map.repeat.y, .5)
 })
+
+test('phone vanity reuses a straight hall approach but follows turns, strafes and close motion', () => {
+  for (const [tier, step] of [[0, 50], [2, 34]]) {
+    const { scene, draw, eye, facing } = fixture(true)
+    scene.userData.tier = tier
+    eye.x = 4.15
+    assert.ok(draw(0))
+    eye.x += .05
+    assert.ok(!draw(step))
+    eye.z += .03
+    assert.ok(draw(step + 1))
+    eye.x += .05
+    assert.ok(!draw(2 * step + 1))
+    facing.setFromAxisAngle(new THREE.Vector3(0, 1, 0), .1)
+    assert.ok(draw(2 * step + 2))
+    eye.x = 4.95
+    assert.ok(draw(3 * step + 2))
+    eye.x += .04
+    assert.ok(draw(4 * step + 2))
+    eye.x += .04
+    assert.ok(draw(5 * step + 2))
+  }
+  const { scene, draw, eye } = fixture(true)
+  scene.userData.tier = 3
+  eye.x = 4
+  assert.ok(draw(0))
+  eye.x += .05
+  assert.ok(draw(34))
+})
+
+test('the distant reflected face shares the original vertices and restores all detail in the bathroom', () => {
+  const { scene, eye, renderer, draw } = fixture(true)
+  const pose = createPlayerBody(scene)
+  pose.prepareHead()
+  const face = scene.getObjectByName('Player head').children[0].children[0]
+  const geometry = face.geometry
+  const full = geometry.drawRange.count
+  let stamp = 0
+  const render = renderer.render
+  renderer.render = (world, camera) => {
+    render()
+    face.onBeforeRender(renderer, scene, camera)
+  }
+  for (const [tier, x, distant] of [[2,4,true],[2,5.2,false],[0,4.4,true],[3,4.4,false]]) {
+    scene.userData.tier = tier
+    eye.x = x
+    assert.ok(draw(stamp += 200))
+    assert.equal(face.geometry,geometry)
+    assert.equal(geometry.drawRange.start,distant ? full : 0)
+    if (distant) assert.ok(geometry.drawRange.count > 0 && geometry.drawRange.count < full / 2)
+    else assert.equal(geometry.drawRange.count,full)
+  }
+  for (const vertex of geometry.index.array) assert.ok(vertex < geometry.attributes.position.count)
+})
+
+test('only the static edge-on medicine cabinet slows down in the hallway', () => {
+  const { scene, mirror, eye } = fixture(true)
+  scene.userData.tier = 2
+  eye.x = 4.5
+  const reserve = (now, swinging = false) => mirror.reserveCabinetPass(now, false, swinging, eye)
+  assert.ok(reserve(0))
+  assert.ok(!reserve(70))
+  assert.ok(reserve(71,true))
+  assert.ok(reserve(205))
+  eye.x = 5.2
+  assert.ok(reserve(275))
+})

@@ -3,7 +3,7 @@ import { fitPearl, irisTextures, pearlCoat } from './pearlCats.js'
 import { hammocks } from './hammocks.js'
 import { islandCat, islandSeat, typingActivity } from './island.js'
 import { createRoamer } from './roaming.js'
-import { installCatPicking } from './catPicking.js'
+import { appendCatRanges, installCatPicking } from './catPicking.js'
 import { catDetail, catIndices } from './catLod.js'
 import { furCards, shadeFur } from './catFur.js'
 
@@ -26,23 +26,21 @@ function buildRig(material, indicesFor, shapes) {
     return j
   }
 
-  function add(bone, paint, shape, keepRows = false) {
+  function add(bone, paint, shape, jaw) {
     const pos = shape.attributes.position
     const offset = vertexCount
     const count = shape.index?.count ?? pos.count
     if (shape instanceof THREE.SphereGeometry) {
       const { widthSegments: width, heightSegments } = shape.parameters
       const height = Math.floor(heightSegments)
-      spheres.push({ start: indexCount, count, offset, width, height, keepRows })
+      spheres.push({ start: indexCount, count, offset, width, height })
     }
     for (const grid of shape.userData.grids ?? []) {
       spheres.push({ ...grid, start:indexCount+grid.start, offset:offset+grid.offset })
     }
-    parts.push({
-      bone: bone.userData.index, start: indexCount, count,
-      bounds: new THREE.Box3().setFromBufferAttribute(pos),
-    })
-    surfaces.push({shape,paint})
+    const joint = bone.userData.index
+    appendCatRanges(parts, joint, indexCount, shape, count, jaw)
+    surfaces.push({ shape, paint, bone: joint, start: indexCount, count })
     indexCount += count
     vertexCount += pos.count
     return offset
@@ -58,8 +56,7 @@ function buildRig(material, indicesFor, shapes) {
     const joints = new Uint8Array(vertexCount)
     let offset = 0
     for (let k=0;k<surfaces.length;k++) {
-      const {shape,paint} = surfaces[k]
-      const {bone,start,count} = parts[k]
+      const {shape, paint, bone, start, count} = surfaces[k]
       const {position,normal,color:tint} = shape.attributes
       const n = position.count, ix = shape.index?.array
       for (let i=0;i<count;i++) triangles[start+i] = offset+(ix ? ix[i] : i)
@@ -125,15 +122,15 @@ function buildRig(material, indicesFor, shapes) {
     mesh.scale.setScalar(0.01)
     // Conservative across all the poses, including an upright tail.
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 18, 0), 56)
-    installCatPicking(mesh, parts)
+    const markJaw = installCatPicking(mesh, parts)
     parent.add(mesh)
-    return { bones, position:geo.attributes.position, setDetail: catDetail(mesh, distant) }
+    return { bones, markJaw, position:geo.attributes.position, setDetail: catDetail(mesh, distant) }
   }
-  return { joint, add, oval, line, fringe, finish }
+  return { joint, add, oval, line, fringe, finish, shapes }
 }
 
 function sculpt(rig, id, irisMap) {
-  const { joint, add, oval, line } = rig
+  const { joint, add, oval, line, shapes } = rig
   const { fur:base, bib, stripes, socks } = coats[id]
   const torso = joint(),
     head = joint(),
@@ -184,8 +181,13 @@ function sculpt(rig, id, irisMap) {
     const bone = joint()
     const color = (x, y, z) => mixFur(x, y, z, -100, Math.max(i === 11 ? .95 : 0,.88*smoothstep(cos((i-z/2.9)*55/12),-.2,.6)))
     const radius = ninja ? 2.42 - i * 0.08 : 2.58 - i * 0.065
-    const band = new THREE.CylinderGeometry(radius - 0.065, radius, 2.9, 16)
-    add(bone, color, band.rotateX(-PI / 2).translate(0, 0, -1.45))
+    const key = 'tail:' + radius
+    if (!shapes.has(key)) {
+      const band = new THREE.CylinderGeometry(radius - 0.065, radius, 2.9, 16)
+      shapes.set(key, band.rotateX(-PI / 2).translate(0, 0, -1.45))
+    }
+    const band = shapes.get(key)
+    add(bone, color, band)
     oval(bone, color, 0, 0, -2.9, radius - 0.06, radius - 0.06, radius, 0, 12)
     rig.fringe(bone, color, band, 'tail')
     tail.push(bone)
@@ -196,8 +198,12 @@ function sculpt(rig, id, irisMap) {
   pattern.forEach((row, y) =>
     [...row].forEach((bit, x) => {
       if (bit === '0') return
-      const pixel = new THREE.BoxGeometry(1.24, 1.24, 1.2)
-      add(heart, x === 1 && y === 1 ? 0xffcaca : 0xff4169, pixel.translate((x - 3) * 1.2, (3 - y) * 1.2, 0))
+      const key = 'heart:' + (y * 7 + x)
+      if (!shapes.has(key)) {
+        const pixel = new THREE.BoxGeometry(1.24, 1.24, 1.2)
+        shapes.set(key, pixel.translate((x - 3) * 1.2, (3 - y) * 1.2, 0))
+      }
+      add(heart, x === 1 && y === 1 ? 0xffcaca : 0xff4169, shapes.get(key))
     }),
   )
   // Keep these in the same skinned draw as the rest of the face.
@@ -389,7 +395,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
   const rig = buildRig(material, shared.indicesFor, shared.shapes)
   const parts = sculpt(rig, id, shared.irises[coats[id].index])
   const { torso, head, ears, lids, legs, tail, heart, mouth, tongue } = parts
-  const { bones, setDetail, position } = rig.finish(root)
+  const { bones, setDetail, position, markJaw } = rig.finish(root)
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.64), id === 2 ? contact : contact.clone())
   shadow.rotation.x = -PI / 2
   shadow.position.y = 0.003
@@ -436,6 +442,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
   }
   function carry() {
     if (held || returning || !grounded) return false
+    finishPose()
     setDetail()
     held = true
     carriedTime = 0
@@ -509,24 +516,23 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     }
     return move ? move(root, dt, love, others) : idle
   }
-  // Visibility is resolved after movement. A mirror or the main camera
-  // can expose a resting cat on this very frame. Complete its pending pose
-  // just before the scene walks that rig, without advancing its gaze twice.
+  // Movement and gaze continue off screen. A mirror or the main camera
+  // can expose a cat this frame, so resolve its latest pose before the
+  // first matrix pass. The roamer reuses one sample until the next tick.
   let pending = null, lastPose = -Infinity, skipped = 0
-  if (!move) {
-    const updateWorld = root.updateMatrixWorld
-    root.updateMatrixWorld = function (force) {
-      if (pending !== null) {
-        const time = pending, t = time + id * 4.41
-        pending = null
-        animate(time, 0, null, t, idle)
-        parts.expression(t, 1 - lids.scale.y, 0, position)
-      }
-      updateWorld.call(this, force)
-    }
+  function finishPose() {
+    if (!pending) return
+    const t = lastPose + id * 4.41
+    animate(lastPose, 0, null, t, pending)
+    parts.expression(t, 1 - lids.scale.y, 0, position, markJaw)
+    pending = null
+  }
+  const updateWorld = root.updateMatrixWorld
+  root.updateMatrixWorld = function (force) {
+    finishPose()
+    updateWorld.call(this, force)
   }
   function update(time, dt = 0, eye, low, balanced) {
-    pending = null
     // Stagger distant resting poses. Keep contact, travel and reactions
     // at input rate, and integrate the full elapsed time for gaze easing.
     if ((low || balanced) && eye && !move && !held && !returning && !lowering && !blend &&
@@ -536,6 +542,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
       skipped += dt
       return
     }
+    pending = null
     lastPose = time
     dt += skipped
     skipped = 0
@@ -551,7 +558,8 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     } else {
       const pose = travel(dt)
       grounded = !move || (root.position.y < 0.05 && !pose.leap)
-      const defer = pose === idle && !root.visible && !blend && !love && !heartLift && meowAge === 1
+      const defer = !root.visible && !returning && !blend && !love && !heartLift &&
+        meowAge === 1 && !pose.scratch && !pose.thanks
       animate(time, dt, eye, t, pose, defer)
       if (defer) {
         setDetail(eye, low, balanced)
@@ -567,7 +575,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     tongue.position.set(0, -4.38 - 0.47 * open, 8.75 + 0.92 * lick)
     tongue.scale.setScalar(Math.max(0.001, lick, 0.39 * open))
     if (blend?.(dt)) blend = null
-    parts.expression(t,1-lids.scale.y,jaw,position)
+    parts.expression(t,1-lids.scale.y,jaw,position,markJaw)
     setDetail(held || love > 0 ? null : eye, low, balanced)
   }
   function animate(time, dt, eye, t, pose, defer = false) {
@@ -630,7 +638,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
       elevation = lerp(elevation, weight * (targetPitch - basePitch), rate)
     }
     if (defer) {
-      pending = time
+      pending = pose
       return
     }
     torso.position.y = lerp(9.1 + 8.65 * walk + 4.86 * sit + bob - bend * 2.2, 13.74, stretch) + 0.19 * breath

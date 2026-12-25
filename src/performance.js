@@ -51,36 +51,7 @@ export function resources(scenes) {
   return { geometry, textures, visible, hidden: objects - visible }
 }
 
-// Only one outstanding sample. Never block presentation waiting for the GPU.
-export function timer(gl) {
-  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2')
-  let query, active = false, ms
-  return {
-    start() {
-      if (!ext || gl.isContextLost()) return
-      if (query) {
-        if (gl.getParameter(ext.GPU_DISJOINT_EXT)) ms = undefined
-        else if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return
-        else ms = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6
-        gl.deleteQuery(query)
-      }
-      query = gl.createQuery()
-      if (query) {
-        gl.beginQuery(ext.TIME_ELAPSED_EXT, query)
-        active = true
-      }
-    },
-    stop() {
-      if (active) gl.endQuery(ext.TIME_ELAPSED_EXT)
-      active = false
-      return ms
-    },
-    dispose() {
-      if (query) gl.deleteQuery(query)
-      query = null
-    },
-  }
-}
+export { timer } from './gpuTimer.js'
 
 export function performancePanel(renderer, scenes, resolution, frames, effects, garage, quality, budget) {
   const panel = document.createElement('div')
@@ -98,7 +69,7 @@ export function performancePanel(renderer, scenes, resolution, frames, effects, 
   const label = document.createTextNode('')
   panel.append(graph, label)
   document.getElementById('game').append(panel)
-  const gpu = timer(renderer.getContext())
+  let began, cpu = 0
   const history = new Float32Array(graph.width)
   const mib = n => (n / 1048576).toFixed(1)
   const priorReset = renderer.info.autoReset
@@ -107,24 +78,23 @@ export function performancePanel(renderer, scenes, resolution, frames, effects, 
   renderer.info.autoReset = false
   return {
     dispose() {
-      gpu.dispose()
       renderer.info.autoReset = priorReset
       panel.remove()
     },
     begin() {
       renderer.info.reset()
-      gpu.start()
+      began = performance.now()
     },
-    end(now) {
-      const ms = gpu.stop()
+    end(now, ms) {
       if (last == null || now - last > 500) {
         start = last = now
         history.fill(0)
-        count = draws = triangles = 0
+        count = cpu = draws = triangles = 0
         return
       }
       history[index++ % history.length] = now - last
       last = now
+      cpu += performance.now() - began
       count++
       draws += renderer.info.render.calls
       triangles += renderer.info.render.triangles
@@ -139,7 +109,8 @@ export function performancePanel(renderer, scenes, resolution, frames, effects, 
       const { geometry, textures, visible, hidden } = memory
       label.data = [
         `Tier ${quality.tier} · ${quality.value} · ${quality.automatic ? 'Auto' : 'Manual'}`,
-        `${Math.round(1000 / dt)} FPS  ${dt.toFixed(1)} ms  GPU ${ms == null ? 'n/a' : ms.toFixed(2)+' ms'}`,
+        `${Math.round(1000 / dt)} FPS  ${dt.toFixed(1)} ms`,
+        `CPU ${(cpu/count).toFixed(2)} ms  GPU ${ms == null ? 'n/a' : ms.toFixed(2)+' ms'}`,
         `Active p95 ${budget.p95 ? budget.p95.toFixed(1)+' ms' : '...'}  DPR ${(width/clientWidth).toFixed(2)}`,
         `${width}×${height}  ${Math.round(resolution.quality * 100)}%  ${frames.idle ? 'Idle' : 'Active'}`,
         `${Math.round(draws/count)} draws  ${Math.round(triangles/count).toLocaleString('en-US')} triangles`,
@@ -147,7 +118,7 @@ export function performancePanel(renderer, scenes, resolution, frames, effects, 
         `Est. MiB  ${mib(geometry)} mesh  ${mib(textures)} textures`,
         `Post  ${mib(effects.bytes())} MiB`,
       ].join('\n')
-      count = draws = triangles = 0
+      count = cpu = draws = triangles = 0
       ctx.clearRect(0, 0, graph.width, graph.height)
       for (let x = 0; x < history.length; x++) {
         const t = history[(index + x) % history.length]

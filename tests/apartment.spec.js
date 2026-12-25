@@ -356,6 +356,59 @@ async function useFurniture(page, mobile, action, yaw) {
   await waitForMonitor(page)
 }
 
+async function useDeskChair(page, mobile) {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await waitForMonitor(page)
+  const pose = page.locator('#pose')
+  const chair = page.getByRole('button', { name:'Sit at desk' })
+  const move = page.locator(mobile ? '#joy' : '#move')
+  const press = button => mobile ? button.tap() : page.keyboard.press('f')
+  await press(pose)
+  await expect(pose).toHaveAccessibleName('Desk View')
+  await expect(chair).toBeHidden()
+  await page.keyboard.press('r')
+  const { width, height } = page.viewportSize()
+  const x = width * 0.8
+  await page.mouse.move(x, height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x - Math.max(590, width) * 0.92 / 3.8, height / 2)
+  await page.mouse.up()
+  await expect(chair).toBeInViewport(ready)
+  await expect(chair).toHaveAttribute('aria-keyshortcuts','F')
+  await expect(pose).toBeHidden()
+  await expect(move).toBeVisible()
+  if (mobile) await expect(page.locator('#fullscreen')).toBeInViewport()
+
+  for (const key of ['s','w']) {
+    await page.keyboard.down(key)
+    try {
+      await expect(key === 's' ? pose : chair).toBeVisible(ready)
+      await expect(key === 's' ? chair : pose).toBeHidden()
+    } finally {
+      await page.keyboard.up(key)
+    }
+  }
+  await press(chair)
+  await expect(chair).toBeHidden()
+  await expect(pose).toBeVisible()
+  await expect(pose).toHaveAccessibleName('Stand up')
+  await expect(move).toBeHidden()
+  // Leave mid-sentence, before a slow audio request or later cue can finish.
+  const caption = page.locator('#remark')
+  await expect(caption).toBeVisible()
+  await press(pose)
+  await expect(move).toBeVisible()
+  await expect(caption).toBeHidden({ timeout: 1000 })
+  await expect(caption).toHaveText('')
+  await page.keyboard.press('e')
+  await expect(caption).toBeVisible()
+  await waitForMonitor(page)
+}
+
+test('the desk chair replaces Desk View nearby and F opens the monitor', async ({ page }) => {
+  await useDeskChair(page, false)
+})
+
 test('F sits on the couch and stands back up, E returns to the desk', async ({ page }) => {
   await useFurniture(page, false, 'Sit on couch', Math.PI / 2)
 })
@@ -439,6 +492,9 @@ test.describe('touch', () => {
     await page.keyboard.press('Escape')
     await expect(reader).toHaveAttribute('aria-pressed', 'false')
     await expect(page.locator('#view')).toBeFocused()
+  })
+  test('tap the desk chair prompt to return to the monitor', async ({ page }) => {
+    await useDeskChair(page, true)
   })
   test('tap to sit on the couch, rotate, stand and return to the desk', async ({ page }) => {
     await useFurniture(page, true, 'Sit on couch', Math.PI / 2)
@@ -595,7 +651,9 @@ test.describe('touch', () => {
     }
     await expect.poll(async () => (await thumbCenter()).x).toBeCloseTo(x, 0)
     await expect.poll(async () => (await thumbCenter()).y).toBeCloseTo(y, 0)
-    await page.locator('#pose').tap()
+    // The two joystick movements can end beside the chair. Only one
+    // desk action should be available at the final camera position.
+    await page.getByRole('button', { name: /^(Desk View|Sit at desk)$/ }).tap()
     await expect(page.locator('#joy')).toBeHidden()
     await waitForMonitor(page)
     await expect

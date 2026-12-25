@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { facingCloset, facingLaundry } from './entryLayout.js'
-import { advanceGait, atFrontDoor, deskChair, deskSwivel, movePlayer, nearbyRest, restSpots, seatedEyeOffset, steer, walkSpeed } from './navigation.js'
+import { advanceGait, atFrontDoor, deskChair, deskPrompt, deskSwivel, movePlayer, nearbyRest, restSpots, seatedEyeOffset, steer, walkSpeed } from './navigation.js'
 import { tubTravel } from './tub.js'
 import { setupFullscreen } from './fullscreen.js'
 import { advanceRest, startRest } from './player/rest.js'
@@ -22,6 +22,7 @@ const restIcons = {
   lift: 'M1 8h18v3H1zM3 11h2v7H3zM15 11h2v7h-2zM6 4l4-4 4 4h-3v3H9V4z',
   lamp: 'M5 2h10l3 9H2zM9 11h2v5h4v2H5v-2h4z',
   door: 'M3 1h14v18h-2V3H5v16H3zM7 5h6v14H7zm1 6v2h2v-2z',
+  desk: 'M6 1h8v7H6zM3 6h2v4h10V6h2v7h-6v2h5v2h-2v2h-2v-2H8v2H6v-2H4v-2h5v-2H3z',
   couch: 'M3 3h14v4h-3v4H6V7H3zM1 8h4v4h10V8h4v8h-2v2h-2v-2H5v2H3v-2H1z',
   stool: 'M3 2h14v4H3zM5 7h2v5h6V7h2v11h-2v-4H7v4H5z',
   toilet: 'M2 2h5v7H2zM2 10h16v2h-2v2h-3v4H5v-4H4v-2H2zM8 7h10v2H8z',
@@ -195,6 +196,7 @@ export function setupControls({
       : apartmentLabel)
   }
   async function enterGarage() {
+    remark.cancel()
     clear()
     prompt = null
     pose.disabled = doorExit.hidden = restButton.hidden = true
@@ -273,6 +275,8 @@ export function setupControls({
       view.focus({ preventScroll: true })
       return
     }
+    // Use the normal desk projection and keep the live monitor session.
+    if (prompt === deskPrompt) return changePose()
     if (prompt?.id === 'cat') {
       if (!carry.pickUp(player, prompt)) return
       clear()
@@ -335,8 +339,10 @@ export function setupControls({
     transition = walking && !reduced.matches
       ? startStand(camera, desk.cushion)
       : null
-    if (walking) computer.stand()
-    else {
+    if (walking) {
+      remark.cancel()
+      computer.stand()
+    } else {
       computer.sit()
       if (!returning) remark('desk')
     }
@@ -606,6 +612,7 @@ export function setupControls({
     if (target !== prompt) {
       prompt = target
       if (target) {
+        restButton.classList.toggle('desk', target === deskPrompt)
         restButton.classList.toggle('pickup', target.id === 'cat')
         restButton.classList.toggle('cabinet', target.id === 'cabinet' || target.id === 'closet' || target.id === 'fridge' || target.id === 'car')
         if (promptLabel.textContent !== target.label) promptLabel.textContent = target.label

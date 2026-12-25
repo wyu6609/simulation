@@ -40,6 +40,10 @@ const server = await createServer({
       if (trips && id.endsWith('/src/controls.js')) {
         return code.replace('async function enterGarage()', 'window.enterB1 = enterGarage; async function enterGarage()')
       }
+      // The fixed-view profiler owns TIME_ELAPSED while it draws each pose.
+      // WebGL forbids a second active timing query in the same context.
+      if (gpu && !walking && id.endsWith('/src/gpuTimer.js'))
+        return 'export function timer() { return {start(){},stop(){},dispose(){}} }'
       if (!id.endsWith('/src/main.js')) return
       return code
         // Scene construction allocates UUIDs. Seed roaming independently
