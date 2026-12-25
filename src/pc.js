@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { texture } from './displays.js'
+import { reduceMotion } from './settings.js'
 
 // All six rotors share one circular texture. Rotating the UVs keeps both
 // the curved blades and their RGB highlights moving in a single draw call.
@@ -53,9 +54,8 @@ function fanBank(b, pc) {
   }
   fans.name = 'PC fans'
   pc.add(fans)
-  const reduced = document.getElementById('reduce')
   return (time) => {
-    if (!reduced.checked) map.rotation = time * 1.24
+    if (!reduceMotion) map.rotation = time * 1.24
   }
 }
 

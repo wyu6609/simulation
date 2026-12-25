@@ -4,6 +4,7 @@ import { tubTravel } from './tub.js'
 import { setupFullscreen } from './fullscreen.js'
 import { advanceRest, startRest } from './player/rest.js'
 import { createRemarks } from './remarks.js'
+import { reduceMotion } from './settings.js'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
 const byId = (id) => document.getElementById(id)
@@ -27,8 +28,7 @@ export function setupControls({
     doorExit = byId('doorExit'),
     joy = byId('joy')
   const manual = byId('manual'),
-    sensitivity = byId('sensitivity'),
-    reduced = byId('reduce')
+    sensitivity = byId('sensitivity')
   const keys = new Set()
   const remark = createRemarks(byId('remark'), sound)
   const seat = { x: 0, y: 1.295, z: 1.63, yaw: 0, pitch: deskPitch }
@@ -64,7 +64,6 @@ export function setupControls({
       return transition
     },
   }
-  reduced.checked = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
   const doors = panels.map(({ pocket, panel, label }) => ({
@@ -137,7 +136,7 @@ export function setupControls({
     if (manual.open || (!resting && (!prompt || restButton.hidden))) return
     clear()
     restButton.hidden = true
-    restMotion = reduced.checked ? null : startRest(camera, resting ?? prompt, !resting, restMotion)
+    restMotion = reduceMotion ? null : startRest(camera, resting ?? prompt, !resting, restMotion)
     if (resting) {
       // Step back into the same clear spot, looking out into the room.
       const interrupted = restMotion && restMotion.start < 0.5
@@ -176,21 +175,21 @@ export function setupControls({
     doorExit.hidden = restButton.hidden = true
     if (walking) computer.stand()
     else {
-      computer.sit(reduced.checked)
+      computer.sit(reduceMotion)
       remark('desk')
     }
-    desk.seat.visible = walking && reduced.checked
+    desk.seat.visible = walking && reduceMotion
     const start = { ...player, z: camera.position.z }
     Object.assign(player, walking ? standing : seat)
     if (walking) player.yaw = lerp(standing.yaw, 1.63, smoothstep(1.3 - camera.aspect, 0, 0.75))
     const fov = camera.fov
     resize(camera.aspect)
     transition = null
-    if (walking && !reduced.checked) {
+    if (walking && !reduceMotion) {
       const diff = player.yaw - start.yaw
       start.yaw = player.yaw - Math.atan2(Math.sin(diff), Math.cos(diff))
       transition = { start, t: 0, fromFov: fov, toFov: camera.fov }
-    } else if (!reduced.checked) {
+    } else if (!reduceMotion) {
       // Cut back to the desk, avoiding a camera path through walls.
       view.animate([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260 })
     }
@@ -351,7 +350,7 @@ export function setupControls({
   function update(dt) {
     if (tub.position.x !== tubTarget) {
       const dx = tubTarget - tub.position.x
-      tub.position.x += reduced.checked ? dx : clamp(dx, -dt * 1.55, dt * 1.55)
+      tub.position.x += reduceMotion ? dx : clamp(dx, -dt * 1.55, dt * 1.55)
     }
     // High polling-rate mice can deliver several events per frame. Test
     // only the most recent hover and always resolve taps at release.
@@ -377,7 +376,7 @@ export function setupControls({
     const busy = !walking || !!transition || !!restMotion || manual.open || !!resting
     let door = null
     for (const { pocket, panel, open, close } of doors) {
-      pocket.update(dt, player, bean, reduced.checked)
+      pocket.update(dt, player, bean, reduceMotion)
       panel.position.z = pocket.offset
       if (!busy && pocket.nearby(player, bean)) door = pocket.open ? close : open
     }
@@ -393,13 +392,13 @@ export function setupControls({
       }
       restButton.hidden = !target
     }
-    const offset = walking && !reduced.checked ? -0.012 * gait.pace * Math.cos(gait.steps * Math.PI * 2) : 0
+    const offset = walking && !reduceMotion ? -0.012 * gait.pace * Math.cos(gait.steps * Math.PI * 2) : 0
     if (restMotion) {
-      if (reduced.checked || advanceRest(restMotion, camera, player, baseFov, dt)) {
+      if (advanceRest(restMotion, camera, player, baseFov, dt)) {
         restMotion = null
         if (resting) remark(resting.id)
       }
-      if (!reduced.checked) return
+      return
     }
     if (transition) {
       const { start, fromFov, toFov } = transition
@@ -432,6 +431,6 @@ export function setupControls({
     }
   }
   resize(view.clientWidth / view.clientHeight)
-  computer.sit(reduced.checked)
+  computer.sit(reduceMotion)
   return { resize, update, state }
 }

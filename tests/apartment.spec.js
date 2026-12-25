@@ -185,10 +185,12 @@ test('only the portfolio origin receives location access on the monitor', async 
 })
 
 test('keyboard movement and drag change the scene, and sitting restores the desk', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
+  // The default skips the cursor sequence without an OS or menu preference.
+  expect(await page.locator('#screenCursor').isHidden()).toBe(true)
   await page.locator('#help').click()
   await expect(page.locator('#manual')).toBeVisible()
-  await page.locator('#reduce').check()
+  await expect(page.getByRole('checkbox', { name: 'Reduce motion' })).toHaveCount(0)
+  await expect(page.locator('#sound')).toBeChecked()
   await page.keyboard.press('Escape')
   const home = await patch(page)
   const screen = page.locator('#monitor')
@@ -363,7 +365,8 @@ test.describe('touch', () => {
     await page.locator('#zoom').tap()
     await expect(page.locator('#zoom')).toHaveAttribute('aria-pressed', 'false')
     await page.locator('#help').tap()
-    await page.locator('#reduce').check()
+    await expect(page.getByRole('checkbox', { name: 'Reduce motion' })).toHaveCount(0)
+    await expect(page.locator('#sensitivity')).toBeVisible()
     await page.getByRole('button', { name: 'Close controls' }).tap()
     await page.locator('#pose').tap()
     await expect(page.locator('#joy')).toBeVisible()

@@ -5,6 +5,7 @@ import { texture } from './displays.js'
 import { hammocks, hammockPost } from './hammocks.js'
 import { addMacBook } from './macbook.js'
 import { addGamingPC } from './pc.js'
+import { reduceMotion } from './settings.js'
 
 // Curve the shell, glass and trim about the same axis. The middle of the panel
 // stays at z=0 and the sides wrap towards the player.
@@ -329,9 +330,8 @@ function mechanicalKeyboard(b, p) {
   const legends = b.label(board, 0, 0.0473, 0, 0.406, 0.14, rgb)
   legends.rotation.x = -Math.PI / 2
   legends.material.alphaMap = mask
-  const reduced = document.getElementById('reduce')
   return (time) => {
-    if (!reduced.checked) rgb.offset.x = (0.35 - time * 0.0625) % 1
+    if (!reduceMotion) rgb.offset.x = (0.35 - time * 0.0625) % 1
   }
 }
 
