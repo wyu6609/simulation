@@ -85,6 +85,8 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const bathroom = scene.getObjectByName('Bathroom')
   const tub = scene.getObjectByName('Tub slider')
   const cabinet = scene.getObjectByName('Medicine cabinet')
+  const refrigerator = scene.getObjectByName('Refrigerator')
+  const refrigeratorBounds = new THREE.Box3(new THREE.Vector3(-3.38, 0, 6.08), new THREE.Vector3(-2.25, 2.08, 7.61))
   const laundry = scene.getObjectByName('Laundry closet')
   const laundryBounds = new THREE.Box3(
     new THREE.Vector3(layout.landingRight - layout.laundrySweep, 0, layout.laundryZ - layout.laundryWidth / 2),
@@ -128,6 +130,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     const seeBath = reflected || (!inBedroom && (x >= bathroomDoorX - 0.1 || throughBath) && (x >= 3.35 || throughFoyer))
     if (tub) tub.visible = baking || seeBath
     if (cabinet) cabinet.visible = baking || seeBath
+    if (refrigerator) refrigerator.visible = baking || (lounge && frustum.intersectsBox(refrigeratorBounds))
     // Both the laundry and bathroom openings are in the same wall.
     if (laundry) laundry.visible = baking || (!inBedroom && !inBathroom &&
       (x >= 3.35 || z >= layout.kitchenBack || throughFoyer) && frustum.intersectsBox(laundryBounds))

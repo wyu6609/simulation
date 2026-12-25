@@ -28,9 +28,14 @@ export function lightApartment(scene, renderer, compact, fixtures) {
   scene.add(bounce)
   const monitor = new THREE.PointLight(0x9eb5ff, 0.18, 1.5, 1.8)
   monitor.position.set(0, 1.13, 0.82)
-  const kitchen = new THREE.PointLight(0xfff8ee, 0, 4.1, 1.65)
+  // The flush diffuser directs light into the room, not back into the
+  // nearby ceiling. A wide downward cone eliminates the circular hotspot
+  // from the former omnidirectional point light without losing task light.
+  const kitchen = new THREE.SpotLight(0xfff8ee, 0, 4.1, Math.PI * 0.46, 0.22, 1.65)
+  kitchen.name = 'Kitchen ceiling downlight'
   kitchen.position.set(0, 2.6, 5.8)
-  scene.add(monitor, kitchen)
+  kitchen.target.position.set(0, 0, 5.8)
+  scene.add(monitor, kitchen, kitchen.target)
   const daylight = new THREE.Color(0xfff4dd)
   const sunset = new THREE.Color(0xffce90)
   const moonlight = new THREE.Color(0x80aaff)

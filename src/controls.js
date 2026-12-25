@@ -15,6 +15,7 @@ const byId = (id) => document.getElementById(id)
 const standing = { x: 0.76, z: 2.02, y: 1.62, yaw: 2.12, pitch: -0.26 }
 const restIcons = {
   closet: 'M1 1h18v18H1zM3 3v14h6V3zm8 0v14h6V3zM6 9h2v3H6zm6 0h2v3h-2z',
+  fridge: 'M3 1h14v18H3zM5 3v8h10V3zm0 10v4h10v-4zM6 5h2v4H6zm0 9h2v2H6z',
   cabinet: 'M3 1h14v18H3zM5 3v14h10V3zM7 6h6v2H7zm0 6h6v2H7z',
   cat: 'M2 3h2v2h2v2h8V5h2V3h2v12h-2v2H4v-2H2zm3 7v3h2v-3zm8 0v3h2v-3zm-4 3v2h2v-2z',
   lift: 'M1 8h18v3H1zM3 11h2v7H3zM15 11h2v7h-2zM6 4l4-4 4 4h-3v3H9V4z',
@@ -27,7 +28,7 @@ const restIcons = {
 }
 
 export function setupControls({
-  view, camera, desk, lift, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet, closet, laundry,
+  view, camera, desk, lift, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet, closet, laundry, refrigerator,
 }) {
   const controls = byId('controls'),
     pose = byId('pose'),
@@ -216,6 +217,9 @@ export function setupControls({
     } else if (prompt?.id === 'closet') {
       if (closetAction() === prompt) prompt.activate()
       view.focus({ preventScroll: true })
+    } else if (prompt?.id === 'fridge') {
+      if (refrigerator.nearby(player) === prompt) refrigerator.toggle(player)
+      view.focus({ preventScroll: true })
     } else if (prompt?.id === 'cabinet') {
       if (cabinet.nearby(player) === prompt) cabinet.toggle()
       view.focus({ preventScroll: true })
@@ -340,7 +344,7 @@ export function setupControls({
     cursor.set((x / view.clientWidth) * 2 - 1, 1 - (y / view.clientHeight) * 2)
     ray.setFromCamera(cursor, camera)
     if (walking && !resting) {
-      const action = !carry.cat && (closetAction(ray.ray) ?? cabinet.nearby(player, ray.ray) ?? lift.nearby(player, ray.ray))
+      const action = !carry.cat && (closetAction(ray.ray) ?? refrigerator.nearby(player, ray.ray) ?? cabinet.nearby(player, ray.ray) ?? lift.nearby(player, ray.ray))
       if (action) return action
       const lamp = fixtures.nearby(player, ray.ray)
       if (lamp) return lamp
@@ -398,6 +402,7 @@ export function setupControls({
     drag = null
     if (target?.pet) target.pet()
     else if (target?.id === 'closet') target.activate()
+    else if (target?.id === 'fridge') refrigerator.toggle(player)
     else if (target?.id === 'cabinet') cabinet.toggle()
     else if (target?.id === 'lift') lift.toggle()
     else if (target?.id === 'lamp') fixtures.toggle(target.name)
@@ -443,6 +448,7 @@ export function setupControls({
     cabinet.update(dt, reduced.matches)
     closet.update(reduced.matches ? 1 : dt)
     laundry.update(reduced.matches ? 1 : dt)
+    refrigerator.update(dt, player, reduced.matches)
     // Reverse from the current position if the glass is tapped mid-slide.
     if (tubProgress !== Number(tubOpen)) {
       tubProgress = reduced.matches ? Number(tubOpen) : clamp(tubProgress + (tubOpen ? dt : -dt) / 0.56, 0, 1)
@@ -482,7 +488,7 @@ export function setupControls({
       if (!busy && pocket.nearby(player, catPositions)) door = pocket.open ? close : open
     }
     const lamp = busy ? null : fixtures.nearby(player)
-    const storage = busy ? null : closetAction()
+    const storage = busy ? null : closetAction() ?? refrigerator.nearby(player)
     const hideExit = busy || !!door || !!lamp || !!storage || !atFrontDoor(player)
     const target = busy || !hideExit ? null
       : lamp ?? door ?? storage ?? cabinet.nearby(player) ?? carry.nearby(player) ?? lift.nearby(player) ?? nearbyRest(player)
@@ -491,7 +497,7 @@ export function setupControls({
       prompt = target
       if (target) {
         restButton.classList.toggle('pickup', target.id === 'cat')
-        restButton.classList.toggle('cabinet', target.id === 'cabinet' || target.id === 'closet')
+        restButton.classList.toggle('cabinet', target.id === 'cabinet' || target.id === 'closet' || target.id === 'fridge')
         restButton.querySelector('span').textContent = target.label
         restButton.querySelector('path').setAttribute('d', restIcons[target.id])
       }

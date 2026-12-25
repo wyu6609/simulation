@@ -19,6 +19,7 @@ import { createMirror } from './mirror.js'
 import { createCabinetDoor } from './cabinetDoor.js'
 import { createLaundryCloset } from './laundryCloset.js'
 import { createShoeCloset } from './shoeCloset.js'
+import { createRefrigerator } from './refrigerator.js'
 import { layout } from './entryLayout.js'
 import { createBedroomPocket, createPocket } from './pocket.js'
 import { createFixtures } from './fixtures.js'
@@ -83,6 +84,7 @@ async function start() {
   sound.setListener(camera, pocket, bedroomPocket)
   const fixtures = createFixtures()
   const obstacles = createInterior(scene, clock, pocket, fixtures, bedroomPocket)
+  const refrigerator = createRefrigerator(scene)
   const stationFlow = createStationFlow(scene)
   const lift = createDeskLift(scene.getObjectByName('Bedroom desktop'), () => {
     renderer.shadowMap.needsUpdate = true
@@ -103,13 +105,13 @@ async function start() {
     view, camera, desk, lift, pets, computer, sound, blockers: visibility.blockers,
     tub: scene.getObjectByName('Tub slider'),
     cabinet,
-    closet, laundry,
+    closet, laundry, refrigerator,
     fixtures,
     doors: [
       { pocket, panel: scene.getObjectByName('Bathroom door'), label: 'bathroom door' },
       { pocket: bedroomPocket, panel: scene.getObjectByName('Bedroom door'), label: 'bedroom door' },
     ],
-    obstacles: [...obstacles, ...desk.obstacles],
+    obstacles: [...obstacles, ...desk.obstacles, ...refrigerator.obstacles],
   })
   const resolution = createResolution(touch)
   const frames = createFrameClock()

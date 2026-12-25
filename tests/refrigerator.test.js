@@ -1,0 +1,56 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as THREE from 'three'
+import { createRefrigerator, fridge } from '../src/refrigerator.js'
+
+const front = { x: fridge.x, y: 1.62, z: fridge.z - 1.23, yaw: Math.PI, pitch: -0.12 }
+
+test('both French doors open around their hinges, with bins and photographs attached', () => {
+  const unit = createRefrigerator(new THREE.Scene())
+  const { doors, root, light, shelves } = unit
+  assert.equal(doors.length, 2)
+  assert.ok(doors.every(door => door.parent === root && door.children.length === 2))
+  assert.ok(shelves.getObjectByName('Modeled groceries'))
+  assert.ok(shelves.getObjectByName('Glass shelves and crisper'))
+  assert.equal(shelves.visible, false)
+  assert.equal(light.intensity, 0)
+  assert.equal(unit.nearby(front).label, 'Open refrigerator')
+  assert.ok(unit.toggle(front))
+  unit.update(0.275, front)
+  assert.ok(unit.progress > 0 && unit.progress < 1)
+  assert.ok(shelves.visible && light.intensity > 0)
+  assert.ok(doors[0].rotation.y > 0 && doors[1].rotation.y < 0)
+  assert.ok(unit.obstacles.every(o => o.d > 0.3))
+  unit.update(1, front)
+  assert.equal(unit.progress, 1)
+  assert.equal(unit.nearby(front).label, 'Close refrigerator')
+  assert.ok(Math.abs(doors[0].rotation.y - Math.PI / 2) < 1e-6)
+  assert.ok(unit.toggle(front))
+  unit.update(1, front)
+  assert.equal(unit.progress, 0)
+  assert.equal(shelves.visible, false)
+  assert.equal(light.intensity, 0)
+})
+
+test('doors close automatically on leaving and never open through the viewer', () => {
+  const unit = createRefrigerator(new THREE.Scene())
+  const near = { ...front, z: fridge.z - 0.31 }
+  const away = { ...front, z: fridge.z - 2.4 }
+  assert.equal(unit.nearby(near), null)
+  assert.equal(unit.toggle(near), false)
+  assert.equal(unit.nearby({ ...front, yaw: 0 }), null)
+  assert.equal(unit.nearby(away), null)
+  assert.ok(unit.toggle(front))
+  unit.update(0, front, true)
+  assert.equal(unit.progress, 1)
+  unit.update(1, near)
+  assert.equal(unit.progress, 1)
+  assert.equal(unit.toggle(near), false)
+  unit.update(1, away)
+  assert.equal(unit.open, false)
+  assert.equal(unit.progress, 0)
+  assert.equal(unit.nearby(front).label, 'Open refrigerator')
+  // Tap any part of the real refrigerator with the mobile aiming ray.
+  const ray = new THREE.Ray(new THREE.Vector3(front.x, front.y, front.z), new THREE.Vector3(0, 0, 1))
+  assert.equal(unit.nearby({ ...front, yaw: 0 }, ray).label, 'Open refrigerator')
+})

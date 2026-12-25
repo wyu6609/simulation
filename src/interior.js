@@ -782,23 +782,7 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   block(0, 7.267, 6.8, 0.666)
   block(-2.82, 7.181, 1.044, 0.838)
   shadow(0, 7.275, 6.74, 0.6)
-  // Fridge with a few magnets and instant prints.
-  box(charcoal, -2.824, 1.035, 7.217, 1.042, 2.07, 0.75, 0.04)
-  box(0x999ba9, -2.824, 0.35, 6.812, 1.038, 0.557, 0.116, 0.025)
-  box(ink, -2.824, 0.545, 6.73, 0.744, 0.023, 0.052, 0.01)
-  for (const side of [-1, 1]) {
-    box(0xafb2bd, -2.824 + side * 0.262, 1.36, 6.816, 0.51, 1.399, 0.116, 0.019)
-    box(ink, -2.824 + side * 0.063, 1.313, 6.726, 0.026, 0.677, 0.082, 0.012)
-  }
-  for (const [x, y, a] of [
-    [-3.161, 1.61, 0.135],
-    [-2.561, 1.235, -0.184],
-    [-2.663, 1.667, 0.069],
-  ]) {
-    box(white, x, y, 6.751, 0.162, 0.197, 0.008, 0, [0, 0, a])
-    box(pick(spines), x, y + 0.014, 6.745, 0.136, 0.136, 0.006, 0, [0, 0, a])
-    cyl(pick([rust, gold, sage]), x + 0.011, y + 0.081, 6.728, 0.023, 0.025, 1, [pi / 2, 0, 0])
-  }
+  // The refrigerator is a separate articulated model with its original footprint.
   // Staggered glazed tile with a warm wash from the under-cabinet lights.
   const rangeX = 0.559
   box(0x9a999f, rangeX, 1.28, 7.586, 5.667, 0.699, 0.023)

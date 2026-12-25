@@ -6,19 +6,18 @@ import { createRoamer } from './roaming.js'
 const { sin, cos, PI } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
 
-// Snowball and Shadow share white fur with subtle silver tabby markings.
-const white = { base: 0xf8f6ef, shade: 0xd2d1cf, bib: 0xfffdf7 }
+// Individual coats and proportions based on the four pets’ reference photos.
+const grayBicolor = { base: 0x666461, shade: 0x565451, bib: 0xf4f0e7 }
+// Slightly darker diffuse colors compensate for the bright kitchen and
+// window lighting in Snowball and Shadow’s usual perches.
+const darkBicolor = { base: 0x494a4e, shade: 0x3b3c40, bib: 0xe6e2da }
 const coats = [
   {
     name: 'Ninja',
-    base: 0x57545a,
-    shade: 0x2b2932,
-    bib: 0xfffaf0,
-    eyes: 0xbebd8f,
-    collar: 0x83c6e6,
+    ...grayBicolor,
+    eyes: 0xa7ac79,
     blaze: 6.1,
-    sock: 4.4,
-    pupil: 1.58,
+    pupil: 0.62,
     tilt: -0.034,
     ear: 0.072,
     size: 1,
@@ -26,12 +25,10 @@ const coats = [
   },
   {
     name: 'Snowball',
-    ...white,
-    eyes: 0xb6c38a,
-    collar: 0x999fa7,
-    blaze: 3.6,
-    sock: 2.7,
-    pupil: 1.72,
+    ...darkBicolor,
+    eyes: 0xc1ba70,
+    blaze: 5.0,
+    pupil: 0.65,
     tilt: -0.207,
     ear: 0.045,
     size: 0.964,
@@ -39,14 +36,12 @@ const coats = [
   },
   {
     name: 'Loki',
-    base: 0x746e68,
-    shade: 0x38343a,
-    bib: 0xe0d4bf,
-    eyes: 0xbbc495,
-    collar: 0xf48b3e,
+    base: 0x686967,
+    shade: 0x4c4d4c,
+    bib: 0xd5c9b7,
+    eyes: 0x9aab89,
     blaze: 0,
-    sock: 11,
-    pupil: 1.97,
+    pupil: 1.04,
     tilt: -0.065,
     ear: 0.155,
     size: 0.942,
@@ -54,12 +49,10 @@ const coats = [
   },
   {
     name: 'Shadow',
-    ...white,
-    eyes: 0xcbbc91,
-    collar: 0xe6dcd2,
-    blaze: 4.3,
-    sock: 6.4,
-    pupil: 1.62,
+    ...darkBicolor,
+    eyes: 0x929873,
+    blaze: 3.8,
+    pupil: 1.22,
     tilt: 0.035,
     ear: 0.356,
     size: 0.992,
@@ -73,6 +66,7 @@ function buildRig(material) {
   const bones = [],
     vertices = [],
     colors = [],
+    normals = [],
     indices = [],
     weights = []
   const color = new THREE.Color()
@@ -85,22 +79,13 @@ function buildRig(material) {
   }
 
   function add(bone, paint, shape) {
-    const pos = (shape.index ? shape.toNonIndexed() : shape).attributes.position
+    const { position: pos, normal } = (shape.index ? shape.toNonIndexed() : shape).attributes
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i),
         y = pos.getY(i),
         z = pos.getZ(i)
-      if (i % 3 === 0) {
-        color.set(
-          typeof paint === 'function'
-            ? paint(
-                (x + pos.getX(i + 1) + pos.getX(i + 2)) / 3,
-                (y + pos.getY(i + 1) + pos.getY(i + 2)) / 3,
-                (z + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3,
-              )
-            : paint,
-        )
-      }
+      color.set(typeof paint === 'function' ? paint(x, y, z) : paint)
+      normals.push(normal.getX(i), normal.getY(i), normal.getZ(i))
       vertices.push(x, y, z)
       colors.push(color.r, color.g, color.b)
       indices.push(bone.userData.index, 0, 0, 0)
@@ -132,7 +117,7 @@ function buildRig(material) {
     // exactly and four byte-sized indices accommodate the entire skeleton.
     geo.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(indices, 4))
     geo.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(weights, 4, true))
-    geo.computeVertexNormals()
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
     const mesh = new THREE.SkinnedMesh(geo, material)
     for (const bone of bones) if (!bone.parent) mesh.add(bone)
     mesh.bind(new THREE.Skeleton(bones))
@@ -147,9 +132,8 @@ function buildRig(material) {
 
 function sculpt(rig, id) {
   const { joint, add, oval, line } = rig
-  const { base, shade, bib, eyes, collar, blaze, sock, pupil } = coats[id]
-  const ink = 0x241728,
-    pink = 0xff98a1
+  const { base, shade, bib, eyes, blaze, pupil } = coats[id]
+  const ink = 0x241728
   const torso = joint(),
     head = joint(),
     lids = joint(head),
@@ -157,94 +141,119 @@ function sculpt(rig, id) {
   const ears = [],
     legs = [],
     tail = []
-  const plain = blaze === 0
-  const chin = plain ? new THREE.Color(base).lerp(new THREE.Color(bib), 0.46) : bib
+  const ninja = id === 0, snowball = id === 1, loki = id === 2, shadow = id === 3
+  const tabby = !ninja
+  const plain = loki
+  const chin = plain ? new THREE.Color(base).lerp(new THREE.Color(bib), 0.22) : bib
+  // Ninja is a solid blue-gray bicolor, not a tabby. Blend short
+  // irregular patch edges into the fur instead of painting geometric stripes.
+  const gray = new THREE.Color(base), cream = new THREE.Color(bib), stripeGray = new THREE.Color(shade)
+  const fur = new THREE.Color()
+  const edge = (x, y, z) => 0.28 * sin(x * 1.43 + y * 0.91 + z * 1.12) +
+    0.12 * sin(x * 3.1 - y * 2.7 + z * 2.3)
+  const mixFur = (x, y, z, whiteWeight, stripe = 0) => fur.copy(gray)
+    .lerp(stripeGray, stripe)
+    .multiplyScalar(0.985 + 0.024 * sin(x * 2.1 + y * 1.8 + z * 2.5))
+    .lerp(cream, smoothstep(whiteWeight + edge(x, y, z), -0.7, 0.7))
   const coat = (x, y, z) => {
-    if (y < -4) return chin
-    const ring = Math.floor((Math.acos(clamp((z + 1.8) / 16.9, -1, 1)) * 20) / PI)
-    const flank = ring > 3 && ring < 17 && (ring + id) % (plain ? 2 : 3) === 0
-    if (y > 0 && (Math.abs(x) < 1.45 || (flank && y > 1.3 * sin(ring)))) return shade
-    return base
+    // Contiguous white underside and throat on the bicolors; Loki has
+    // only a small pale throat patch and a muted lighter belly.
+    const belly = (loki ? -8.0 : ninja ? -4.1 : -7.8) - y - 0.17 * Math.abs(x) + 0.09 * z
+    const chest = z - (loki ? 14.5 : ninja ? 9.2 : 12.2) - 0.34 * Math.abs(x) - 0.18 * y
+    const bands = tabby ? (loki ? 0.43 : 0.61) *
+      smoothstep(cos(z * 0.86 + 0.13 * y + 0.2 * sin(x * 0.6)), 0.5, 0.94) : 0
+    return mixFur(x, y, z, Math.max(belly, chest), bands)
   }
-  const back = new THREE.SphereGeometry(1, 20, 20)
-  add(
-    torso,
-    coat,
-    back
-      .scale(9.6, 16.9, 8.8)
-      .rotateX(PI / 2)
-      .translate(0, 0, -1.8),
-  )
-  oval(torso, chin, 0, 0, 8.5, 7.5, 7.3, 7.8, 0, 12)
-  oval(torso, collar, 0, 3.5, 9, 8.3, 2.6, 7.5, 0, 12)
-  oval(torso, 0xffc046, 0, 2.1, 16.6, 1.55, 1.65, 1.3)
-  line(torso, 0x995034, 0.16, [-0.9, 2, 17.65], [0.9, 2, 17.65])
+  const back = new THREE.SphereGeometry(1, 40, 28)
+  add(torso, coat, back.scale(ninja ? 11.2 : loki ? 10.7 : 9.6,
+    ninja ? 17.4 : 16.9, ninja || loki ? 9.3 : 8.8).rotateX(PI / 2).translate(0, 0, -1.8))
+  oval(torso, (x, y, z) => mixFur(x, y, z,
+    loki ? Math.min(z - 12.5, 3.2 - Math.abs(x), 2.8 - Math.abs(y + 1.1)) :
+      z - (ninja ? 6.8 : 10.1) - (ninja ? 0.22 : 0.45) * Math.abs(x) - 0.18 * y),
+    0, 0.1, 8.8, 8.1, 7.65, 7.7, 0, 26)
 
   const faceColor = (x, y, z) => {
     const a = Math.abs(x)
-    if (z > 0 && y < -1.7 - 0.37 * a) return chin
-    if (!plain && z > 0 && y < blaze && a < 0.55 + (blaze - y) * 0.34) return bib
-    if (y > 3.2 && a < 0.72) return shade
-    return base
+    // Narrow pointed blaze with uneven edges and a continuous muzzle.
+    const center = 0.18 + 0.2 * sin(y * 0.49)
+    const stripe = loki ? -100 : Math.min(blaze - y, (ninja ? 0.8 : 0.62) +
+      (blaze - y) * (ninja ? 0.29 : 0.33) - Math.abs(x - center), z - 3.3)
+    const muzzle = Math.min((loki ? -4.6 : ninja ? -0.95 : -2.2) - y + 0.11 * a - 0.025 * a * a, z + 0.7)
+    const cheek = Math.min((loki ? -7.2 : ninja ? -2.1 : -4.4) - y, z + 4.1)
+    const forehead = smoothstep(y, 1.4, 4.6) * smoothstep(cos(a * 1.4 + 0.24 * y), 0.5, 0.94)
+    const temple = smoothstep(a, 4.6, 8.1) * smoothstep(cos(y * 1.82 + z * 0.43), 0.65, 0.98)
+    return mixFur(x, y, z, Math.max(stripe, muzzle, cheek),
+      tabby ? (loki ? 0.65 : 0.57) * Math.max(forehead, temple) : 0)
   }
-  oval(head, faceColor, 0, 0, 0, 10.6, 8.7, 8.6, 0, 32)
+  oval(head, faceColor, 0, 0, 0, ninja ? 9.9 : 10.6, 8.7, 8.6, 0, 64)
   for (const s of [-1, 1]) {
-    const stripe = new THREE.SphereGeometry(1, 8, 6)
-    stripe
-      .scale(0.83, 2.92, 0.59)
-      .rotateX(-0.87)
-      .rotateZ(-0.22 * s)
-    add(head, shade, stripe.translate(2.35 * s, 6.41, 5.33))
     const ear = joint(head)
     ears.push(ear)
-    const outer = new THREE.ConeGeometry(5.05, 9.9, 5)
-    add(
-      ear,
-      base,
-      outer
-        .scale(1, 1, 0.76)
-        .rotateZ(-s * 0.33)
-        .translate(0, 3.3, 0),
-    )
-    const inner = new THREE.ConeGeometry(3.04, 6.95, 4)
-    add(
-      ear,
-      pink,
-      inner
-        .scale(1, 1, 0.32)
-        .rotateX(-0.26)
-        .rotateZ(-s * 0.33)
-        .translate(0, 3.37, 2.41),
-    )
+    // Rounded tapered pinnae with muted gray-pink interiors.
+    function pinna(w, h, d) {
+      const geo = new THREE.SphereGeometry(1, 20, 14)
+      const pos = geo.attributes.position
+      for (let j = 0; j < pos.count; j++) {
+        const y = pos.getY(j)
+        const taper = 1 - 0.5 * y
+        pos.setXYZ(j, pos.getX(j) * w * taper, y * h, pos.getZ(j) * d * taper)
+      }
+      geo.computeVertexNormals()
+      return geo
+    }
+    const outer = pinna(3.75, snowball || loki ? 5.0 : 4.65, 2.2)
+    const earInterior = new THREE.Color(shadow || snowball ? 0xa38a83 : 0x98807f)
+    const angle = -s * 0.33
+    add(ear, (x, y, z) => {
+      const u = cos(angle) * x + sin(angle) * (y - 3.3)
+      const v = -sin(angle) * x + cos(angle) * (y - 3.3)
+      const mask = Math.min(2.75 - Math.abs(u) - 0.25 * Math.max(v, 0), v + 2.75, 3.75 - v, z - 0.65)
+      return fur.copy(gray).lerp(earInterior, smoothstep(mask, -0.28, 0.4))
+    }, outer.rotateZ(angle).translate(0, 3.3, 0))
     // High-contrast eyes, flattened into a closed curve for slow blinks.
-    const x = s * 4.32
-    oval(lids, ink, x, 0, 7.5, 2.47, 2.86, 1.14, 0, 12)
-    oval(lids, eyes, x, -0.27, 7.84, 2.22, 2.36, 1.07, 0, 12)
-    oval(lids, ink, x, 0.33, 8.34, pupil, 2, 0.95, 0, 12)
-    oval(lids, 0xffffff, x - 0.68, 1.18, 9.12, 0.73, 0.75, 0.31)
-    oval(lids, 0xfff5dc, x + 0.89, -0.67, 9.14, 0.35, 0.35, 0.21)
-    for (const a of [-1, 1]) {
-      line(head, ink, 0.26, [x, 0.28, 8.35], [x + a * 1.83, -0.42, 8.14])
-    }
-    oval(head, chin, s * 1.79, -2.73, 7.82, 2.79, 2.07, 1.38, 0, 12)
-    oval(head, 0xf38074, s * 6.83, -2.2, 6.11, 1.23, 0.53, 0.74)
-    const smile = [
-      [0, -2.43, 9.38],
-      [s * 0.98, -3.15, 9.31],
-      [s * 1.84, -2.96, 9.24],
-    ]
-    line(head, ink, 0.17, smile[0], smile[1])
-    line(head, ink, 0.17, smile[1], smile[2])
-    for (let i = 0; i < 2; i++) {
-      oval(head, shade, s * 8.97, 0.11 - i * 2.07, 3.53, 1.35, 0.48, 1.61, s * 0.24)
-    }
-    for (const i of [-1, 0, 1]) {
-      line(head, 0xfff5dc, 0.091, [s * 4.6, -3 + i * 0.55, 7.67], [s * (12.4 - i * i), -3.69 + i * 2.47, 3.81])
+    const x = s * 3.95
+    {
+      // Almond-shaped, quietly narrowed olive eyes and slender vertical pupils.
+      const eyePart = (paint, offsetX, y, depth, w, h, d) => {
+        const geo = new THREE.SphereGeometry(1, 20, 10)
+        add(lids, paint, geo.scale(w, h, d).rotateZ(s * 0.16).rotateY(s * 0.42)
+          .translate(x + offsetX + s * depth * 0.39, y, 7.65 + depth * 0.92))
+      }
+      const eyeHeight = snowball ? 1.43 : loki ? 1.18 : 0.95
+      eyePart(0x453e36, 0, 0, 0, 2.35, eyeHeight + 0.26, 0.48)
+      eyePart(eyes, 0, 0.01, 0.29, 2.06, eyeHeight, 0.28)
+      eyePart(0x242421, 0, 0.02, 0.52, pupil, eyeHeight * 0.92, 0.11)
+      eyePart(0xfffcf0, -0.39, 0.36, 0.64, 0.17, 0.18, 0.06)
+      oval(head, chin, s * 1.75, -2.72, 7.84, 2.52, 1.68, 1.15, 0, 20)
+      for (let j = 0; j < 3; j++) {
+        oval(head, 0xada49a, s * (2.6 + j * 0.51), -2.5 - j * 0.34, 9.05 - j * 0.23, 0.115, 0.115, 0.08, 0, 8)
+      }
+      for (const i of [-1, 0, 1, 2]) {
+        const start = [s * 3.15, -2.7 + i * 0.49, 8.75 - i * 0.15]
+        const mid = [s * 7.5, -2.9 + i * 0.85, 7.0]
+        const end = [s * (12.0 - 0.35 * i * i), -3.5 + i * 1.72, 4.7]
+        line(head, 0xece6dd, 0.045, start, mid)
+        line(head, 0xece6dd, 0.038, mid, end)
+      }
     }
   }
-  const nose = new THREE.ConeGeometry(1.05, 1.42, 5)
-  add(head, 0x9d4652, nose.rotateX(PI).translate(0, -1.95, 9.21))
-  oval(head, pink, 0, -1.61, 9.61, 0.81, 0.36, 0.34)
+  {
+    const nose = new THREE.Shape()
+    nose.moveTo(-1.02, 0.19)
+    nose.quadraticCurveTo(-1.12, 0.54, -0.53, 0.6)
+    nose.quadraticCurveTo(0, 0.37, 0.53, 0.6)
+    nose.quadraticCurveTo(1.12, 0.54, 1.02, 0.19)
+    nose.quadraticCurveTo(0.65, -0.05, 0, -0.63)
+    nose.quadraticCurveTo(-0.65, -0.05, -1.02, 0.19)
+    add(head, loki ? 0x74605d : snowball ? 0xe69b9f : 0xd49296, new THREE.ExtrudeGeometry(nose, {
+      depth: 0.16, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.12, bevelSegments: 2, curveSegments: 8,
+    }).translate(0, -1.89, 9.53))
+    line(head, 0x8e6664, 0.065, [0, -2.54, 9.51], [0, -3.03, 9.4])
+    for (const side of [-1, 1]) {
+      line(head, 0x9b837a, 0.047, [0, -3.03, 9.4], [side * 0.88, -3.37, 8.93])
+      line(head, 0x9b837a, 0.047, [side * 0.88, -3.37, 8.93], [side * 1.61, -3.29, 8.94])
+    }
+  }
 
   for (const front of [true, false]) {
     for (const side of [-1, 1]) {
@@ -252,16 +261,19 @@ function sculpt(rig, id) {
         shin = joint(),
         foot = joint()
       legs.push({ front, side, thigh, shin, foot })
-      const bars = (_, y) => (y < -3.8 && y > -6.7 ? shade : base)
-      const cuff = (x, y) => (y < -sock ? bib : bars(x, y))
+      const legStripe = (y, z) => tabby ? (snowball ? 0.72 : 0.48) *
+        smoothstep(cos(y * 1.25 + z * 0.18), 0.5, 0.95) : 0
+      const bars = (x, y, z) => mixFur(x, y, z, -100, legStripe(y, z))
+      const cuff = (x, y, z) => mixFur(x, y, z,
+        loki ? -100 : -y - (front ? (snowball ? 8.2 : shadow ? 7.05 : 6.4) + side * 0.35 : ninja ? 4.2 : 6.8) + 0.21 * x,
+        legStripe(y, z))
       const paw = plain ? base : bib
-      oval(thigh, bars, 0, -4, 0, front ? 3.25 : 4.85, 7.5, front ? 3.53 : 5.51, 0, 12)
-      oval(shin, cuff, 0, -4, 0, 2.87, 6.1, 2.88, 0, 12)
-      oval(foot, paw, 0, 0.1, 0, 3.28, 2.36, 4, 0, 12)
-      if (id === 3) {
-        oval(foot, pink, 0, -2.12, 0, 1.58, 0.4, 1.31)
-        for (const i of [-1, 0, 1]) oval(foot, pink, i * 1.52, -1.78, 2.6 - i * i * 0.48, 0.61, 0.35, 0.64)
-      }
+      oval(thigh, bars, 0, -4, 0, front ? 3.25 : (ninja || loki ? 5.25 : 4.85), 7.5, front ? 3.53 : 5.51, 0, 18)
+      oval(shin, cuff, 0, -4, 0, 2.87, 6.1, 2.88, 0, 24)
+      oval(foot, snowball && front ? (x, y, z) => mixFur(x, y, z, z - 0.45 - 0.26 * Math.abs(x)) : paw, 0, 0.1, 0, 3.28, 2.36, 4, 0, 20)
+      const pad = loki ? 0x79605f : 0xd7979a
+      oval(foot, pad, 0, -2.12, 0, 1.58, 0.4, 1.31)
+      for (const i of [-1, 0, 1]) oval(foot, pad, i * 1.52, -1.78, 2.6 - i * i * 0.48, 0.61, 0.35, 0.64)
       for (const i of [-1, 0, 1]) {
         oval(foot, paw, i * 1.68, -0.46, 2.94 - i * i * 0.46, 1.32, 1.4, 1.37)
       }
@@ -269,11 +281,11 @@ function sculpt(rig, id) {
   }
   for (let i = 0; i < 12; i++) {
     const bone = joint()
-    const color = i >= 10 || i % 4 >= 2 ? shade : base
-    const radius = 2.58 - i * 0.065
-    const band = new THREE.CylinderGeometry(radius - 0.065, radius, 2.9, 8)
+    const color = (x, y, z) => mixFur(x, y, z, -100, tabby ? (snowball ? 0.92 : loki ? 0.75 : 0.52) * smoothstep(cos((i * 2.9 - z) * 0.94), 0.21, 0.85) : 0)
+    const radius = ninja ? 2.42 - i * 0.08 : 2.58 - i * 0.065
+    const band = new THREE.CylinderGeometry(radius - 0.065, radius, 2.9, 16)
     add(bone, color, band.rotateX(-PI / 2).translate(0, 0, -1.45))
-    oval(bone, color, 0, 0, -2.9, radius - 0.06, radius - 0.06, radius)
+    oval(bone, color, 0, 0, -2.9, radius - 0.06, radius - 0.06, radius, 0, 16)
     tail.push(bone)
   }
 
