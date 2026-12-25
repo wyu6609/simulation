@@ -1002,9 +1002,7 @@ function solver() {
 
 // The rig faces local -X. Turning the stool through a quarter turn puts
 // forward along world +Z and places the hands on opposite sides of the keys.
-export function createCompanion(scene) {
-  const matte = companionMaterial()
-  const face = makePassengerHead(matte)
+export function createCompanion(scene, matte = companionMaterial(), face = makePassengerHead(matte)) {
   const { root, spine, neck, left, right } = makePassengerBody(face, matte)
   root.name = 'Companion'
   root.position.copy(islandSeat)
@@ -1127,18 +1125,31 @@ export function kitchenCompanion(scene) {
   const anchor = new T.Group()
   anchor.name = 'Companion'
   scene.add(anchor)
-  let animate
+  let animate, matte, face, lastPose = -Infinity
+  function prepareFace() {
+    if (animate || face) return
+    matte = companionMaterial()
+    face = makePassengerHead(matte)
+  }
   function prepare() {
     if (!animate) {
-      animate = createCompanion(anchor)
+      animate = createCompanion(anchor, matte, face)
+      matte = face = undefined
       anchor.children[0].name = 'Seated typist'
     }
   }
-  function update(time, dt, reflection) {
-    if (!anchor.visible && !reflection) return
+  function update(time, dt, reflection, eye) {
+    if (!anchor.visible && !reflection) return false
+    // Distant typing and breathing sample absolute time. The nearby
+    // keyboard and every first frame after being hidden stay responsive.
+    if (eye && animate && (eye.x-islandSeat.x)**2 + (eye.z-islandSeat.z)**2 > 16 &&
+        Math.floor(time*24) === Math.floor(lastPose*24)) return true
+    lastPose = time
     prepare()
     animate(time, dt)
+    return true
   }
+  update.prepareFace = prepareFace
   update.prepare = prepare
   return update
 }

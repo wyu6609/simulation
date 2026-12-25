@@ -153,3 +153,29 @@ test('the cabinet skips handle-only views and refreshes resized glass on the ver
     assert.ok(!draw(now++))
   }
 })
+
+test('the jamb hides the edge-on cabinet glass from the refrigerator before a texture is needed', () => {
+  const scene = new THREE.Scene()
+  const pocket = { edge: 6.4075 }
+  const mirror = createMirror(scene, true, pocket)
+  const cabinet = createCabinetDoor(scene, true, mirror)
+  const pane = scene.getObjectByName('Cabinet mirror')
+  const eye = new THREE.Vector3(-2.75, 1.62, 5.5)
+  const renderer = {
+    shadowMap: { needsUpdate: false },
+    getRenderTarget: () => null, setRenderTarget() {}, render() {},
+  }
+  const draw = now => cabinet.render(renderer, eye, {}, () => {}, now)
+  assert.ok(!draw(0))
+  assert.equal(pane.material.map, null)
+  eye.z = 6.1
+  assert.ok(draw(1))
+  assert.ok(pane.visible)
+  assert.ok(!draw(100))
+  assert.ok(pane.visible, 'retain the last image while throttled')
+  pocket.edge = 5.47
+  assert.ok(!draw(101))
+  assert.ok(!pane.visible)
+  pocket.edge = 6.4075
+  assert.ok(draw(102), 'a newly visible face refreshes right away')
+})

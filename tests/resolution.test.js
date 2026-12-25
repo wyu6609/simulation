@@ -167,3 +167,14 @@ test('Low and Ultra-low phones can use the emergency pixel budget during prolong
   play(state,60,24)
   assert.equal(state.quality,1)
 })
+
+test('pixel budget can fall while moving but only regains detail after input settles',()=>{
+  const state = createResolution(true)
+  play(state,60,1)
+  for (let i=0; i<8; i++) state.sample(.06,'medium',true)
+  assert.equal(state.quality,.84)
+  for (let i=0; i<420; i++) state.sample(1/60,'medium',true)
+  assert.equal(state.quality,.84)
+  play(state,60,2)
+  assert.equal(state.quality,.92)
+})

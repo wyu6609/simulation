@@ -81,9 +81,10 @@ export function windowCache(hudson) {
     const turn = hasEye ? Math.abs(previous.dot(camera.quaternion)) : 1
     hasEye = true
     previous.copy(camera.quaternion)
-    // For a fast swipe or a sliver of glass, a direct scissored pass is
-    // cheaper than constantly refreshing a larger offscreen target.
-    if (turn < (native ? .99984 : .9996) || rect.z*rect.w < size.x*size.y*(native ? .22 : .18)) {
+    // Only Medium can switch paths without linking another set of
+    // landscape shaders. On phones, refresh the crop when the projected
+    // corners leave it, even for a fast swipe or a sliver of glass.
+    if (native && (turn < .99984 || rect.z*rect.w < size.x*size.y*.22)) {
       stamp = -Infinity
       hudson.userData.prepareOutdoor?.()
       return false

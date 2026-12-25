@@ -285,3 +285,53 @@ test('the pocket panel crops the reflected viewport and reopening restores the w
   assert.ok(draw(1))
   assert.equal(target.viewport.z, target.width)
 })
+
+test('distant phone reflections reuse a quarter of the texture and restore full detail in the foyer', () => {
+  const { scene, mirror, renderer, eye, draw, lights } = fixture(true)
+  scene.userData.tier = 0
+  const main = new THREE.PerspectiveCamera(64, 390 / 844, .018, 48)
+  const frustum = new THREE.Frustum()
+  const map = mirror.surface.material.map
+  const look = (x, now) => {
+    eye.x = x
+    main.position.copy(eye)
+    main.lookAt(mirror.surface.position)
+    main.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(main.projectionMatrix, main.matrixWorldInverse))
+    assert.ok(mirror.visible(eye, frustum))
+    return draw(now)
+  }
+  const record = renderer.render
+  renderer.render = (_, reflected) => {
+    record()
+    const target = renderer.getRenderTarget(), rect = target.viewport
+    reflected.updateMatrixWorld()
+    assert.equal(target.texture, map)
+    assert.equal(target.width, 256)
+    assert.ok(rect.z <= map.repeat.y * target.width + 1)
+    for (const uv of [[0, 0], [.4, .75], [1, 1]]) {
+      const [u, v] = uv
+      const world = mirror.surface.position.clone()
+      world.y += (v - .5) * 1.1
+      world.z += (u - .5) * 1.21
+      const pixel = world.project(reflected)
+      const tx = map.offset.x + map.repeat.x * u
+      const ty = map.repeat.y * v
+      assert.ok(Math.abs(rect.x + (1 + pixel.x) * rect.z / 2 - tx * target.width) < 1e-6)
+      assert.ok(Math.abs(rect.y + (1 + pixel.y) * rect.w / 2 - ty * target.height) < 1e-6)
+    }
+  }
+  assert.ok(look(0, 0))
+  assert.equal(map.repeat.y, .5)
+  assert.ok(!look(.04, 60))
+  assert.ok(look(.09, 150))
+  lights.revision++
+  assert.ok(look(.1, 151))
+  assert.ok(!look(2.7, 152), 'walking in the transition band does not resize')
+  assert.ok(look(3.1, 153), 'regain full quality immediately')
+  assert.equal(map.repeat.y, 1)
+  assert.ok(!look(2.7, 154))
+  assert.equal(map.repeat.y, 1)
+  assert.ok(look(2.4, 155))
+  assert.equal(map.repeat.y, .5)
+})

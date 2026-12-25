@@ -104,47 +104,99 @@ export function roomEffects(renderer) {
   const exposure = .94
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = exposure
-  let target, effects, ldr, collect, resolve, smaa, preset, pending
+  let target, effects, collect, resolve, high, preset
   let suspended = false
+
+  function releaseHigh() {
+    high?.ldr?.dispose()
+    high?.smaa?.dispose()
+    high?.collect.material.dispose()
+    high = null
+  }
   function release() {
+    releaseHigh()
     target?.dispose()
     effects?.dispose()
-    ldr?.dispose()
     collect?.material.dispose()
     resolve?.material.dispose()
-    smaa?.dispose()
-    target = effects = ldr = collect = resolve = smaa = null
+    target = effects = collect = resolve = null
   }
-  function configure(next) {
-    release()
-    preset = next
-    if (suspended || !next.post) return
-    target = new THREE.WebGLRenderTarget(1,1,{
-      type:THREE.HalfFloatType, depthTexture:new THREE.DepthTexture(1,1,THREE.UnsignedIntType),
+
+  // A pending upgrade owns just its new programs and tiny placeholder
+  // targets. Medium keeps drawing with its existing frame and depth maps.
+  function ensureHigh(antialias = true) {
+    const next = high ??= {
+      collect: screen({uniforms:collect.material.uniforms, fragmentShader:gather, defines:{OCCLUSION:1}}),
+      stage: 0,
+    }
+    if (!antialias || next.ready) return next
+    next.ready = import('three/addons/postprocessing/SMAAPass.js').then(({SMAAPass})=>{
+      if (high !== next) return
+      const smaa = next.smaa = new SMAAPass()
+      // Edge flags and blend weights are normalized. Three r180
+      // allocates half floats by default, even for LDR input.
+      for (const rt of [smaa._edgesRT,smaa._weightsRT]) {
+        rt.texture.type = THREE.UnsignedByteType
+        rt.depthBuffer = false
+      }
+      smaa.renderToScreen = true
+      next.ldr = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false})
+    }, () => {
+      // A failed optional chunk must not interrupt the live Medium view.
+      // Manual High still has AO and bloom.
+      next.unavailable = true
     })
-    effects = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false})
-    const uniforms = {
-      frame:{value:target.texture}, depth:{value:target.depthTexture},
-      pixel:{value:pixel}, focal:{value:focal}, nearClip:{value:0}, farClip:{value:0},
-      effects:{value:effects.texture},toneMappingExposure:{value:exposure},
+    return next
+  }
+
+  function prepareHigh() {
+    if (suspended || !target || preset.smaa) return true
+    const next = ensureHigh()
+    if (next.unavailable) return false
+    if (next.stage === 5) return true
+    const smaa = next.smaa
+    if (next.stage >= 2 && !smaa) return false
+    let quad
+    switch (next.stage) {
+      case 0: quad = next.collect; break
+      case 1: quad = resolve; break
+      case 2: quad = smaa._fsQuad; quad.material = smaa._materialEdges; break
+      case 3: quad = smaa._fsQuad; quad.material = smaa._materialWeights; break
+      case 4: quad = smaa._fsQuad; quad.material = smaa._materialBlend; break
     }
-    collect = screen({ uniforms, fragmentShader:gather, defines: next.ao ? {OCCLUSION:1} : {} })
-    resolve = screen({uniforms,fragmentShader:composite})
-    if (next.smaa) {
-      const active = target
-      pending = import('three/addons/postprocessing/SMAAPass.js').then(({SMAAPass})=>{
-        if (target!==active) return
-        smaa = new SMAAPass()
-        // Edge flags and blend weights are normalized. Three r180
-        // allocates half floats by default, even for LDR input.
-        for (const rt of [smaa._edgesRT,smaa._weightsRT]) {
-          rt.texture.type = THREE.UnsignedByteType
-          rt.depthBuffer = false
-        }
-        smaa.renderToScreen = true
-        ldr = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false})
+    // Three keys programs by the active output color space. Only the
+    // final blend targets the canvas. Compile without any hidden draws.
+    const previous = renderer.getRenderTarget()
+    try {
+      renderer.setRenderTarget(next.stage === 4 ? null : effects)
+      next.camera ??= new THREE.OrthographicCamera()
+      renderer.compile(quad._mesh, next.camera)
+      next.stage++
+    } finally {
+      renderer.setRenderTarget(previous)
+    }
+    // Leave a tick for the final link to complete before activating it.
+    return false
+  }
+
+  function configure(next) {
+    preset = next
+    if (suspended || !next.post) return release()
+    if (!target) {
+      target = new THREE.WebGLRenderTarget(1,1,{
+        type:THREE.HalfFloatType, depthTexture:new THREE.DepthTexture(1,1,THREE.UnsignedIntType),
       })
+      effects = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false})
+      const uniforms = {
+        frame:{value:target.texture}, depth:{value:target.depthTexture},
+        pixel:{value:pixel}, focal:{value:focal}, nearClip:{value:0}, farClip:{value:0},
+        effects:{value:effects.texture},toneMappingExposure:{value:exposure},
+      }
+      collect = screen({uniforms,fragmentShader:gather})
+      resolve = screen({uniforms,fragmentShader:composite})
     }
+    if (next.ao || next.smaa) ensureHigh(next.smaa)
+    else releaseHigh()
   }
   function draw(camera,render) {
     // Rebuild the active preset on the first frame back from B1.
@@ -158,6 +210,8 @@ export function roomEffects(renderer) {
       effects.setSize(Math.ceil(w/2),Math.ceil(h/2))
       pixel.set(1/w,1/h)
     }
+    const active = preset.smaa ? high : null
+    const smaa = active?.smaa, ldr = active?.ldr
     if (smaa && (ldr.width!==w || ldr.height!==h)) {
       ldr.setSize(w,h)
       smaa.setSize(w,h)
@@ -170,7 +224,8 @@ export function roomEffects(renderer) {
       renderer.setRenderTarget(target)
       render(camera)
       renderer.setRenderTarget(effects)
-      collect.render(renderer)
+      if (preset.ao) high.collect.render(renderer)
+      else collect.render(renderer)
       renderer.setRenderTarget(ldr || null)
       resolve.render(renderer)
       if (smaa) smaa.render(renderer,null,ldr)
@@ -179,7 +234,7 @@ export function roomEffects(renderer) {
     }
   }
   function bytes() {
-    return target ? target.width*target.height*(12+1+(smaa ? 12 : 0)) : 0
+    return target ? target.width*target.height*(12+1+(preset.smaa && high?.smaa ? 12 : 0)) : 0
   }
-  return {configure,draw,bytes,dispose() { suspended = true; release() },ready:()=>pending,get level(){return preset}}
+  return {configure,draw,bytes,prepareHigh,dispose() { suspended = true; release() },ready:()=>high?.ready,get level(){return preset}}
 }

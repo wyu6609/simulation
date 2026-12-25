@@ -89,6 +89,10 @@ export function createCabinetDoor(scene, touch, mirror) {
     // The handle and back panel can enter view while the glass itself
     // is still completely behind a frustum plane. Bound its moving rim.
     center.setFromMatrixPosition(pane.matrixWorld)
+    if (!mirror.cabinetInSight(eye, center, c * halfGlass, -s * halfGlass)) {
+      pane.visible = false
+      return false
+    }
     if (frustum.planes) {
       for (const plane of frustum.planes) {
         const n = plane.normal
@@ -101,7 +105,7 @@ export function createCabinetDoor(scene, touch, mirror) {
     }
     const size = mirrorBudget(scene.userData.tier, touch).cabinet
     const newFace = !pane.visible || target?.width !== size || renderer.shadowMap.needsUpdate
-    if (!mirror.reserveCabinetPass(now, newFace, progress > 0 && progress < 1)) return false
+    if (!mirror.reserveCabinetPass(now, newFace, progress > 0 && progress < 1, eye)) return false
     aimMirror(camera, eye, center.x, center.y, center.z, angle, halfGlass, 0.4815)
     if (!target) {
       target = new THREE.WebGLRenderTarget(size, size * 2)

@@ -1,49 +1,112 @@
-import { WebGLRenderTarget } from 'three'
+import { Mesh, MeshBasicMaterial, Scene, WebGLRenderTarget } from 'three'
 
-// Queue program links only. Drawing the apartment a second time would
-// advance render hooks, disturb culling and upload every hidden buffer.
-// The desk starts with the real light count, probe and quality selected.
-export function prepareWalk(renderer, camera, room, river, fridge, quality, available) {
+const scratchTarget = () => new WebGLRenderTarget(1,1,{depthBuffer:false})
+
+// The cached window and the HDR room use the same linear shader variants.
+// Let the driver link them while the CPU is still building the apartment.
+// A direct B1 launch or a synchronous driver uses the idle queue instead.
+export function primeWaterfront(renderer, camera, river) {
+  if (!renderer.extensions.has('KHR_parallel_shader_compile')) return false
+  const prior = renderer.getRenderTarget()
+  const scratch = scratchTarget()
+  try {
+    renderer.setRenderTarget(scratch)
+    renderer.compile(river,camera)
+    return true
+  } finally {
+    renderer.setRenderTarget(prior)
+    scratch.dispose()
+  }
+}
+
+export function prepareWalk(renderer, camera, room, river, fridge, quality, available, options = {}) {
   const idle = globalThis.requestIdleCallback
-  let done = false, pending = null, linear
+  let done = false, pending = null, linear, staging, hidden
+  const seen = new Set()
 
   function* jobs() {
-    // Never build shelf geometry on a door-animation frame if we had
-    // idle time at the desk. It stays hidden until the doors separate.
     yield fridge.prepare
+    // On direct B1 launches these rigs don't exist yet. Split the head
+    // from the body and attach the complete actor only once.
+    if (options.prepareHead) yield options.prepareHead
+    if (options.prepareFace) yield options.prepareFace
+    if (options.prepareCompanion) yield options.prepareCompanion
     const offscreen = quality.tier >= 2
-    for (const name of ['Refrigerator','Apartment','Companion','Player','Loki',
+    const actors = ['Companion','Player','Snowball']
+    for (const name of ['Refrigerator','Apartment',...actors,'Loki',
       'Medicine cabinet','Tub slider','Vanity mirror','Laundry closet','PC chassis']) {
       const root = room.getObjectByName(name)
       if (root) yield () => compile(root, room, offscreen)
     }
-    // A sliver of glass is rendered directly. Larger views use the
-    // window cache, whose shaders have the same output mode as a mirror.
-    for (const root of river.getObjectByName('Hudson').children) {
-      yield () => compile(root, river, true)
-      if (!offscreen) yield () => compile(root, river, false)
+    if (!options.primed) {
+      for (const root of river.getObjectByName('Hudson').children) yield () => compile(root, river, true)
     }
-    if (offscreen) return
-    // The vanity has the same mapped glass shader the cabinet will
-    // need once it has a live image. Keep the cabinet target lazy.
-    for (const name of ['Player','Apartment','Companion','Refrigerator','Snowball',
-      'Vanity mirror','Medicine cabinet','Tub slider','Walnut floor','Bathroom door','Light fixtures',
-      'Contact shadows','Framed print glazing','Laptop screen','Gathered window blinds']) {
+    if (!offscreen) {
+      // The vanity has the same mapped glass shader the cabinet will
+      // need once it has a live image. Keep the cabinet target lazy.
+      for (const name of [...actors,'Apartment','Refrigerator','Vanity mirror','Medicine cabinet',
+        'Tub slider','Walnut floor','Bathroom door','Light fixtures','Contact shadows',
+        'Framed print glazing','Laptop screen','Gathered window blinds']) {
+        const root = room.getObjectByName(name)
+        if (root) yield () => compile(root, room, true)
+      }
+    }
+    for (const name of actors) {
       const root = room.getObjectByName(name)
-      if (root) yield () => compile(root, room, true)
+      if (root) yield* buffers(root)
     }
   }
 
   function compile(root, scene, texture) {
     const previous = renderer.getRenderTarget()
     try {
-      // Three keys programs by output color space and tone mapping.
-      // One scratch pixel selects its linear path without allocating a
-      // full-size mirror or touching any live reflection textures.
-      if (texture) renderer.setRenderTarget(linear ??= new WebGLRenderTarget(1,1,{depthBuffer:false}))
+      if (texture) renderer.setRenderTarget(linear ??= scratchTarget())
       renderer.compile(root, camera, scene)
     } finally {
       if (texture) renderer.setRenderTarget(previous)
+    }
+  }
+
+  function* buffers(root) {
+    const batch = []
+    root.traverse(object => {
+      const g = object.geometry
+      if (!object.isMesh || !g || seen.has(g)) return
+      seen.add(g)
+      batch.push(g)
+    })
+    let bytes = 0
+    for (const geometry of batch) {
+      // Three updates geometry before testing material visibility. Borrow
+      // the original attributes without cloning, shading, or invoking any
+      // actor, room or shadow hooks. The live meshes retain ownership.
+      staging ??= new Scene()
+      hidden ??= new MeshBasicMaterial({visible:false})
+      const proxy = new Mesh(geometry,hidden)
+      proxy.frustumCulled = false
+      staging.add(proxy)
+      for (const a of Object.values(geometry.attributes)) bytes += a.array.byteLength
+      if (bytes >= 256*1024 || staging.children.length >= 8) {
+        yield upload
+        bytes = 0
+      }
+    }
+    if (staging?.children.length) yield upload
+  }
+
+  function upload() {
+    const previous = renderer.getRenderTarget()
+    const shadows = renderer.shadowMap.needsUpdate
+    const reset = renderer.info.autoReset
+    try {
+      renderer.info.autoReset = renderer.shadowMap.needsUpdate = false
+      renderer.setRenderTarget(linear ??= scratchTarget())
+      renderer.render(staging,camera)
+    } finally {
+      staging.clear()
+      renderer.setRenderTarget(previous)
+      renderer.info.autoReset = reset
+      renderer.shadowMap.needsUpdate = shadows
     }
   }
 
@@ -61,7 +124,7 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
   }
   function schedule() {
     if (done || pending !== null || !available()) return
-    pending = idle ? globalThis.requestIdleCallback(run) : setTimeout(run, 32)
+    pending = idle ? globalThis.requestIdleCallback(run,{timeout:120}) : setTimeout(run, 32)
   }
   function dispose() {
     done = true
@@ -69,8 +132,12 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
       if (idle) globalThis.cancelIdleCallback(pending)
       else clearTimeout(pending)
     }
+    queue.return()
+    seen.clear()
+    hidden?.dispose()
+    staging?.clear()
     linear?.dispose()
-    linear = null
+    staging = hidden = linear = null
   }
   return { schedule, dispose }
 }

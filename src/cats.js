@@ -512,7 +512,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
   // Visibility is resolved after movement. A mirror or the main camera
   // can expose a resting cat on this very frame. Complete its pending pose
   // just before the scene walks that rig, without advancing its gaze twice.
-  let pending = null
+  let pending = null, lastPose = -Infinity, skipped = 0
   if (!move) {
     const updateWorld = root.updateMatrixWorld
     root.updateMatrixWorld = function (force) {
@@ -527,6 +527,18 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
   }
   function update(time, dt = 0, eye, low) {
     pending = null
+    // Stagger distant resting poses. Keep contact, travel and reactions
+    // at input rate, and integrate the full elapsed time for gaze easing.
+    if (low && eye && !move && !held && !returning && !lowering && !blend &&
+        !love && !heartLift && meowAge === 1 && sincePet > 2 &&
+        root.position.distanceToSquared(eye) > 3.5**2 &&
+        Math.floor(time*24 + id*.29) === Math.floor(lastPose*24 + id*.29)) {
+      skipped += dt
+      return
+    }
+    lastPose = time
+    dt += skipped
+    skipped = 0
     sincePet += dt
     const t = time + id * 4.41
     love = lerp(startLove, 1, smoothstep(sincePet, 0, 0.24)) * (1 - smoothstep(sincePet, 1.18, 1.93))

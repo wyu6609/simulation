@@ -73,7 +73,7 @@ test('Low only caches distant frames, maps turns to the correct rays and refresh
   assert.equal(trace.rooms,60)
 })
 
-test('Low refreshes for new geometry, parallax and orientation, then bypasses the cache for fast turns and other presets',()=>{
+test('Low refreshes for new geometry, parallax and orientation, and fast turns without linking direct shaders',()=>{
   const { hudson, camera, tower, trace, draw } = fixture()
   draw(0)
   tower.visible = true
@@ -89,7 +89,8 @@ test('Low refreshes for new geometry, parallax and orientation, then bypasses th
   assert.ok(trace.image.width>trace.image.height)
   camera.rotation.y = .28
   draw(.04)
-  assert.equal(trace.direct,1)
+  assert.equal(trace.direct,0)
+  assert.equal(trace.captures,5)
   draw(.05)
   assert.equal(trace.captures,5)
   let disposed = false
@@ -97,7 +98,7 @@ test('Low refreshes for new geometry, parallax and orientation, then bypasses th
   hudson.userData.lowPower = false
   draw(.06)
   assert.ok(disposed)
-  assert.equal(trace.direct,2)
+  assert.equal(trace.direct,1)
 })
 
 test('a failed waterfront capture restores the main target, mask and shadow state before retry',()=>{
@@ -128,7 +129,8 @@ test('tier zero skips traffic work on reused frames and releases its capture on 
   assert.ok(trace.image.width>firstWidth)
   camera.rotation.y = .2
   draw(.15)
-  assert.equal(trace.direct,1)
+  assert.equal(trace.direct,0)
+  assert.equal(trace.captures,4)
   assert.equal(prepared,4)
   trace.image.addEventListener('dispose',()=>{released=true})
   pass.dispose()
@@ -208,7 +210,7 @@ test('normal-speed walking permits a cheap recovery frame after a slow capture a
   }
 })
 
-test('ordinary pans near the window reuse padded pixels while rapid turns bypass the cache',()=>{
+test('ordinary pans near the window reuse padded pixels and only Medium bypasses the cache on rapid turns',()=>{
   for (const tier of [0,1,2]) {
     const { hudson, camera, draw, trace } = fixture()
     hudson.userData.tier = tier
@@ -220,9 +222,9 @@ test('ordinary pans near the window reuse padded pixels while rapid turns bypass
     assert.equal(trace.sampled,8)
     camera.rotation.y += .3
     draw(8/30)
-    assert.equal(trace.direct,1)
+    assert.equal(trace.direct,tier===2 ? 1 : 0)
     draw(9/30)
-    assert.equal(trace.sampled,9)
+    assert.equal(trace.sampled,tier===2 ? 9 : 10)
   }
 })
 
@@ -256,5 +258,19 @@ test('partial captures clip hidden pixels and never expose stale borders while t
     draw(.82)
     assert.equal(trace.image,target)
     assert.ok(!resized && !target.scissorTest)
+  }
+})
+
+test('a sliver of glass on a low tier reuses the same linear output variant',()=>{
+  for (const tier of [0,1]) {
+    const { hudson,camera,draw,trace } = fixture()
+    hudson.userData.tier = tier
+    camera.position.set(-2.6,1.62,4.2)
+    camera.rotation.y = .43
+    draw(0)
+    assert.ok(trace.rect.z>0 && trace.rect.z*trace.rect.w < trace.width*trace.height*.18)
+    assert.equal(trace.direct,0)
+    assert.equal(trace.sampled,1)
+    assert.ok(trace.image.scissorTest)
   }
 })

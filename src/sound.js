@@ -124,8 +124,10 @@ function webAudio(context, preloaded) {
       }
       levels = next
     },
-    resume() {
-      if (context.state !== 'running') context.resume().catch(() => {})
+    resume(initial = false) {
+      // A just-issued suspend can still report "running". Queue the
+      // first resume in the input handler, even in that short interval.
+      if (initial || context.state !== 'running') context.resume().catch(() => {})
     },
     pause: () => context.suspend().catch(() => {}),
   }
@@ -201,30 +203,57 @@ export function createSound() {
   }
 
   const Context = window.AudioContext || window.webkitAudioContext
-  // Fetch the four small footfalls during scene setup. Playback and the
-  // AudioContext still wait for the first input.
+  // Only the four small footfalls are fetched before the first input.
   const preloaded = Context && toggle.checked
     ? Object.fromEntries(steps.map(name => [name, readClip(name)]))
     : null
   const footsteps = createFootsteps()
   const departure = departureSignal()
   const quiet = { city:0, rain:0, wind:0 }, enclosed = { pan:0, cutoff:9600 }
-  let mixer, remark, catVoice, nextMix = 0
+  let context, mixer, remark, catVoice, nextMix = 0
   let listener = {}
   function setListener(camera, pocket, bedroomPocket) {
     listener = { camera, pocket, bedroomPocket }
   }
-  const audible = () => toggle.checked && !document.hidden
+  let disposed = false
+  const audible = () => toggle.checked && !document.hidden && !disposed
+
+  // Opening the device can synchronously block the first movement key.
+  // Reserve a silent context while the apartment's assets are in flight.
+  // No mixer, decoding or audio output until input. Browsers that require
+  // a gesture for construction can still open it directly in start().
+  function prepare() {
+    if (context || !audible()) return
+    try {
+      context = new Context()
+      if (context.state === 'running') context.suspend().catch(() => {})
+    } catch {
+      // Retry inside the next gesture.
+    }
+  }
+  if (Context && audible()) {
+    if (window.requestIdleCallback) window.requestIdleCallback(prepare, { timeout: 250 })
+    else window.setTimeout(prepare, 0)
+  }
+  window.addEventListener('pagehide', event => {
+    if (event.persisted) return
+    disposed = true
+    context?.close().catch(() => {})
+  })
   function start() {
     if (!audible()) return
-    if (!mixer) {
-      try {
-        mixer = Context ? webAudio(new Context(), preloaded) : mediaAudio()
-      } catch {
-        return
+    if (mixer) return mixer.resume()
+    try {
+      if (Context) {
+        context ??= new Context()
+        mixer = webAudio(context, preloaded)
+      } else {
+        mixer = mediaAudio()
       }
+    } catch {
+      return
     }
-    mixer.resume()
+    mixer.resume(true)
   }
   function sync() {
     if (audible()) start()

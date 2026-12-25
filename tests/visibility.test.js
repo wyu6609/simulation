@@ -29,7 +29,7 @@ function room(pocket, cats, bedroomPocket) {
     camera.rotation.y = yaw
     apply(camera, baking)
   }
-  return { apply, camera, exterior, look, shown }
+  return { apply, camera, exterior, look, shown, scene }
 }
 
 function bounds(x, y, z, endX, endY, endZ) {
@@ -469,4 +469,28 @@ test('unchanged eyes reuse only static shore tests and recheck projection change
   apply(camera)
   assert.ok(block.visible)
   assert.equal(reads, 4)
+})
+
+test('narrow room draws keep every triangle touching the frustum and reset fully for a shadow bake',()=>{
+  const {scene,camera,apply} = room()
+  const corner = new T.Vector3(), bounds = new T.Box3()
+  for (const [name,x,z,yaw] of [
+    ['Kitchen',-2.65,5.53,Math.PI], ['Lounge',.76,2.02,1.63], ['Bathroom',6.45,5.89,-1.51],
+  ]) {
+    const mesh = scene.getObjectByName(name)
+    const {attributes,index,drawRange} = mesh.geometry
+    camera.position.set(x,1.62,z)
+    camera.rotation.set(-.15,yaw,0,'YXZ')
+    const frustum = apply(camera)
+    assert.ok(mesh.visible,name)
+    assert.ok(drawRange.count < index.count,name)
+    for (let i=0; i<index.count; i+=3) {
+      if (i>=drawRange.start && i<drawRange.start+drawRange.count) continue
+      bounds.makeEmpty()
+      for (let j=0;j<3;j++) bounds.expandByPoint(corner.fromBufferAttribute(attributes.position,index.getX(i+j)))
+      assert.ok(!frustum.intersectsBox(bounds),name+' missing triangle '+i/3)
+    }
+    apply(camera,true)
+    assert.deepEqual(drawRange,{start:0,count:Infinity})
+  }
 })

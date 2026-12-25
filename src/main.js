@@ -6,7 +6,7 @@ import { qualityMenu } from './quality.js'
 import { roomEffects, markEmitter } from './roomEffects.js'
 import { apartmentProbe } from './reflections.js'
 import { fiosIndicators } from './fios.js'
-import { prepareWalk } from './prepareWalk.js'
+import { prepareWalk, primeWaterfront } from './prepareWalk.js'
 import { prepareTransforms } from './sceneTransforms.js'
 import { createSkyline } from './skyline.js'
 import { deskDepth } from './sky/deskDepth.js'
@@ -28,7 +28,7 @@ import { bindDisplayClock, displays } from './displays.js'
 import { setupControls } from './controls.js'
 import { createPlayerBody } from './player/body.js'
 import { createSound } from './sound.js'
-import { createMirror, mirrorInSight } from './mirror.js'
+import { createMirror } from './mirror.js'
 import { createCabinetDoor } from './cabinetDoor.js'
 import { createLaundryCloset } from './laundryCloset.js'
 import { createShoeCloset } from './shoeCloset.js'
@@ -163,6 +163,9 @@ async function start() {
   const probe = apartmentProbe(scene,renderer,fixtures)
   const effects = roomEffects(renderer)
   const quality = qualityMenu(renderer,scene,touch,effects.configure,exterior)
+  // Three includes the shadow filter in program keys even on unlit
+  // materials. Queue these links only after the initial tier is known.
+  const primed = !directGarage && primeWaterfront(renderer,camera,outdoorScene)
   if (!directGarage) companion.prepare()
   await effects.ready()
   await loading.stage('Rendering the apartment', 94)
@@ -266,8 +269,20 @@ async function start() {
   })
   resize()
   const warm = prepareWalk(renderer, camera, scene, outdoorScene, refrigerator, quality,
-    () => !disposed && !document.hidden && !garage.active && !garage.busy && !game.interacting)
+    () => !disposed && !document.hidden && !garage.active && !garage.busy && !game.interacting && !computer.zoomed,
+    directGarage ? {
+      prepareHead:player.prepareHead, prepareFace:companion.prepareFace, prepareCompanion:companion.prepare,
+    } : { primed })
   let downstairs = garage.active, pausedSampling = false
+  let playerPosed, companionPosed, poseDt, distantEye
+  function prepareReflection(view, shadows) {
+    visibility.apply(view, shadows, true)
+    if (!playerPosed) {
+      player(camera, game.state, time, poseDt, scene)
+      playerPosed = true
+    }
+    if (!companionPosed) companionPosed = companion(time, poseDt, false, distantEye)
+  }
   function draw(now) {
     if (document.hidden || garage.busy || disposed) return
     if (downstairs !== garage.active) {
@@ -295,13 +310,14 @@ async function start() {
     // Intentionally skipped frames say nothing about GPU load.
     if (bufferPending) sizeBuffer()
     else if (!paused) {
-      const step = budget.sample(elapsed,quality.tier,quality.ceiling,quality.automatic,resolution.quality)
+      const step = budget.sample(elapsed,quality.tier,quality.ceiling,quality.automatic,resolution.quality,
+        game.interacting,downstairs ? null : effects)
       if (step) {
         quality.shift(step)
         mirror.invalidate()
         resolution.reset()
         sizeBuffer()
-      } else if (resolution.sample(elapsed,quality.value)) sizeBuffer()
+      } else if (resolution.sample(elapsed,quality.value,game.interacting)) sizeBuffer()
     }
     const low = quality.tier <= 1
     game.update(dt)
@@ -317,7 +333,6 @@ async function start() {
     }
     time += dt
     updateNetwork(time)
-    player(camera, game.state, time, dt, scene, camera.position.x < 3 && !mirrorInSight(camera.position,pocket))
     pets.update(time, dt, camera.position, low)
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
     desk.update(time, quality.tier===0)
@@ -329,12 +344,18 @@ async function start() {
     light(outside)
     probe(outside,quality.value)
     sound.update(game.state, outside, now * 0.001, time)
-    companion(time, dt, inMirror && !pocket.closed)
+    poseDt = dt
+    distantEye = low ? camera.position : null
+    playerPosed = false
+    companionPosed = companion(time, dt, false, distantEye)
     beginTransforms()
-    const cabinetPass = cabinet.render(renderer, camera.position, frustum, visibility.apply, now)
-    if (mirror.render(renderer, camera.position, inMirror, visibility.apply, now, camera.quaternion) || cabinetPass) {
+    const cabinetPass = cabinet.render(renderer, camera.position, frustum, prepareReflection, now)
+    if (mirror.render(renderer, camera.position, inMirror, prepareReflection, now, camera.quaternion) || cabinetPass) {
       visibility.apply(camera)
     }
+    // A cached mirror already contains its pose. Defer the player until
+    // the first live pass and step the gait exactly once across all views.
+    if (!playerPosed) player(camera, game.state, time, dt, scene, true)
     deskMask.visible = !game.state.walking && desk.screen.parent.visible && desk.portrait.parent.visible
     effects.draw(camera,renderApartment)
     warm.schedule()

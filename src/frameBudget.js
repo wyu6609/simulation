@@ -17,23 +17,24 @@ export function initialTier({ touch, dpr=1, cores, memory, maxTexture, renderer=
 // object creation. Idle, hidden, loading and reader time are excluded.
 export function frameBudget() {
   const history = new Float32Array(90), sorted = new Float32Array(history.length)
-  let cursor, count, sum, next, pressure, headroom, cooldown, recovery, warmup
+  let cursor, count, sum, next, pressure, headroom, cooldown, recovery, warmup, quiet
   let average = 0, p95 = 0
   function reset(delay = 0) {
-    cursor = count = sum = next = pressure = headroom = 0
+    cursor = count = sum = next = pressure = headroom = quiet = 0
     average = p95 = 0
     warmup = .55
     cooldown = delay
     recovery = 0
   }
   reset()
-  function sample(seconds, tier, ceiling, auto, scale) {
+  function sample(seconds, tier, ceiling, auto, scale, interacting = false, effects = null) {
     if (seconds <= 0 || !Number.isFinite(seconds)) return 0
     const dt = Math.min(.15,seconds)
     if (warmup > 0) {
       warmup -= dt
       return 0
     }
+    quiet = interacting ? 0 : quiet + dt
     cooldown = Math.max(0,cooldown-dt)
     recovery = Math.max(0,recovery-dt)
     if (count === history.length) sum -= history[cursor]
@@ -63,7 +64,12 @@ export function frameBudget() {
       recovery = 22
       return -1
     }
-    if (headroom >= 12 && tier < ceiling) {
+    // Never rebuild the drawing buffer or link post shaders on an input
+    // frame to spend spare capacity. Keep accumulating evidence during
+    // movement, then prepare one program per quiet governor tick.
+    if (quiet < .35 || tier >= ceiling) return 0
+    if (tier === 2 && headroom >= 7 && effects && !effects.prepareHigh()) return 0
+    if (headroom >= 12) {
       reset(4)
       return 1
     }

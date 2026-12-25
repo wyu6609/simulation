@@ -61,13 +61,13 @@ export function createFrameClock(touch = false) {
 // mirror visit). Ignore the period immediately following a resize or resume.
 export function createResolution(touch) {
   let percent = 100
-  let warmup, frames, elapsed, fast, slow, headroom
+  let warmup, frames, elapsed, fast, slow, headroom, quiet
   function reset() {
     warmup = 0.45
-    frames = elapsed = fast = slow = headroom = 0
+    frames = elapsed = fast = slow = headroom = quiet = 0
   }
   reset()
-  function sample(dt, preset = 'medium') {
+  function sample(dt, preset = 'medium', interacting = false) {
     if (dt <= 0) return false
     if (warmup > 0) {
       warmup -= dt
@@ -75,7 +75,9 @@ export function createResolution(touch) {
     }
     frames++
     if (dt < .021) headroom++
-    elapsed += Math.min(dt, 0.12)
+    const interval = Math.min(dt, 0.12)
+    elapsed += interval
+    quiet = interacting ? 0 : quiet + interval
     // Protect struggling devices before the normal sampling window fills.
     // One shader compile, tab switch or isolated dropped frame cannot trip it.
     slow = dt > 0.045 ? slow + 1 : 0
@@ -94,7 +96,8 @@ export function createResolution(touch) {
     } else if (touch && active60 && fps < (preset==='high' ? 46 : 53)) {
       const floor = preset==='high' ? 88 : preset==='medium' ? 82 : 76
       if (percent > floor) next = Math.max(floor,percent-9)
-    } else if (fast >= 2) {
+    } else if (fast >= 2 && quiet >= .35) {
+      // Recover detail in a pause so resizing all targets never interrupts a drag.
       next = Math.min(100, percent + (touch ? 8 : 9))
     }
     if (next === percent) return false

@@ -71,3 +71,26 @@ test('scene disposal releases shared resources and reflection framebuffers exact
   disposeRooms(scene)
   assert.equal(count,3)
 })
+
+test('Auto waits for quiet frames and prepared effects to promote, without delaying pressure relief',()=>{
+  const budget = frameBudget()
+  let ticks = 0
+  const effects = { prepareHigh(){ return ++ticks > 5 } }
+  function run(frames, active, dt=1/60, ceiling=3, auto=true) {
+    for (let i=0; i<frames; i++) {
+      const step = budget.sample(dt,2,ceiling,auto,1,active,effects)
+      if (step) return step
+    }
+    return 0
+  }
+  assert.equal(run(1000,true),0)
+  assert.equal(run(20,false),0)
+  assert.equal(ticks,0)
+  assert.equal(run(210,false),1)
+  assert.equal(ticks,6)
+  assert.equal(run(160,true,.055),-1)
+  budget.reset()
+  assert.equal(run(1000,false,1/60,2),0)
+  assert.equal(run(1000,false,1/60,3,false),0)
+  assert.equal(ticks,6)
+})

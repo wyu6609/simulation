@@ -158,9 +158,16 @@ function hammockInView(frustum, center) {
 function deskAngle({ min, max }) {
   return Math.max(min.x - deskChair.x, deskChair.x - max.x, 0) / (deskChair.z - seatedEyeOffset - min.z)
 }
-// Preserve the order within the headboard and wall decor, moving
-// that whole strip to the back of the batch for views facing the river.
-const backWall = box => Number(box.min.z > 3.4)
+// Only reorder opaque index blocks. Group the fixtures along each
+// room's long axis so a narrow view can drop an entire run of cabinets
+// or the far end of the bathroom without submitting a second draw.
+const orderByRoom = new Map([
+  ['Desk', deskAngle], ['Desk hammocks', deskAngle],
+  ['Bedroom', box => Number(box.min.z > 3.4)],
+  ['Bathroom', box => box.min.z + box.max.z],
+  ['Kitchen', box => box.min.x],
+  ['Lounge', box => box.min.x + box.max.x + box.min.z + box.max.z],
+])
 
 export function createVisibility(scene, desk, exterior, pocket, cats = [], bedroomPocket) {
   const structure = scene.getObjectByName('Apartment')
@@ -176,9 +183,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   for (const mesh of groups) {
     const g = mesh.geometry
     if ((g.index?.count ?? g.attributes?.position.count) > 3000) {
-      const order = mesh.name === 'Desk hammocks' || mesh.name === 'Desk' ? deskAngle :
-        mesh.name === 'Bedroom' ? backWall : undefined
-      ranges.set(mesh, staticRanges(g, order))
+      ranges.set(mesh, staticRanges(g, orderByRoom.get(mesh.name)))
     }
   }
   // Textured panels, the PC internals and moving chair are separate from the

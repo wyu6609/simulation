@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { advanceGait, walkSpeed } from '../src/navigation.js'
-import { createFootsteps, outdoorLevels } from '../src/sound.js'
+import { createFootsteps, createSound, outdoorLevels } from '../src/sound.js'
 import { footfall, windowAcoustics } from '../src/audioAcoustics.js'
 import { bed, bedroom } from '../src/bedroomLayout.js'
 import { createBedroomPocket, createPocket } from '../src/pocket.js'
@@ -126,4 +126,114 @@ test('one timed horn before each departure, quieter in NYC and silent for missed
   assert.deepEqual(cues,[[20,1],[150,.21],[410,.21],[540,1]])
   assert.equal(signal(540.3,true),0)
   assert.equal(signal(900,true),0)
+})
+
+function audioPage(t, { muted, onlyGesture, noIdle } = {}) {
+  const window = new EventTarget(), document = new EventTarget()
+  const toggle = new EventTarget()
+  const calls = [], requests = []
+  let idle
+  const schedule = callback => { idle = callback }
+  window.matchMedia = () => ({matches: false})
+  if (!noIdle) window.requestIdleCallback = schedule
+  window.setTimeout = schedule
+  window.AudioContext = class {
+    state = 'running'
+    constructor() {
+      calls.push('open')
+      if (onlyGesture && calls.length === 1) throw new Error('gesture required')
+    }
+    async suspend() {
+      calls.push('suspend')
+      this.state = 'suspended'
+    }
+    async resume() {
+      calls.push('resume')
+      this.state = 'running'
+    }
+    async close() { calls.push('close') }
+  }
+  document.getElementById = id => id === 'sound' ? toggle : new EventTarget()
+  const localStorage = {getItem: () => muted ? 'off' : 'on', setItem() {}}
+  for (const [key,value] of Object.entries({document,window,localStorage})) {
+    const original = Object.getOwnPropertyDescriptor(globalThis,key)
+    Object.defineProperty(globalThis,key,{value,configurable:true})
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis,key,original)
+      else delete globalThis[key]
+    })
+  }
+  t.mock.method(globalThis, 'fetch', async path => {
+    requests.push(path)
+    return {ok:false}
+  })
+  const sound = createSound()
+  return { window, document, toggle, calls, requests, sound, prepare: () => idle?.() }
+}
+
+test('idle audio preparation keeps the mixer silent until synchronous input unlocks it', async t => {
+  const { sound, prepare, calls, requests, document, window } = audioPage(t)
+  prepare()
+  assert.deepEqual(calls,['open','suspend'])
+  assert.equal(sound.audioContext,null)
+  assert.equal(requests.length,4)
+  assert.ok(requests.every(path => path.includes('/step')))
+  document.dispatchEvent(new Event('keydown'))
+  const context = sound.audioContext
+  assert.equal(context.state,'running')
+  document.dispatchEvent(new Event('pointerup'))
+  assert.deepEqual(calls,['open','suspend','resume'])
+  await Promise.resolve()
+  assert.equal(requests.filter(path => path.endsWith('city.mp3')).length,1)
+  document.hidden = true
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(sound.audioContext,null)
+  window.dispatchEvent(Object.assign(new Event('pagehide'),{persisted:true}))
+  document.hidden = false
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(sound.audioContext,context)
+  window.dispatchEvent(new Event('pagehide'))
+  assert.deepEqual(calls,['open','suspend','resume','suspend','resume','close'])
+})
+
+test('a touch before idle preparation opens only one device', t => {
+  const { sound, calls, prepare, document } = audioPage(t,{noIdle:true})
+  document.dispatchEvent(new Event('touchend'))
+  prepare()
+  assert.deepEqual(calls,['open','resume'])
+  assert.ok(sound.audioContext)
+})
+
+test('a browser requiring a gesture can retry device creation on the first tap', t => {
+  const { sound, calls, prepare, document } = audioPage(t,{onlyGesture:true, noIdle:true})
+  prepare()
+  assert.equal(sound.audioContext,null)
+  document.dispatchEvent(new Event('touchend'))
+  assert.deepEqual(calls,['open','open','resume'])
+  assert.ok(sound.audioContext)
+})
+
+test('muted pages fetch no steps and never prepare a context until explicitly enabled', t => {
+  const { sound, calls, requests, prepare, document, toggle } = audioPage(t,{muted:true})
+  prepare()
+  document.dispatchEvent(new Event('keydown'))
+  assert.deepEqual(calls,[])
+  assert.deepEqual(requests,[])
+  toggle.checked = true
+  toggle.dispatchEvent(new Event('change'))
+  assert.ok(sound.audioContext)
+  toggle.checked = false
+  toggle.dispatchEvent(new Event('change'))
+  assert.equal(sound.audioContext,null)
+  assert.deepEqual(calls,['open','resume','suspend'])
+})
+
+test('a page hidden or closed during loading never opens the device in the background', t => {
+  const { calls, prepare, document, window } = audioPage(t)
+  document.hidden = true
+  prepare()
+  document.hidden = false
+  window.dispatchEvent(new Event('pagehide'))
+  prepare()
+  assert.deepEqual(calls,[])
 })

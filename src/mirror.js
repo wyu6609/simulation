@@ -38,6 +38,16 @@ function clipJambs(span, eye, pocket) {
     through(span, eye, bathroomDoorX, 5.46, pocket?.edge ?? 6.4075) && through(span, eye, 3.45, 4.62, 6.38)
 }
 
+// Bound the cabinet's swung edge at each opening. Because the cabinet
+// faces across the room, a visible bathroom can still hide all its glass.
+function rimThrough(eye, center, dx, dz, wall, from, to) {
+  if (eye.x >= wall) return true
+  const x = center.x - eye.x, z = center.z - eye.z
+  const a = eye.z + (wall - eye.x) * (z - dz) / (x - dx)
+  const b = eye.z + (wall - eye.x) * (z + dz) / (x + dx)
+  return Math.max(a, b) >= from && Math.min(a, b) <= to
+}
+
 const sightline = new THREE.Vector2()
 export function mirrorInSight(eye, pocket) {
   return clipJambs(sightline, eye, pocket)
@@ -66,10 +76,12 @@ export function aimMirror(camera, eye, cx, cy, cz, angle, w, h, target) {
   let left = u - w, right = u + w, top = v + h, bottom = v - h
   if (target?.scissorTest) {
     const rect = target.viewport
-    left += 2 * w * rect.x / target.width
-    bottom += 2 * h * rect.y / target.height
-    right = left + 2 * w * rect.z / target.width
-    top = bottom + 2 * h * rect.w / target.height
+    const width = target.width * Math.abs(target.texture.repeat.x)
+    const height = target.height * target.texture.repeat.y
+    left += 2 * w * rect.x / width
+    bottom += 2 * h * rect.y / height
+    right = left + 2 * w * rect.z / width
+    top = bottom + 2 * h * rect.w / height
   }
   camera.projectionMatrix.makePerspective(left, right, top, bottom, distance, camera.far)
   camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
@@ -106,6 +118,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
   const target = new THREE.WebGLRenderTarget(size, size, { samples: touch || size <= 320 ? 0 : 2 })
   const required = new THREE.Vector4(0, 0, size, size)
   const viewport = target.viewport
+  let extent = size
   target.texture.repeat.x = -1
   target.texture.offset.x = 1
   const surface = new THREE.Mesh(
@@ -130,13 +143,21 @@ export function createMirror(scene, touch, pocket, fixtures) {
     return required.x >= viewport.x && required.y >= viewport.y &&
       required.z <= viewport.x + viewport.z && required.w <= viewport.y + viewport.w
   }
+  function cabinetInSight(eye, center, dx, dz) {
+    return eye.x > bathroomDoorX || (!pocket?.closed &&
+      rimThrough(eye, center, dx, dz, bathroomDoorX - 0.06, 5.46, 6.52) &&
+      rimThrough(eye, center, dx, dz, bathroomDoorX, 5.46, pocket?.edge ?? 6.4075) &&
+      rimThrough(eye, center, dx, dz, 3.45, 4.62, 6.38))
+  }
   // The cabinet is visited first. On phones let the larger mirror win a
   // tie, then let the older texture go first so neither can starve at low
   // frame rates. A new face needs an image immediately, even on a tie.
-  function reserveCabinetPass(now, newFace, swinging) {
+  function reserveCabinetPass(now, newFace, swinging, eye) {
     const { share, moving: movingInterval, idle } = mirrorBudget(scene.userData.tier, touch)
     if (!newFace && now >= lastCabinet && lastCabinet !== -Infinity) {
-      if (now - lastCabinet < (share && !swinging ? idle : activeInterval)) return false
+      // From the kitchen the edge-on pane is only a few pixels wide.
+      const interval = share && !swinging ? (eye.x < 3.45 ? 4 * idle : idle) : activeInterval
+      if (now - lastCabinet < interval) return false
       if (share && surface.visible &&
           (!covered() || (lastPass <= lastCabinet && now - lastPass >= movingInterval))) return false
     }
@@ -157,15 +178,19 @@ export function createMirror(scene, touch, pocket, fixtures) {
         !renderer.shadowMap?.needsUpdate) {
       const moving = lastEye.distanceToSquared(eye) >= 1e-10 || (orientation && !lastRotation.equals(orientation))
       if (share) {
-        if (lastCabinet === now || now - lastPass < (moving ? movingInterval : idle)) return false
+        const interval = moving ? movingInterval : idle
+        if (lastCabinet === now || now - lastPass < (eye.x < 3.45 ? 3 * interval : interval)) return false
       } else if (!moving && now - lastPass < activeInterval) return false
     }
     // If a turn exposes uncached texels, expand the guard for this refresh.
     const rapid = !cached && surface.visible && now - lastPass < movingInterval
-    const guard = scene.userData.tier <= 1 ? (rapid ? size / 4 : 24) : touch ? (rapid ? size : 16) : 2
+    const guard = scene.userData.tier <= 1 ? (rapid ? extent / 4 : 24) : touch ? (rapid ? extent : 16) : 2
     surface.visible = false
     const left = Math.max(0, required.x - guard), bottom = Math.max(0, required.y - guard)
-    viewport.set(left, bottom, Math.min(size, required.z + guard) - left, Math.min(size, required.w + guard) - bottom)
+    // A spare texel past the far edges keeps bilinear sampling inside the
+    // rendered region when using just one quadrant of the texture.
+    const limit = extent < size ? extent + 1 : size
+    viewport.set(left, bottom, Math.min(limit, required.z + guard) - left, Math.min(limit, required.w + guard) - bottom)
     target.scissor.copy(viewport)
     target.scissorTest = viewport.z < size || viewport.w < size
     alignReflection(reflected, eye, target)
@@ -189,14 +214,23 @@ export function createMirror(scene, touch, pocket, fixtures) {
   }
   function visible(eye, frustum) {
     if (!frustum.intersectsBox(bounds) || !clipJambs(span, eye, pocket)) return false
-    const next = mirrorBudget(scene.userData.tier, touch).vanity
-    if (!visibleGlass(frustum, next, required, span)) return false
-    if (next !== size) {
-      size = next
-      target.samples = touch || size <= 320 ? 0 : 2
-      target.setSize(size, size)
+    const { vanity: next, share } = mirrorBudget(scene.userData.tier, touch)
+    // Beyond the foyer the vanity occupies a fraction of the phone
+    // screen. Reuse the same allocation, with a dead band at the boundary.
+    const distant = share && eye.x < (extent < size ? 2.9 : 2.5)
+    const nextExtent = distant ? next / 2 : next
+    if (!visibleGlass(frustum, nextExtent, required, span)) return false
+    if (next !== size || nextExtent !== extent) {
+      if (next !== size) {
+        size = next
+        target.samples = touch || size <= 320 ? 0 : 2
+        target.setSize(size, size)
+      }
+      extent = nextExtent
+      target.texture.repeat.set(-extent / size, extent / size)
+      target.texture.offset.x = extent / size
       surface.visible = false
-      invalidate()
+      lastPass = -Infinity
     }
     return true
   }
@@ -208,7 +242,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
       invalidate()
       target.dispose()
     },
-    reserveCabinetPass,
+    cabinetInSight, reserveCabinetPass,
     render,
   }
 }

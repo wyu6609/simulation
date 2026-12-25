@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Group, Scene } from 'three'
-import { prepareWalk } from '../src/prepareWalk.js'
+import { Group, Scene, Mesh, BoxGeometry } from 'three'
+import { prepareWalk, primeWaterfront } from '../src/prepareWalk.js'
 
-function fixture(tier) {
+function fixture(tier, options) {
   const room = new Scene(), river = new Scene(), hudson = new Group()
   hudson.name = 'Hudson'
   river.add(hudson)
@@ -26,8 +26,8 @@ function fixture(tier) {
       calls.push([root.name, !!target])
     },
   }
-  const warm = prepareWalk(renderer, {}, room, river, {prepare: () => calls.push('stock')}, {tier}, () => ready)
-  return { warm, calls, renderer, setReady(v) { ready = v } }
+  const warm = prepareWalk(renderer, {}, room, river, {prepare: () => calls.push('stock')}, {tier}, () => ready, options)
+  return { warm, calls, renderer, room, setReady(v) { ready = v } }
 }
 
 test('idle preparation pauses for input and B1, restores the live target and runs only once', t => {
@@ -69,7 +69,7 @@ test('idle preparation pauses for input and B1, restores the live target and run
     }
     for (const name of ['Refrigerator','Vanity mirror','Bay']) {
       const paths = calls.slice(1).filter(c => c[0] === name).map(c => c[1]).sort()
-      assert.deepEqual(paths, tier === 0 ? [false,true] : [true])
+      assert.deepEqual(paths, tier === 0 && name !== 'Bay' ? [false,true] : [true])
     }
     warm.schedule()
     assert.equal(requests.size, 0)
@@ -79,4 +79,72 @@ test('idle preparation pauses for input and B1, restores the live target and run
   warm.schedule()
   warm.dispose()
   assert.equal(requests.size, 0)
+})
+
+test('waterfront link overlaps construction only on parallel drivers and restores the target on error',()=>{
+  const previous = {}
+  let target = previous, disposed = false, count = 0, parallel = false
+  const renderer = {
+    extensions:{has:key=>key==='KHR_parallel_shader_compile' && parallel},
+    getRenderTarget:()=>target,
+    setRenderTarget:value=>{target = value},
+    compile(){
+      count++
+      assert.equal(target.width,1)
+      target.addEventListener('dispose',()=>{disposed=true})
+      throw Error('link failed')
+    },
+  }
+  assert.equal(primeWaterfront(renderer),false)
+  parallel = true
+  assert.throws(()=>primeWaterfront(renderer),/link failed/)
+  assert.equal(count,1)
+  assert.ok(disposed)
+  assert.equal(target,previous)
+})
+
+test('idle actor uploads share geometry, never draw, and leave live visibility, counters and shadows alone',t=>{
+  let next, uploads=0
+  t.mock.method(globalThis,'setTimeout',fn=>{next=fn;return fn})
+  t.mock.method(globalThis,'clearTimeout',()=>{})
+  const actor = new Group()
+  actor.name = 'Companion'
+  actor.visible = false
+  const unique = new Set()
+  for (let i=0; i<9; i++) {
+    const box = new BoxGeometry()
+    unique.add(box)
+    actor.add(new Mesh(box),new Mesh(box))
+  }
+  const {warm,calls,renderer,room} = fixture(0,{
+    primed:true, prepareHead(){calls.push('head')}, prepareCompanion(){room.add(actor)},
+  })
+  renderer.info = {autoReset:true}
+  renderer.shadowMap = {needsUpdate:true}
+  renderer.render=stage=>{
+    uploads++
+    assert.ok(stage.children.length<=8)
+    assert.equal(renderer.getRenderTarget().width,1)
+    assert.equal(renderer.info.autoReset,false)
+    assert.equal(renderer.shadowMap.needsUpdate,false)
+    for (const proxy of stage.children) {
+      assert.equal(proxy.material.visible,false)
+      assert.ok(unique.delete(proxy.geometry))
+    }
+  }
+  warm.schedule()
+  while (next) {
+    const job=next
+    next=null
+    job({timeRemaining:()=>0})
+  }
+  assert.equal(uploads,2)
+  assert.deepEqual(calls.slice(0,2),['stock','head'])
+  assert.equal(calls.filter(c=>c[0]==='Companion').length,2)
+  assert.ok(!calls.some(c=>c[0]==='Bay'))
+  assert.equal(unique.size,0)
+  assert.equal(actor.children.length,18)
+  assert.equal(actor.visible,false)
+  assert.equal(renderer.getRenderTarget(),null)
+  assert.ok(renderer.info.autoReset && renderer.shadowMap.needsUpdate)
 })

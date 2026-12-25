@@ -1,3 +1,28 @@
+# Walking and first-use performance
+
+The walking benchmark records two 433-frame laps through the kitchen, fridge doors, turn toward the glass, waterfront, vanity and medicine cabinet. Use the same script against both worktrees. Start from each checkout with its own dependencies installed. Replace the label with the revision under test.
+
+```sh
+PROFILE_WALK=1 PROFILE_GPU=1 PROFILE_CPU=4 PROFILE_DEVICE=phone PROFILE_QUALITY=ultra-low node scripts/profile.mjs . candidate
+PROFILE_WALK=1 PROFILE_GPU=1 PROFILE_CPU=4 PROFILE_DEVICE=phone PROFILE_QUALITY=medium node scripts/profile.mjs . candidate
+```
+
+Each step advances scene time by 1/60 second. The FPSRUN lines divide submitted frames by real elapsed time across animation callbacks. Combine runs by summing frames and dividing by total seconds. Alternate revisions to reduce thermal or cache bias. Compare initial and repeat laps separately.
+
+- `wallP95` includes missed refreshes. `p95` and `max` measure JS time through render submission in milliseconds.
+- `above25` and `above50` count intervals over 25 ms and at least 50 ms. A 16.7 ms refresh has ordinary timing jitter, so a single 17 ms interval is a poor indicator of a hitch.
+- `programs` counts the net change in renderer programs during the step. Idle preparation between steps is excluded.
+- The test uses fixed weather, seeded roaming, silent audio, a stubbed portfolio, and an explicit tier. CPU throttling starts after scene creation. It does not emulate a phone GPU, measure load time or exercise Auto. Test audio, quality switching and B1 entry separately.
+
+## Runtime choices
+
+- Low and Safe Mode retain the cropped Hudson target through quick pans. Medium can still draw straight to its HDR target. The room, mullions and input remain live.
+- Distant phone mirrors use a smaller area of the same target and refresh less frequently. Walking past a mirror no longer requires a full body pose unless a live reflection or the first-person view needs it.
+- The kitchen, lounge and bathroom reorder opaque index blocks once. The camera clips complete blocks conservatively. Shadow bakes restore the full range.
+- Low tiers sample far resting poses and distant typing at 24 Hz. Motion, pickup, petting and near interactions retain their normal cadence.
+- WebGL shader linking and actor uploads move into setup or idle gaps. Geometry staging relies on Three r180 updating attributes before testing material visibility. Check the first walk after a Three upgrade.
+- Auto defers increases during input. Medium prepares High's post programs over several quiet ticks. Sustained pressure can still reduce quality while moving.
+
 # Phase 3 rendering measurements
 
 Compared with commit `e54aca0`. The priority was to avoid invisible work while keeping the same render resolution, visible particles, weather, shadows, and character detail. A touch viewport on a computer measures the mobile code path. It does not establish phone frame rates, heat, or battery life.

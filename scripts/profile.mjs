@@ -152,10 +152,12 @@ try {
           ['vanity',[3.6,5.97,-1.61,-.03],[6.45,5.89,-1.51,-.02],84],
           ['pan',[6.45,5.89,-1.51,-.02],[6.34,6.13,-.66,.02],36],
         ]
+        // Include GPU stalls and missed refreshes in addition to CPU submission time.
+        await new Promise(requestAnimationFrame)
+        let last=performance.now()
         for (let run=0;run<2;run++) for (const [name,a,b,n] of legs) {
           const rows = []
           for (let i=0;i<n;i++) {
-            await new Promise(requestAnimationFrame)
             const u=i/(n-1)
             player.x=a[0]+u*(b[0]-a[0])
             player.z=a[1]+u*(b[1]-a[1])
@@ -167,18 +169,34 @@ try {
             const start=performance.now()
             step(1000/60)
             const ms=performance.now()-start
-            rows.push({ms,mirrors,landscape,programs:renderer.info.programs.length-programs,
-              calls:renderer.info.render.calls,tris:renderer.info.render.triangles})
+            if (!renderer.info.render.calls) throw Error('Walk frame skipped')
+            const row = {ms,mirrors,landscape,programs:renderer.info.programs.length-programs,
+              calls:renderer.info.render.calls,tris:renderer.info.render.triangles}
+            await new Promise(requestAnimationFrame)
+            const end=performance.now(),elapsed=end-last
+            last=end
+            row.elapsed = elapsed
+            rows.push(row)
           }
           const sorted = rows.map(r=>r.ms).sort((a,b)=>a-b)
           const sum = key=>rows.reduce((total,r)=>total+r[key],0)
-          frames.push({run,name,p95:+sorted[Math.ceil(n*.95)-1].toFixed(2),max:+sorted.at(-1).toFixed(2),
+          const wall = rows.map(r=>r.elapsed).sort((a,b)=>a-b)
+          frames.push({run,name,n,wallP95:+wall[Math.ceil(n*.95)-1].toFixed(2),wall:sum('elapsed'),long:rows.filter(x=>x.elapsed>=50).length,
+            missed:rows.filter(x=>x.elapsed>25).length,p95:+sorted[Math.ceil(n*.95)-1].toFixed(2),max:+sorted.at(-1).toFixed(2),
             over:sorted.filter(v=>v>16.67).length,programs:sum('programs'),
             mirrors:sum('mirrors'),landscape:sum('landscape'),calls:Math.round(sum('calls')/n),tris:Math.round(sum('tris')/n)})
         }
         return frames
       })
       for (const row of stats) console.log(JSON.stringify({device,...row}))
+      for (const run of [0,1]) {
+        const legs=stats.filter(row=>row.run===run)
+        const sum=k=>legs.reduce((a,r)=>a+r[k],0)
+        console.log('FPSRUN '+JSON.stringify({rev:process.argv[3],mode:process.env.PROFILE_QUALITY,lap:run+1,
+          frames:sum('n'),ms:Math.round(sum('wall')),fps:+(1000*sum('n')/sum('wall')).toFixed(1),
+          above50:sum('long'),above25:sum('missed'),cpuOver:sum('over'),programs:sum('programs'),
+          legs:legs.map(l=>Math.round(l.wall))}))
+      }
       if (errors.length) throw Error(errors.join('\n'))
       await page.close()
       continue

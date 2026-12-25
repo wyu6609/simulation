@@ -216,3 +216,24 @@ test('one player rig follows B1 door corrections, then sits back at the desk on 
     assert.ok(Math.abs(original.position.z-deskChair.z)<1e-6)
   }
 })
+
+test('a cached reflection can skip a level walking pose without losing contact on the next frame',()=>{
+  const scene = new THREE.Scene()
+  const camera = new THREE.PerspectiveCamera(65,390/844,.018,48)
+  const body = createPlayerBody(scene)
+  const state = { walking:true, gait:{steps:0,pace:0,stride:0}, player:{x:5.8,z:5.87} }
+  camera.position.set(5.8,1.62,5.87)
+  const avatar = body(camera,state,0,1/60,scene,true)
+  assert.equal(avatar.visible,false)
+  assert.equal(avatar.getObjectByName('Player head').children.length,0)
+  body(camera,state,.1,1/60,scene)
+  assert.ok(avatar.visible)
+  assert.ok(avatar.getObjectByName('Player head').children.length)
+  camera.rotation.x = -1.1
+  body(camera,state,.2,1/60,scene,true)
+  assert.ok(avatar.visible)
+  camera.rotation.x = 0
+  state.carry = {weight:.5,cat:{root:new THREE.Group()}}
+  body(camera,state,.3,1/60,scene,true)
+  assert.ok(avatar.visible)
+})

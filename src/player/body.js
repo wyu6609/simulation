@@ -182,7 +182,7 @@ export function createPlayerBody(scene) {
     }
   }
 
-  function update(camera, state, time, dt, room = scene, awayFromMirror = false) {
+  function update(camera, state, time, dt, room = scene, firstPersonOnly = false) {
     // Move the same rig between floors. A teleport is not a stride.
     if (root.parent !== room) {
       room.add(root)
@@ -220,10 +220,10 @@ export function createPlayerBody(scene) {
     speed = free ? gait.pace : 0
     if (speed < 0.001) speed = 0
     // Even in mid-swing the highest first-person vertex is over 1.1
-    // radians below eye level. Outside the mirror sightline, skip IK
+    // radians below eye level. Between mirror renders skip IK
     // when the whole rig is below the view. Keep tracking travel above
     // so the first visible pose already has the correct stride direction.
-    if ((state.garage || (awayFromMirror && free)) && camera.rotation.x - camera.fov * PI / 360 > -0.98) {
+    if ((state.garage || (firstPersonOnly && free && !state.carry?.weight)) && camera.rotation.x - camera.fov * PI / 360 > -0.98) {
       root.visible = false
       return root
     }
