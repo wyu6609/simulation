@@ -169,3 +169,50 @@ test('during a stride each arm swings opposite its leg and one foot stays plante
     assert.ok(handDelta * (left.z - right.z) < 0)
   }
 })
+
+test('one player rig follows B1 door corrections, then sits back at the desk on every return', () => {
+  const apartment = new THREE.Scene(), bay = new THREE.Scene()
+  const body = createPlayerBody(apartment)
+  const original = apartment.getObjectByName('Player')
+  const state = { gait: { steps:0, pace:0, stride:0 }, player:{ x:-2.65, z:6.6 } }
+  for (const [fov,aspect] of [[59,1.6],[75,390/844]]) {
+    const camera = new THREE.PerspectiveCamera(fov,aspect,.018,3000)
+    state.walking = state.garage = true
+    camera.rotation.set(-.103,-.299,0,'YXZ')
+    body(camera,state,0,1/60,bay)
+    assert.equal(original.visible,false)
+    camera.rotation.set(-1.42,-.299,0,'YXZ')
+    for (const x of [-2.65,-2.42]) {
+      state.player.x = x
+      camera.position.set(x,1.62,state.player.z)
+      camera.updateMatrixWorld()
+      assert.equal(body(camera,state,0,1/60,bay),original)
+      assert.equal(original.parent,bay)
+      assert.equal(original.visible,true)
+      assert.equal(apartment.getObjectByName('Player'),undefined)
+      assert.equal(bay.children.length,1)
+      bay.updateMatrixWorld()
+      const frustum = new THREE.Frustum().setFromProjectionMatrix(
+        new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+      for (const side of ['Left','Right']) {
+        for (const part of ['sock','hand','cuff']) {
+          const mesh = original.getObjectByName(side+' '+part)
+          const bounds = new THREE.Box3().setFromObject(mesh,true)
+          const center = bounds.getCenter(new THREE.Vector3()).project(camera)
+          assert.ok(mesh.visible && mesh.layers.test(camera.layers))
+          assert.ok(frustum.intersectsBox(bounds),mesh.name)
+          if (part!=='cuff') assert.ok(Math.abs(center.x)<1 && Math.abs(center.y)<1 && Math.abs(center.z)<1,mesh.name)
+          if (part==='sock') assert.ok(Math.abs(bounds.min.y)<.003)
+        }
+      }
+    }
+    state.walking = state.garage = false
+    camera.rotation.set(0,0,0)
+    camera.position.set(deskChair.x,1.295,deskChair.z-seatedEyeOffset)
+    body(camera,state,1,1/60)
+    assert.equal(original.parent,apartment)
+    assert.equal(original.visible,true)
+    assert.equal(bay.children.length,0)
+    assert.ok(Math.abs(original.position.z-deskChair.z)<1e-6)
+  }
+})

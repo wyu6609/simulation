@@ -1,6 +1,8 @@
+import { surfaceMaps } from './surfaceMaps.js'
 import * as THREE from 'three'
+import { buildFios } from './fios.js'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { finishCode, finishFurniture } from './furnitureMaterial.js'
+import { finishCode, finishFurniture, subwayTile } from './furnitureMaterial.js'
 import { bedroom, bed, bedside } from './bedroomLayout.js'
 import { createBedroom } from './bedroom.js'
 import { createDesktop } from './bedroomDesk.js'
@@ -53,7 +55,7 @@ function cylinderTemplate(ratio, sides, openEnded) {
   return geometry
 }
 
-function graniteMaterial(geometry) {
+export function createGraniteMaps() {
   // One small mipmapped tile for all the worktops. Keep its seed independent
   // of the plants and other scattered props.
   const size = 128
@@ -66,15 +68,22 @@ function graniteMaterial(geometry) {
     pixels[i] = value + 3
     pixels[i + 1] = value + 2
     pixels[i + 2] = value
-    pixels[i + 3] = 255
+    // Smoother quartz and rougher dark inclusions share the albedo lookup.
+    pixels[i + 3] = 123 - (value >> 2)
   }
   const map = new THREE.DataTexture(pixels, size, size)
+  map.name = 'granite-albedo'
   map.colorSpace = THREE.SRGBColorSpace
   map.wrapS = map.wrapT = THREE.RepeatWrapping
   map.generateMipmaps = true
   map.minFilter = THREE.LinearMipmapLinearFilter
   map.magFilter = THREE.LinearFilter
+  map.anisotropy = 4
   map.needsUpdate = true
+  return { map }
+}
+
+function graniteMaterial(geometry) {
   // Project in meters across the whole slab so the grain continues past
   // the basin cutout and folds down over the front and side faces.
   const { position } = geometry.attributes
@@ -84,7 +93,16 @@ function graniteMaterial(geometry) {
     uv.setXY(i, (position.getX(i) - y) / 0.88, (position.getZ(i) - y) / 0.88)
   }
   geometry.setAttribute('uv', uv)
-  return new THREE.MeshLambertMaterial({ map, vertexColors: true })
+  const surface = new THREE.MeshPhysicalMaterial({
+    ...surfaceMaps('granite',createGraniteMaps), vertexColors: true, clearcoat: .2, clearcoatRoughness: .39,
+  })
+  surface.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      vec4 granite = texture2D(map,vMapUv);
+      diffuseColor.rgb *= granite.rgb;
+    `).replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * (.2 + .77 * granite.a);')
+  }
+  return surface
 }
 
 // Local units are meters. Coordinates at a wall refer to the finished interior face.
@@ -303,9 +321,11 @@ function builder(scene, fixtures) {
       if (material === glow) lightColors = g.attributes.color
       if (data.n.length) g.setAttribute('normal', new THREE.Int16BufferAttribute(data.n, 3, true))
       g.computeBoundingBox()
-      const mesh = new THREE.Mesh(g, name === 'Granite counters' ? graniteMaterial(g) : material)
-      finishFurniture(mesh, data.finishes)
+      const surface = name === 'Granite counters' ? graniteMaterial(g)
+        : name === 'Subway tile' ? subwayTile(g) : material
+      const mesh = new THREE.Mesh(g, surface)
       mesh.name = name
+      finishFurniture(mesh, data.finishes)
       mesh.receiveShadow = material === solid
       mesh.matrixAutoUpdate = false
       if (name === 'Apartment') structure = mesh
@@ -411,7 +431,11 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
     }
   }
   // Framed pixel prints, built from horizontal runs to stay sharp at any zoom.
+  const printPanels = []
   function print(x, y, z, w, h, dir, kind) {
+    const panel = new THREE.Matrix4().makeRotationY(dir * pi / 2)
+    panel.scale(new THREE.Vector3(w-.049, h-.049, 1))
+    printPanels.push(panel.setPosition(x + .034 * dir, y, z))
     // The backing and frame provide the depth. Only the exposed face of
     // each run of ink needs to be drawn.
     const ink = new THREE.PlaneGeometry().rotateY(dir * Math.PI / 2)
@@ -688,13 +712,15 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
       const d = side * (length / 2 - 0.017)
       box(0x707b86, x + (vertical ? 0 : d), y + (vertical ? d : 0), face + facing * 0.014, 0.013, 0.013, 0.03)
     }
-    box(0x9eaab3, x, y, face + facing * 0.034, vertical ? 0.016 : length, vertical ? length : 0.016, 0.016)
+    rod(0x9eaab3, ...[-1,1].map(s => [
+      x + (vertical ? 0 : s*length/2), y + (vertical ? s*length/2 : 0), face + facing*.034,
+    ]), .008)
   }
   block(0, 5.25, 2.67, 1.024)
   shadow(0, 5.25, 2.47, 0.868, 0.002, 0.51, 0.206)
   // Leave the cabinet hollow above the plinth so the basin sits inside it.
-  box(trim, 0, 0.08, 5.34, 2.43, 0.16, 0.705)
-  box(lacquer, 0, 0.486, 4.993, 2.541, 0.785, 0.056)
+  box(trim, 0, 0.08, 5.34, 2.43, 0.16, 0.705, 0.004)
+  box(lacquer, 0, 0.486, 4.993, 2.541, 0.785, 0.056, 0.005)
   box(0xb0ada7, 0, 0.486, 5.697, 2.541, 0.785, 0.056)
   for (const side of [-1, 1]) box(lacquer, side * 1.29, 0.435, 5.25, 0.048, 0.87, 0.99, 0.004)
   for (let i = -2; i <= 2; i++) {
@@ -774,6 +800,18 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   cyl(sage, 0.802, 1.021, 5.002, 0.054, 0.18, 0.84)
   cyl(brass, 0.802, 1.127, 5.002, 0.019, 0.054)
   box(brass, 0.779, 1.154, 5.002, 0.08, 0.012, 0.023)
+  // A coffee cup sits on the narrow strip left of the laptop. Keep its
+  // handle facing out and the coaster in contact with the granite.
+  const cupX = -1.149, cupZ = 5.027
+  shadow(cupX, cupZ, .088, .088, .931, .43, .04)
+  cyl(teak, cupX, .9335, cupZ, .071, .006, 1, null, false, 18)
+  cyl(0x306165, cupX, .9875, cupZ, .04, .102, 1.22, null, false, 18, true)
+  cyl(0x96af98, cupX, .953, cupZ, .0418, .006, 1, null, false, 18, true)
+  const handle = new THREE.TorusGeometry(.029, .0065, 6, 12, pi).rotateZ(pi/2)
+  add(handle, 0x306165, cupX-.042, .988, cupZ, 1, 1, 1)
+  const rim = new THREE.TorusGeometry(.046, .0033, 6, 18).rotateX(pi/2)
+  add(rim, 0xaec7b7, cupX, 1.038, cupZ, 1, 1, 1)
+  cyl(0x503425, cupX, 1.029, cupZ, .0475, .003, 1, null, false, 18)
   // Keep the bowl on the far side of the sink, clear of the keyboard.
   const fruitX = 0.986,
     fruitZ = 5.436
@@ -781,12 +819,18 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   shadow(0.802, 5.002, 0.075, 0.075, 0.931, 0.34, 0.061)
   shadow(sinkX, tapZ, 0.057, 0.057, 0.931, 0.36, 0.038)
   cyl(cream, fruitX, 0.997, fruitZ, 0.113, 0.13, 2)
+  const leaf = new THREE.OctahedronGeometry(1)
   for (let i = 0; i < 8; i++) {
     const x = fruitX + 0.124 * Math.sin(i * 2.39),
       z = fruitZ + 0.124 * Math.cos(i * 2.39)
     const y = 1.062 + 0.051 * (i > 4)
     ball([gold, rust, 0x9fbc4a, 0xe47631][i % 4], x, y, z, 0.068, 0.073, 0.067)
     rod(walnut, [x, y + 0.061, z], [x + 0.01, y + 0.085, z], 0.005)
+    if (i%3 !== 0) {
+      const a = i * 2.39 - pi/2
+      add(leaf, greens[i%3], x+.01+.029*Math.cos(a), y+.088, z-.029*Math.sin(a),
+        .033, .0045, .014, [0, a, .23, 'YXZ'])
+    }
   }
   ball(gold, fruitX, 1.142, fruitZ, 0.08, 0.081, 0.081)
   for (const side of [-1, 1]) {
@@ -820,21 +864,10 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   // The refrigerator is a separate articulated model with its original footprint.
   // Staggered glazed tile with a warm wash from the under-cabinet lights.
   const rangeX = 0.559
-  box(0x9a999f, rangeX, 1.28, 7.586, 5.667, 0.699, 0.023)
-  for (let j = 0; j < 6; j++)
-    for (let x = -2.274 - (j % 2) * 0.122; x < 3.392; x += 0.244) {
-      const left = Math.max(x, -2.274),
-        right = Math.min(x + 0.24, 3.392)
-      box(
-        pick([0xe4e9ed, 0xd9dfe6, 0xe2e1df]),
-        (left + right) / 2,
-        0.996 + j * 0.116,
-        7.571,
-        right - left,
-        0.112,
-        0.015,
-      )
-    }
+  zone('Subway tile')
+  // One panel, subdivided vertically for the under-cabinet light gradient.
+  add(new THREE.PlaneGeometry(1,1,1,6).rotateY(pi),0xffffff,rangeX,1.28,7.5635,5.667,.699,1)
+  zone('Kitchen')
   function upperCabinet(x, width, bottom, depth = 0.41) {
     const height = 2.5 - bottom,
       y = bottom + height / 2,
@@ -846,18 +879,20 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
     }
   }
   upperCabinet(-2.824, 1.05, 2.098, 0.708)
+  buildFios(draw)
+  zone('Kitchen')
   upperCabinet(rangeX, 1.026, 2.01)
   // Each side of the range has three equal bays. Leave a real opening for the oven.
   const bay = (5.674 - 1.026) / 6
   for (const side of [-1, 1]) {
     const center = rangeX + side * (0.513 + 1.5 * bay)
-    box(trim, center, 0.044, 7.35, 3 * bay, 0.088, 0.49)
+    box(trim, center, 0.044, 7.35, 3 * bay, 0.088, 0.49, 0.003)
     box(0xb0ada7, center, 0.48, 7.302, 3 * bay, 0.79, 0.585)
     zone('Granite counters')
     box(0xffffff, center, 0.904, 7.261, 3 * bay, 0.065, 0.663, 0.008)
     zone('Kitchen')
-    box(lacquer, center + side * (1.5 * bay - 0.01), 0.48, 7.298, 0.022, 0.79, 0.587)
-    box(lacquer, center + side * (1.5 * bay - 0.01), 2.062, 7.39, 0.022, 0.87, 0.41)
+    box(lacquer, center + side * (1.5 * bay - 0.01), 0.48, 7.298, 0.022, 0.79, 0.587, 0.003)
+    box(lacquer, center + side * (1.5 * bay - 0.01), 2.062, 7.39, 0.022, 0.87, 0.41, 0.003)
     for (let i = -1; i <= 1; i++) {
       const x = center + i * bay
       for (const [y, height] of [
@@ -932,7 +967,7 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   // Slide-in range with matching steel trim.
   box(trim, rangeX, 0.464, 7.25, 1.018, 0.929, 0.649)
   box(ink, 0.559, 0.48, 6.94, 1.012, 0.835, 0.154, 0.025)
-  box(steel, 0.559, 0.791, 6.846, 1.009, 0.16, 0.047)
+  box(steel, 0.559, 0.791, 6.846, 1.009, 0.16, 0.047, 0.006)
   box(0x373246, 0.559, 0.395, 6.859, 0.838, 0.429, 0.025, 0.033)
   box(0x151c2b, 0.559, 0.399, 6.842, 0.782, 0.361, 0.018)
   for (const x of [0.178, 0.94]) box(steel, x, 0.646, 6.847, 0.045, 0.026, 0.065)
@@ -985,6 +1020,16 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   for (const z of [5.47, 5.87, 6.27]) wallGlow(7.319, 2.26, z, 0.413, 0.456, 0xffdd96, 0.46, 'bath')
   zone('Bedroom')
   createBedroom({ ...draw, block, plant, print })
+  // Four thin panes pick up the shared room probe. A single front face
+  // per frame avoids transmission buffers and leaves the ink crisp.
+  const gloss = new THREE.MeshStandardMaterial({
+    color: 0xcddceb, roughness: .12, metalness: .63,
+    transparent: true, opacity: .13, depthWrite: false,
+  })
+  const panes = new THREE.InstancedMesh(new THREE.PlaneGeometry(), gloss, printPanels.length)
+  panes.name = 'Framed print glazing'
+  printPanels.forEach((matrix, i) => panes.setMatrixAt(i, matrix))
+  scene.add(panes)
   const lightColors = finish()
   scene.getObjectByName('Apartment').userData.plan = { walls, mounts }
   // Parenting the lift to this batch keeps room culling in sync with the desk.

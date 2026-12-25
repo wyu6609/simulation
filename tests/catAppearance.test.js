@@ -24,10 +24,10 @@ test('reference coats preserve each cat’s individual blaze, body, and sock pat
     assert.ok(mesh.geometry.attributes.normal.count === mesh.geometry.attributes.position.count)
     assert.ok(mesh.geometry.index, 'reuse vertices across triangles')
     assert.ok(mesh.geometry.attributes.position.count < 20000, 'keep the rigid-skinned mesh efficient')
-    const blaze = lightness(coatAt(mesh, 1, 0, 2, 8))
-    const cheek = lightness(coatAt(mesh, 1, 7, 2, 6))
+    const blaze = lightness(coatAt(mesh, 1, 0, 1, 7))
+    const cheek = lightness(coatAt(mesh, 1, 5, 1.5, 5))
     const paw = lightness(coatAt(mesh, 8, 0, 1, 3.5))
-    const back = lightness(coatAt(mesh, 0, 0, 9, -2))
+    const back = lightness(coatAt(mesh, 0, 0, 8.6, -2))
     if (cat.name === 'Loki') {
       assert.ok(blaze < 0.35 && paw < 0.35, 'Loki has no white blaze or socks')
     } else {
@@ -37,29 +37,25 @@ test('reference coats preserve each cat’s individual blaze, body, and sock pat
   }
 })
 
-test('Shadow and Snowball have darker gray coats and restrained white body patches', () => {
+test('Pearl hatch order stays independent of apartment perches and the four face patterns are distinct', () => {
   const { cats } = createCats(new THREE.Scene())
-  function torsoColors(cat) {
-    const { color, skinIndex } = cat.root.getObjectByProperty('isSkinnedMesh', true).geometry.attributes
-    const gray = new THREE.Color(0, 0, 0)
-    let grayCount = 0, whiteCount = 0, total = 0
-    for (let i = 0; i < color.count; i++) {
-      if (skinIndex.getX(i) !== 0) continue
-      total++
-      const sample = new THREE.Color(color.getX(i), color.getY(i), color.getZ(i))
-      const value = lightness(sample)
-      if (value > 0.65) whiteCount++
-      if (value < 0.25) { gray.add(sample); grayCount++ }
-    }
-    return { gray: gray.multiplyScalar(1 / grayCount), white: whiteCount / total }
+  const order = ['Ninja','Shadow','Loki','Snowball']
+  const faces = new Set()
+  for (const [i,name] of order.entries()) {
+    const {root} = cats.find(c=>c.name===name)
+    const mesh = root.getObjectByProperty('isSkinnedMesh',true)
+    const coat = coatAt(mesh,0,0,8.6,-2)
+    const tone = new THREE.Color([0x57545a,0x958980,0x746e68,0x908883][i])
+    // The top of the back has 1.1x diffuse gain and 1.13x lightness.
+    for (const channel of ['r','g','b']) assert.ok(Math.abs(coat[channel]-tone[channel]*1.1*1.13)<.01,name)
+    const iris = root.getObjectByName('Irides')
+    assert.equal(iris.parent,mesh.skeleton.bones[1])
+    assert.equal(iris.geometry.morphAttributes.position.length,1)
+    assert.ok(iris.geometry.morphAttributes.position[0].array.every(Number.isFinite))
+    faces.add(iris.material.map.image.data.slice(128*245,128*260).join(','))
+    assert.equal(iris.morphTargetInfluences[0]>.9,name==='Shadow')
   }
-  const ninja = torsoColors(cats[0])
-  for (const cat of [cats[1], cats[3]]) {
-    const coat = torsoColors(cat)
-    assert.ok(lightness(coat.gray) < lightness(ninja.gray) * 0.70)
-    assert.ok(Math.max(coat.gray.r, coat.gray.g, coat.gray.b) - Math.min(coat.gray.r, coat.gray.g, coat.gray.b) < 0.02)
-    assert.ok(coat.white < ninja.white * 0.55)
-  }
+  assert.equal(faces.size,4)
 })
 
 test('the compact cat shader has one full-strength joint per vertex and preserves coat precision', () => {
@@ -78,4 +74,30 @@ test('the compact cat shader has one full-strength joint per vertex and preserve
     assert.equal(shader.vertexShader.match(/getBoneMatrix\(/g)?.length, 1)
     assert.doesNotMatch(shader.vertexShader, /#include <(?:skinbase|skinnormal|skinning)_vertex>/)
   }
+})
+
+test('fur fringes follow the ears, chest and tail only on the close rig', () => {
+  const maps = new Set()
+  for (const cat of createCats(new THREE.Scene()).cats) {
+    const mesh = cat.root.getObjectByProperty('isSkinnedMesh', true)
+    const { skinIndex } = mesh.geometry.attributes
+    const start = mesh.material.userData.furStart
+    const shader = { ...THREE.ShaderLib.lambert, uniforms: {} }
+    mesh.material.onBeforeCompile(shader)
+    maps.add(shader.uniforms.coatMap.value)
+    assert.equal(shader.uniforms.fringeStart.value, start)
+    assert.match(shader.fragmentShader, /discard;/)
+    assert.match(shader.fragmentShader, /wrapped \* directLight.color/)
+    const bones = new Set()
+    assert.equal((skinIndex.count - start) % 4, 0)
+    for (let i = start; i < skinIndex.count; i += 4) {
+      bones.add(skinIndex.getX(i))
+      for (let j = 1; j < 4; j++) assert.equal(skinIndex.getX(i + j), skinIndex.getX(i))
+    }
+    assert.deepEqual([...bones], [0, 4, 5, ...Array.from({ length: 12 }, (_, i) => i + 18)])
+    assert.ok(mesh.geometry.index.array.some(id => id >= start))
+    cat.update(0.1, 0.1, new THREE.Vector3(100, 0, 100))
+    assert.ok(mesh.geometry.index.array.every(id => id < start))
+  }
+  assert.equal(maps.size, 1)
 })

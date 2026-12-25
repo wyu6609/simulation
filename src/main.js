@@ -1,6 +1,13 @@
+import { createGarage } from './garage.js'
+import { loadSurfaces } from './surfaceMaps.js'
 import * as THREE from 'three'
+import { qualityMenu } from './quality.js'
+import { roomEffects, markEmitter } from './roomEffects.js'
+import { apartmentProbe } from './reflections.js'
+import { fiosIndicators } from './fios.js'
 import { prepareTransforms } from './sceneTransforms.js'
 import { createSkyline } from './skyline.js'
+import { deskDepth } from './sky/deskDepth.js'
 import { createWindowPass } from './sky/view.js'
 import { createWeather } from './weather.js'
 import { createClock } from './clock.js'
@@ -81,7 +88,7 @@ async function start() {
   scene.background = new THREE.Color(0xf7a68c)
   const clock = createClock()
   const portfolio = loadPortfolio()
-  const textures = await displays(clock)
+  const [textures] = await Promise.all([displays(clock),loadSurfaces(renderer)])
   const outdoorScene = new THREE.Scene()
   const renderWindow = createWindowPass(renderer, scene, outdoorScene)
   const exterior = new THREE.Group()
@@ -93,6 +100,7 @@ async function start() {
   sound.setListener(camera, pocket, bedroomPocket)
   const fixtures = createFixtures()
   const obstacles = createInterior(scene, clock, pocket, fixtures, bedroomPocket)
+  const updateNetwork = fiosIndicators(scene)
   const refrigerator = createRefrigerator(scene)
   const stationFlow = createStationFlow(scene)
   const lift = createDeskLift(scene.getObjectByName('Bedroom desktop'), () => {
@@ -103,14 +111,40 @@ async function start() {
   const closet = createShoeCloset(scene, layout.landingLeft, layout.closetZ)
   const laundry = createLaundryCloset(scene, layout.landingRight, layout.laundryZ)
   const desk = createDesk(scene, textures)
+  const deskMask = deskDepth(desk)
+  exterior.add(deskMask)
   const pets = createCats(scene, Math.random, pocket, bedroomPocket)
   const companion = createCompanion(scene)
   const visibility = createVisibility(scene, desk, exterior, pocket, pets.cats, bedroomPocket)
   const typist = scene.getObjectByName('Companion')
   const player = createPlayerBody(scene)
   const light = lightApartment(scene, renderer, touch, fixtures)
+  const laptop = scene.getObjectByName('Laptop screen')
+  for (const surface of [desk.screen,desk.portrait,laptop,scene.getObjectByName('Light fixtures'),...desk.lights]) {
+    if (surface) markEmitter(surface.material)
+  }
+  clock.onMinute(value => {
+    const map = laptop.material.map
+    const ctx = map.image.getContext('2d')
+    ctx.fillStyle = '#272635'
+    ctx.fillRect(709,0,91,20)
+    ctx.fillStyle = '#fff'
+    ctx.font = 'bold 12px sans-serif'
+    ctx.fillText(value,718,14)
+    map.needsUpdate = true
+  })
+  const probe = apartmentProbe(scene,renderer,fixtures)
+  const effects = roomEffects(renderer)
+  const quality = qualityMenu(renderer,scene,touch,effects.configure,exterior)
+  await effects.ready()
+  function renderApartment(eye) {
+    if (exterior.visible) renderWindow(eye)
+    else renderer.render(scene,eye)
+  }
   const computer = createComputer(desk.screen, camera, view, sound, portfolio)
+  const garage = createGarage(renderer,sound,loading)
   const game = setupControls({
+    garage,
     view, camera, desk, lift, pets, computer, sound, blockers: visibility.blockers,
     tub: scene.getObjectByName('Tub slider'),
     cabinet,
@@ -126,7 +160,7 @@ async function start() {
   const beginTransforms = prepareTransforms(scene)
   const frames = createFrameClock(touch)
   const stats = new URLSearchParams(location.search).get('debug') === 'performance'
-    ? (await import('./performance.js')).performancePanel(renderer, [scene, outdoorScene], resolution, frames)
+    ? (await import('./performance.js')).performancePanel(renderer, [scene, outdoorScene], resolution, frames, effects, garage)
     : null
   // Capture also covers the on-screen buttons. Held inputs are tracked by
   // the controls so a long continuous joystick push never falls idle.
@@ -185,7 +219,17 @@ async function start() {
     if (bufferPending || (!computer.zoomed && !frames.idle && resolution.sample(elapsed))) sizeBuffer()
     time += dt
     game.update(dt)
+    if (garage.active) {
+      // Resolve door pushes before placing hands and feet relative to the eye.
+      garage.update(camera,game.state.player,dt)
+      const avatar = player(camera,game.state,time,dt,garage.scene)
+      garage.draw(camera,avatar)
+      sound.update(game.state,environment(time,dt,true),now*.001)
+      stats?.end(now)
+      return
+    }
     desk.update(time)
+    updateNetwork(time)
     player(camera, game.state, time, dt)
     pets.update(time, dt, camera.position)
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
@@ -195,6 +239,7 @@ async function start() {
     const inMirror = mirror.visible(camera.position, frustum)
     const outside = environment(time, dt, false, exterior.visible)
     light(outside)
+    probe(outside,quality.value)
     sound.update(game.state, outside, now * 0.001)
     if (typist.visible || (inMirror && !pocket.closed)) companion(time, dt)
     beginTransforms()
@@ -202,13 +247,13 @@ async function start() {
     if (mirror.render(renderer, camera.position, inMirror, visibility.apply, now, camera.quaternion) || cabinetPass) {
       visibility.apply(camera)
     }
-    if (exterior.visible) renderWindow(camera)
-    else renderer.render(scene, camera)
+    deskMask.visible = !game.state.walking && desk.screen.parent.visible && desk.portrait.parent.visible
+    effects.draw(camera,renderApartment)
     computer.project(width, height)
     stats?.end(now)
   }
   draw(performance.now())
-  loading.hidden = true
+  if (!garage.busy) loading.hidden = true
   document.querySelector('#controls').hidden = false
   renderer.setAnimationLoop(draw)
   view.addEventListener('webglcontextlost', () => {

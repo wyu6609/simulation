@@ -1,0 +1,178 @@
+import * as THREE from 'three'
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
+
+// Reserve the alpha channel in opaque interior pixels for lamps and screens.
+// This avoids redrawing the scene to extract highlights. The exterior depth
+// is cleared before the room pass, so it never contributes to AO or bloom.
+export function markEmitter(material) {
+  const prepare = material.onBeforeCompile
+  const key = material.customProgramCacheKey()
+  material.toneMapped = false
+  material.customProgramCacheKey = () => key + ':emitter'
+  material.onBeforeCompile = shader => {
+    prepare.call(material,shader)
+    shader.fragmentShader = shader.fragmentShader.replace(/}\s*$/, 'gl_FragColor.a = 0.;\n}')
+  }
+}
+
+const vertexShader = `
+  varying vec2 coord;
+  void main() {
+    coord = uv;
+    gl_Position = vec4(position.xy,0.,1.);
+  }`
+
+// Reconstruct eye positions from the existing depth buffer. Store soft
+// occlusion in A and the small emissive halo in RGB at half resolution.
+const gather = `
+  varying vec2 coord;
+  uniform sampler2D frame, depth;
+  uniform vec2 pixel, focal;
+  uniform float nearClip, farClip;
+  float distanceAt(vec2 p) {
+    // Only level zero exists. Explicit LOD keeps the spiral taps independent
+    // of neighboring pixels that already returned at the far-depth cutoff.
+    return nearClip / (1.-textureLod(depth,p,0.).r*(1.-nearClip/farClip));
+  }
+  vec3 viewPoint(vec2 p,float d) {
+    return vec3((2.*p-1.)*d/focal,-d);
+  }
+  vec3 emissive(vec2 p) {
+    vec4 c = texture2D(frame,p);
+    return min(c.rgb,vec3(2.))*max(0.,1.-c.a*1.5);
+  }
+  void main() {
+    float d = distanceAt(coord);
+    vec3 p = viewPoint(coord,d);
+    vec3 n = normalize(cross(dFdx(p),dFdy(p)));
+    if (d>25.) {
+      gl_FragColor=vec4(0.,0.,0.,1.);
+      return;
+    }
+    vec2 h = pixel*2.5;
+    vec3 glow = .25*(emissive(coord-h)+emissive(coord+h)+
+      emissive(coord+vec2(h.x,-h.y))+emissive(coord+vec2(-h.x,h.y)));
+    float ao=0.;
+    #ifdef OCCLUSION
+      float radius = min(.036,.042*focal.y/d);
+      vec2 axis = vec2(radius*focal.x/focal.y,radius);
+      // A six-tap spiral spans small contacts and wider cabinet seams.
+      vec2 dir = vec2(.743,.669);
+      for (int i=0;i<6;i++) {
+        vec2 q = coord+dir*axis*(.22+.15*float(i));
+        vec3 delta = viewPoint(q,distanceAt(q))-p;
+        float r2 = dot(delta,delta);
+        float angle = max(0.,dot(n,delta)*inversesqrt(r2+.00008)-.18);
+        ao += angle*(1.-smoothstep(.0002,.0196,r2));
+        dir = mat2(-.737,.676,-.676,-.737)*dir;
+      }
+    #endif
+    gl_FragColor=vec4(glow,1.-min(.34,.133*ao));
+  }`
+
+const composite = `
+  #include <tonemapping_pars_fragment>
+  varying vec2 coord;
+  uniform sampler2D frame, depth, effects;
+  uniform vec2 pixel;
+  void main() {
+    vec4 raw = texture2D(frame,coord);
+    vec3 color = raw.rgb;
+    if (texture2D(depth,coord).r<1.) {
+      vec4 soft = texture2D(effects,coord);
+      vec2 u = vec2(3.7*pixel.x,0.), v = vec2(0.,3.7*pixel.y);
+      vec4 blur = (texture2D(effects,coord+u)+texture2D(effects,coord-u)
+        +texture2D(effects,coord+v)+texture2D(effects,coord-v))*.25;
+      vec3 lit = ACESFilmicToneMapping(max(color,vec3(0.))*mix(soft.a,blur.a,.25));
+      color = mix(color,lit,smoothstep(.0,.45,raw.a));
+      color += mix(soft.rgb,blur.rgb,.62)*.105;
+    }
+    gl_FragColor = sRGBTransferOETF(vec4(color,1.));
+  }`
+
+function screen(material) {
+  return new FullScreenQuad(new THREE.ShaderMaterial({
+    ...material, vertexShader, depthTest:false, depthWrite:false, toneMapped:false,
+  }))
+}
+
+export function roomEffects(renderer) {
+  const size = new THREE.Vector2(), pixel = new THREE.Vector2(), focal = new THREE.Vector2()
+  const exposure = .94
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = exposure
+  let target, effects, ldr, collect, resolve, smaa, preset, pending
+  function release() {
+    target?.dispose()
+    effects?.dispose()
+    ldr?.dispose()
+    collect?.material.dispose()
+    resolve?.material.dispose()
+    smaa?.dispose()
+    target = effects = ldr = collect = resolve = smaa = null
+  }
+  function configure(next) {
+    release()
+    preset = next
+    if (!next.post) return
+    target = new THREE.WebGLRenderTarget(1,1,{
+      type:THREE.HalfFloatType, depthTexture:new THREE.DepthTexture(1,1,THREE.UnsignedIntType),
+    })
+    effects = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false})
+    const uniforms = {
+      frame:{value:target.texture}, depth:{value:target.depthTexture},
+      pixel:{value:pixel}, focal:{value:focal}, nearClip:{value:0}, farClip:{value:0},
+      effects:{value:effects.texture},toneMappingExposure:{value:exposure},
+    }
+    collect = screen({ uniforms, fragmentShader:gather, defines: next.ao ? {OCCLUSION:1} : {} })
+    resolve = screen({uniforms,fragmentShader:composite})
+    if (next.smaa) {
+      const active = target
+      pending = import('three/addons/postprocessing/SMAAPass.js').then(({SMAAPass})=>{
+        if (target!==active) return
+        smaa = new SMAAPass()
+        // Edge flags and blend weights are normalized. Three r180
+        // allocates half floats by default, even for LDR input.
+        for (const rt of [smaa._edgesRT,smaa._weightsRT]) {
+          rt.texture.type = THREE.UnsignedByteType
+          rt.depthBuffer = false
+        }
+        smaa.renderToScreen = true
+        ldr = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false})
+      })
+    }
+  }
+  function draw(camera,render) {
+    if (!target) return render(camera)
+    renderer.getDrawingBufferSize(size)
+    const {x:w,y:h} = size
+    if (target.width!==w || target.height!==h) {
+      target.setSize(w,h)
+      effects.setSize(Math.ceil(w/2),Math.ceil(h/2))
+      pixel.set(1/w,1/h)
+    }
+    if (smaa && (ldr.width!==w || ldr.height!==h)) {
+      ldr.setSize(w,h)
+      smaa.setSize(w,h)
+    }
+    focal.set(camera.projectionMatrix.elements[0],camera.projectionMatrix.elements[5])
+    const u = collect.material.uniforms
+    u.nearClip.value = camera.near
+    u.farClip.value = camera.far
+    try {
+      renderer.setRenderTarget(target)
+      render(camera)
+      renderer.setRenderTarget(effects)
+      collect.render(renderer)
+      renderer.setRenderTarget(ldr || null)
+      resolve.render(renderer)
+      if (smaa) smaa.render(renderer,null,ldr)
+    } finally {
+      renderer.setRenderTarget(null)
+    }
+  }
+  function bytes() {
+    return target ? target.width*target.height*(12+1+(smaa ? 12 : 0)) : 0
+  }
+  return {configure,draw,bytes,ready:()=>pending,get level(){return preset}}
+}

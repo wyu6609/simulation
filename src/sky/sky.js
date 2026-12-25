@@ -34,7 +34,7 @@ export function createSky(sky) {
       varying vec3 direction;
       uniform vec3 phase, mist;
       uniform sampler2D noiseMap;
-      uniform float gloom, clouds, fog, drift, bearing, time;
+      uniform float gloom, clouds, fog, drift, bearing, time, rain;
       float field(vec2 p) {
         vec2 a = texture2D(noiseMap, p).rg;
         vec2 b = texture2D(noiseMap, 2.19*p).rg;
@@ -46,13 +46,13 @@ export function createSky(sky) {
         float y = max(0., d.y);
         float horizon = exp(-y*9.);
         float altitude = smoothstep(0., .84, pow(y,.65));
-        vec3 day = mix(vec3(.67,.83,.96), vec3(.11,.36,.69), altitude);
-        vec3 dusk = mix(vec3(.40,.44,.65), vec3(.023,.068,.20), altitude);
+        vec3 day = mix(vec3(.81,.885,.95), vec3(.15,.395,.71), altitude);
+        vec3 dusk = mix(vec3(.65,.55,.61), vec3(.073,.134,.30), altitude);
         vec3 night = mix(vec3(.125,.26,.425), vec3(.008,.023,.074), altitude);
         vec3 sky = day*phase.x + dusk*phase.y + night*phase.z;
         float warmth = .64 + .36*cos(3.6*d.x - .4);
         sky += horizon*(vec3(.21,.10,.01)*phase.x + warmth*
-          (vec3(.43,.145,-.10)*phase.y + vec3(.20,.071,.022)*phase.z));
+          (vec3(.35,.19,-.08)*phase.y + vec3(.20,.071,.022)*phase.z));
 
         vec3 sun = normalize(vec3(sin(bearing),.19 + .4*phase.x + .19*phase.z,-cos(bearing)));
         float r = length(d - sun);
@@ -67,18 +67,32 @@ export function createSky(sky) {
 
         // Intersect a high, wind-driven cloud deck. A lower layer thickens
         // the ceiling with overcast conditions, rain or snow.
-        vec2 uv = d.xz / (y+.085) * .027;
+        vec2 uv = d.xz / (y+.068) * .013;
         uv.x -= drift;
-        float bank = field(uv);
+        // Broad, wind-sheared strata with a second veil of thin cirrus.
         float cover = max(clouds,gloom*.87);
-        float edge = .79 - .44*cover;
-        float density = smoothstep(edge-.09,edge+.13,bank);
-        float veil = smoothstep(.0,.1,y)*min(1.,cover*4.)*density;
-        vec3 gray = mix(mist, vec3(.94,.96,1.)*phase.x + vec3(.66,.53,.65)*phase.y
-            + vec3(.13,.18,.28)*phase.z, .67);
-        vec3 vapor = gray*(1.19-.52*bank) + rays*.16*exp(-r*4.)*(1.-phase.z);
-        sky = mix(sky,vapor,veil*.89);
-        sky = mix(sky, mist*(1.08-.39*y-.33*bank), gloom*.83);
+        // Rotate the second layer, breaking up the noise lattice near
+        // the zenith. The large cloud masses shear into finer strands.
+        float bank = field(uv);
+        uv = mat2(.87,.49,-.49,.87)*uv;
+        float wisps = field(uv*vec2(.43,1.29)+vec2(.23-drift*.32,.65));
+        float cloud = bank*.62 + wisps*.38;
+        float edge = .726 - .334*cover;
+        float density = smoothstep(edge-.081,edge+.087,cloud);
+        float veil = smoothstep(0.,.094,y)*min(1.,cover*3.4)*density;
+        float lining = smoothstep(.31,.61,cloud)*.48 + .52*wisps;
+        vec3 vapor = mix(vec3(1.14,1.13,1.12),vec3(.59,.65,.73),lining)*phase.x
+                   + mix(vec3(.99,.75,.59),vec3(.31,.32,.46),lining)*phase.y
+                   + vec3(.13,.16,.26)*phase.z;
+        float scatter = exp(-r*3.6)*(1.-phase.z);
+        vapor += rays*.26*scatter;
+        vec3 ceiling = mix(vec3(.89,.91,.94),vec3(.64,.72,.82),altitude)*phase.x
+                     + mix(vec3(.9,.64,.5),vec3(.33,.33,.49),altitude)*phase.y
+                     + vec3(.12,.18,.28)*phase.z;
+        sky = mix(sky,ceiling,gloom*.76);
+        sky = mix(sky,vapor,veil*.93);
+        sky += smoothstep(.51,.73,wisps)*vec3(.07,.055,.038)*cover*phase.x;
+        sky *= 1.-.285*rain;
         sky = mix(sky, mist, fog*.97);
         gl_FragColor = sRGBTransferEOTF(vec4(sky,1.));
         #include <colorspace_fragment>

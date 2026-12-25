@@ -2,6 +2,7 @@
 // https://github.com/wyu6609/pearl-garage/tree/main/src/model
 // passengerHead.js, passengerBody.js and passenger.js.
 import * as T from 'three'
+import { wrapDiffuse } from './characterLight.js'
 import { attachDetail, distantGrid, finishSurface } from './companionLod.js'
 import { islandSeat, laptop, islandCat, islandGlance, typingPause, typingActivity } from './island.js'
 const { clamp } = T.MathUtils
@@ -130,13 +131,17 @@ function stripedJersey(patch, rows, first, last, sleeve = false) {
       const a = tau * u + PI,
         front = cos(a)
       const lower = sleeve ? 1 - smoothstep(y, -140, 26) : 1 - smoothstep(y, 210, 470)
-      const fold = lower * (2.8 * sin(8 * a + y * 0.025) + 1.4 * sin(13 * a - y * 0.017))
+      // Compression fans out from the tucked waist and the bent arm.
+      // The folds share each joint's pivot and displace the stripe rings too.
+      const bias = sin(2 * a + y * 0.013)
+      const gather = lower * (sleeve ? 2.5 : 4.4) * sin(y * 0.106 + 2.6 * bias + sin(a))
+      const fold = lower * (3.6 * sin(8 * a + y * 0.025) + 1.6 * sin(13 * a - y * 0.017)) + gather
       // Level the tucked hem on the inclined torso and scoop the neck in front.
       const hem = sleeve ? 0 : 22 * front * (1 - smoothstep(y, 163, 273))
       const neck = smoothstep(y, 474, 534) * (1 - smoothstep(y, 540, 556))
-      const rise = hem - neck * 23 * Math.max(0, front) ** 2 + lower * 2.5 * sin(a * 3)
+      const rise = hem - neck * 23 * Math.max(0, front) ** 2 + lower * (3 * sin(a * 3) + 3.5 * bias)
       const binding = y > 531 && y < 540 ? 0.89 : 1
-      return [x - (d + fold) * front, y + rise, (w + fold) * sin(a), binding + fold * 0.028]
+      return [x - (d + fold) * front, y + rise, (w + fold) * sin(a), binding + fold * 0.022 + Math.min(0, gather) * 0.026]
     },
   )
 }
@@ -207,7 +212,8 @@ function joggers(patch, rows) {
   patch(camel, 32, rows.length - 1, (u, v) => {
     const [y, d, w, x = 0, fullness = 1] = rows[Math.round(v * (rows.length - 1))]
     const a = tau * u + PI
-    const fold = fullness * (1.8 * sin(7 * a - y * 0.021) + 1.25 * sin(11 * a + y * 0.03))
+    const crease = Math.max(0, fullness - 0.65) * sin(2 * a + 0.126 * y + sin(a))
+    const fold = 3.2 * crease + fullness * (2.1 * sin(7 * a - y * 0.021) + 1.5 * sin(11 * a + y * 0.03))
     const ripple = fullness * 4 * sin(2 * a + y * 0.057)
     const seam = 0.08 * smoothstep(sin(a), 0.985, 1)
     return [x - (d + fold) * cos(a), y + ripple, (w + fold) * sin(a), 1 + 0.033 * fold - seam]
@@ -483,6 +489,7 @@ function makePassengerBody(face) {
     side: T.DoubleSide,
     roughness: 0.78,
   })
+  matte.onBeforeCompile = shader => wrapDiffuse(shader, true)
   spine.add(shape(matte, crewNeck, fitTorso))
   const arm = shape(matte, (loft) =>
     loft([
@@ -1125,6 +1132,7 @@ function makePassengerHead() {
       side: T.DoubleSide,
       ...properties[finish],
     })
+    if (finish === 'matte' || finish === 'expression') mat.onBeforeCompile = shader => wrapDiffuse(shader, true)
     const mesh = finish === 'hair' ? new T.SkinnedMesh(geo, mat) : new T.Mesh(geo, mat)
     if (finish === 'eyes') {
       // Send two weights per frame instead of uploading all the eye vertices.

@@ -70,7 +70,7 @@
           <img src="./sunset.svg" width="52" height="52" alt="" />
           <div>
             <h1>Simulation</h1>
-            <p>Jersey City, NJ <b>·</b> Floor 38</p>
+            <p>Jersey City, NJ <b>·</b> <span id="floor">Floor 38</span></p>
           </div>
         </div>
         <a
@@ -92,13 +92,13 @@
         <span></span>
         <kbd aria-hidden="true">F</kbd>
       </button>
-      <a class="nearby" id="doorExit" href="https://www.yuwilliam.com/projects" aria-keyshortcuts="F" hidden>
+      <button type="button" class="nearby" id="doorExit" aria-keyshortcuts="F" hidden>
         <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
           <path d="M1 1h10v5H9V3H3v14h6v-3h2v5H1zM13 5h2v2h2v2h2v2h-2v2h-2v2h-2v-3h2v-1H6V9h9V8h-2z"/>
         </svg>
-        Return to Projects
+        Enter B1 garage
         <kbd aria-hidden="true">F</kbd>
-      </a>
+      </button>
       <div id="remark" role="status" aria-live="polite" hidden></div>
       <div id="controls" hidden>
         <div id="joy" aria-label="Movement joystick" hidden><span></span></div>
@@ -146,6 +146,12 @@
             <dd class="keys"><kbd>F</kbd></dd>
             <dt class="keys">Desk View</dt>
             <dd class="keys"><kbd>E</kbd></dd>
+            <dt>B1 garage</dt>
+            <dd><span class="keys">Face front door <kbd>F</kbd></span><span class="touch">Tap the front door</span></dd>
+            <dt>Car doors, hood &amp; hatch</dt>
+            <dd><span class="keys">Click or aim and press <kbd>F</kbd></span><span class="touch">Tap the panel</span></dd>
+            <dt class="touch">Back to desk</dt>
+            <dd class="touch">Tap Return to Apartment Desk</dd>
             <dt>Sit or lie down</dt>
             <dd><span class="keys">Face seat or bed <kbd>F</kbd></span><span class="touch">Tap prompt</span></dd>
             <dt>Doors &amp; lights</dt>
@@ -176,6 +182,7 @@
               max="2"
               value="1"
           /></label>
+          <label>Graphics <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
           <label>Sound effects <input id="sound" type="checkbox" checked /></label>
           <div class="display-options">
             <button id="full" type="button">Enter fullscreen</button>

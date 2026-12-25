@@ -12,8 +12,11 @@ function checkPaws(bones, label) {
     const toes = new THREE.Vector3(0, 0, 1).applyQuaternion(foot.quaternion)
     const pads = new THREE.Vector3(0, -1, 0).applyQuaternion(foot.quaternion)
     assert.ok(toes.dot(limb) > 0, `${label} paw ${id} points back into the limb`)
-    assert.ok(pads.y > 0, `${label} paw ${id} has upside-down pads`)
-    if (id > 11) continue
+    if (id > 11) {
+      assert.ok(toes.z < 0 && pads.y < -0.5, `${label} hind soles should turn away`)
+      continue
+    }
+    assert.ok(pads.y > 0.32 && pads.x > 0.5, `${label} front pads face away from the open flank`)
     assert.ok(toes.z > 0, `${label} front toes point toward the tail`)
     assert.ok(limb.length() >= 4.5, `${label} forearm collapsed to ${limb.length()} cm`)
     const wrist = new THREE.Vector3(0, -8, 0).applyMatrix4(shin.matrix)
@@ -62,4 +65,39 @@ test('all carried cats keep their front paws extended and clear of the face', ()
 test('Shadow curls both forepaws toward his chin in the hammock', () => {
   const shadow = createCats(new THREE.Scene()).cats.find(cat => cat.name === 'Shadow')
   checkPoseCycle(shadow)
+})
+
+test('four toe beans and a palm face the player on each front paw, with fur on the rear paws', () => {
+  // Sample the actual visible surface. A correct bone direction alone would
+  // miss a pad buried in the cuff or another paw blocking the view.
+  const ray = new THREE.Raycaster(), target = new THREE.Vector3(), paint = new THREE.Color()
+  function checkView(cat, eye) {
+    cat.update(0.61, 0.61, eye)
+    cat.root.updateMatrixWorld(true)
+    const mesh = cat.root.getObjectByProperty('isSkinnedMesh', true)
+    const { color, skinIndex } = mesh.geometry.attributes
+    const pad = cat.name === 'Loki' ? 0x79605f : 0xd7979a
+    for (const index of [8, 11, 14, 17]) {
+      const foot = mesh.skeleton.bones[index]
+      for (const x of [-1.99, -0.69, 0, 0.69, 1.99]) {
+        const z = x === 0 ? 0 : Math.abs(x) > 1 ? 1.87 : 2.56
+        foot.localToWorld(target.set(x, -1.8, z))
+        ray.set(eye, target.sub(eye).normalize())
+        const { face } = ray.intersectObject(mesh)[0]
+        const label = cat.name + ' paw ' + index + ', toe ' + x
+        assert.equal(skinIndex.getX(face.a), index, label)
+        assert.equal(paint.fromBufferAttribute(color, face.a).getHex() === pad, index < 12, label)
+      }
+    }
+  }
+  for (const cat of createCats(new THREE.Scene(), () => 0.8).cats) {
+    if (cat.name === 'Shadow') checkView(cat, new THREE.Vector3(1.56, 1.62, 0.76))
+    assert.ok(cat.carry())
+    cat.root.position.set(0, 0, 0)
+    // Typical desktop, looking down, and phone cradles.
+    for (const [height, distance, angle] of [[0.44, 0.407, 0.16], [0.68, 0.245, 0.16], [0.51, 0.52, 0.28]]) {
+      cat.root.rotation.set(0, -Math.PI / 2 - angle, 0)
+      checkView(cat, new THREE.Vector3(0, height, distance))
+    }
+  }
 })

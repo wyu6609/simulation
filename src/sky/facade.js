@@ -4,7 +4,7 @@ import * as THREE from 'three'
 // renders into the linear river capture and directly to an sRGB framebuffer.
 const lighting = `
   uniform vec3 phase;
-  uniform float fog, gloom;
+  uniform float fog, gloom, rain;
   vec3 aces(vec3 x) {
     x = max(x, vec3(0.));
     return clamp((x * (2.51*x + .03)) / (x * (2.43*x + .59) + .14), 0., 1.);
@@ -100,9 +100,14 @@ export function facadeMaterial(sky) {
         vec3 sun = vec3(.52,.48,.4) * phase.x + vec3(.062,.032,.024) * phase.y;
         vec3 ambient = vec3(.24,.34,.46)*phase.x + vec3(.041,.076,.144)*phase.y
                      + vec3(.015,.025,.055)*phase.z;
-        vec3 irradiance = ambient + sun*lambert*(1.-gloom);
+        // High cloud softens direct light. Keep the warm western exposure
+        // on the upper storeys, even when the sun itself is behind cloud.
+        float west = max(0.,dot(N, vec3(-.57,.32,.755)));
+        vec3 irradiance = ambient + sun*lambert*(1.-.77*gloom);
+        irradiance += vec3(.37,.31,.21) * west * aboveStreet *
+          (phase.y + .47*phase.x*gloom)*(1.-rain);
         vec3 base = mix(vec3(.14,.2,.26), vec3(.31,.35,.4), age);
-        if (stone > .5) base = style == 2. ? vec3(.63,.52,.38) : vec3(.38,.17,.10);
+        if (stone > .5) base = style == 2. ? vec3(.63,.52,.38) : vec3(.38,.205,.144);
         if (style >= 5.) base = vec3(.1 + .2*(style-5.));
         vec3 radiance = base * irradiance * exposure;
 
@@ -117,7 +122,7 @@ export function facadeMaterial(sky) {
           radiance = crown * (.4*phase.x + 2.2*(phase.y + phase.z));
         } else if (style < 5. && abs(N.y) < .75) {
           float face = seed + floor(dot(N.xz, vec2(4.,7.)) + .5)*.37;
-          vec2 duty = mix(vec2(.64,.55), vec2(.9,.71), glass) - stone*vec2(.13,.07);
+          vec2 duty = mix(vec2(.68,.62), vec2(.92,.74), glass) - stone*vec2(.13,.07);
           vec2 pane = grid(p, duty, fw);
           vec2 trim = grid(p, duty + vec2(.075,.09), fw);
           float aperture = pane.x*pane.y;
@@ -135,12 +140,23 @@ export function facadeMaterial(sky) {
           float highlight = .18 + .82*pow(max(0.,dot(R, vec3(-.5,.24,.832))), 5.);
           vec3 reflection = horizon * fresnel * (.28 + .72*openSky)
                           * (highlight + .18*landmark) * (1.-.52*gloom);
-          vec3 darkPane = ambient * vec3(.13,.21,.31) + reflection;
+          float slope = smoothstep(.16,.97,coord.y);
+          float glint = pow(max(0.,dot(R,vec3(-.43,.10,.897))),14.);
+          vec3 halo = vec3(1.,.83,.58)*phase.y + vec3(.85,.81,.724)*phase.x;
+          reflection += halo * glint * (.06+.22*glass) * (.3+.7*slope) * (1.-.74*rain);
+          reflection *= (.73+.32*slope+.24*skyline);
+          vec3 darkPane = ambient * vec3(.097,.15,.206) + reflection;
           float fins = grid(p * .25, vec2(.90), fw * .25).x;
           float streaks = (skyline - .5) * (.14 + .19*stone);
-          radiance *= (1. + streaks) * (.67 + .33*fins);
+          radiance *= (1. + streaks) * (.47 + .53*fins);
           radiance *= 1. - .48*(trim.x*trim.y - aperture);
           radiance = mix(radiance, darkPane * exposure, aperture);
+          // Continuous fins, slab bands and corner caps outlive the tiny
+          // panes in the distance and outline the eight WTC facets.
+          float corner = 1.-smoothstep(.0,max(.018,fw.x/count.x),min(coord.x,1.-coord.x));
+          float course = grid(p*vec2(.2,.17),vec2(.964,.953),fw*vec2(.2,.17)).y;
+          radiance += irradiance * (.04+.105*glass) * (corner+.38*(1.-course));
+          radiance *= .77 + .23*mix(fins,course,age);
           radiance *= .66 + .34*smoothstep(0., .055, coord.y);
 
           // Blend neighbouring suites across pixel boundaries. Wider blinds
@@ -152,9 +168,23 @@ export function facadeMaterial(sky) {
           vec2 t = smoothstep(.5-radius, .5+radius, fract(suite));
           float occupied = .18 + .25*age + .095*glass + .04*landmark;
           float cool = .17 + .15*glass + .33*landmark;
-          vec3 lamps = mix(
-            mix(room(id,face,occupied,cool), room(id+vec2(1.,0.),face,occupied,cool), t.x),
-            mix(room(id+vec2(0.,1.),face,occupied,cool), room(id+1.,face,occupied,cool), t.x), t.y);
+          // Keep the same silhouette and filtered mullions. Resolve a
+          // single tenant on distant subpixel blocks, two at mid range,
+          // and all four adjacent rooms on landmarks and nearer towers.
+          vec3 lamps;
+          #ifdef USE_INSTANCING
+            if (distanceM>2150. && fw.y>.65) {
+              lamps = room(floor(suite+.5),face,occupied,cool);
+            } else if (distanceM>1780. && fw.y>.48) {
+              vec2 baseCell = vec2(floor(suite.x+.5),id.y);
+              lamps = mix(room(baseCell,face,occupied,cool),room(baseCell+vec2(0.,1.),face,occupied,cool),t.y);
+            } else
+          #endif
+          {
+            lamps = mix(
+              mix(room(id,face,occupied,cool), room(id+vec2(1.,0.),face,occupied,cool), t.x),
+              mix(room(id+vec2(0.,1.),face,occupied,cool), room(id+1.,face,occupied,cool), t.x), t.y);
+          }
           float blinds = grid(p*vec2(3.,1.), vec2(.73,.23), fw*vec2(3.,1.)).x;
           float ceiling = grid(p-vec2(0.,.18), vec2(.9,.19), fw).y;
           float light = (.024*phase.x + .85*phase.y + phase.z) * (.62 + .38*blinds);
@@ -166,10 +196,13 @@ export function facadeMaterial(sky) {
           radiance *= 1. - glass * .37 * smoothstep(.15, .62, N.x);
         }
         radiance += vec3(.12,.047,.013) * exp(-height*.056) * (phase.y + phase.z);
-        vec3 haze = vec3(.48,.64,.81)*phase.x + vec3(.125,.14,.275)*phase.y
+        vec3 haze = vec3(.61,.69,.76)*phase.x + vec3(.125,.14,.275)*phase.y
                   + vec3(.025,.035,.087)*phase.z;
-        float depth = smoothstep(1150.,3600.,distanceM);
-        vec3 color = mix(aces(radiance), haze, .025 + .34*depth + .10*gloom);
+        float depth = smoothstep(1180.,3120.,distanceM);
+        float street = .038*(1.-smoothstep(0.,110.,height))*depth;
+        float air = .016 + .36*depth + street + gloom*(.018+.115*depth);
+        haze = mix(haze,vec3(.72,.67,.63),phase.x*gloom*.52);
+        vec3 color = mix(aces(radiance), haze, air);
         color = mix(color, sRGBTransferEOTF(vec4(mist,1.)).rgb, fog*(.7 + .27*depth));
         gl_FragColor = vec4(color, 1.);
         #include <colorspace_fragment>

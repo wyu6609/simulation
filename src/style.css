@@ -380,6 +380,22 @@ kbd {
 #pose {
   font-weight: 700;
 }
+/* Leave room for the stick, fullscreen and help buttons in portrait. */
+@media (max-width: 470px) {
+  #controls.garage #move { display: none; }
+}
+@media (any-pointer: coarse) and (max-width: 470px) {
+  #controls.garage #pose {
+    width: clamp(94px, calc(100vw - 239px), 176px);
+    padding: 0 3px;
+    justify-content: center;
+    line-height: 1.18;
+    text-wrap: balance;
+  }
+}
+@media (max-width: 346px) {
+  #controls.garage #pose { font-size: 11px; width: 84px; }
+}
 #putDown {
   font-weight: 700;
   color: var(--sun);
@@ -827,4 +843,18 @@ input[type='checkbox'] {
     font-size: 12px;
     gap: 5px;
   }
+}
+
+#quality {
+  min-width: 124px;
+  font: inherit;
+  color: var(--light);
+  border: 1px solid #65586d;
+  background: #362d49;
+  border-radius: 6px;
+  padding: 5px 9px;
+  cursor: pointer;
+}
+#quality:focus-visible {
+  outline: 2px solid #ffda85;
 }

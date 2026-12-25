@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { movePlayer } from './navigation.js'
+import { finishAppliance } from './furnitureMaterial.js'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 // Keep the original French-door refrigerator footprint and lower freezer drawer.
 export const fridge = { x: -2.824, z: 6.816, width: 1.042, bottom: 0.66, top: 2.06, reach: 2.2 }
@@ -12,17 +14,29 @@ const clearMaterial = new THREE.MeshPhongMaterial({
 })
 
 function batch() {
-  const pieces = []
+  const pieces = [], metals = []
+  let vertexCount = 0
   function add(geo, color, x, y, z, rx = 0, ry = 0, rz = 0) {
     // The enamel, food and glass all use vertex colors, never texture maps.
     geo.deleteAttribute('uv')
+    if (color === steel || color === 0x999ba9 || color === charcoal || color === 0xc3c6c8) {
+      metals.push([vertexCount,geo.attributes.position.count,5])
+    }
+    vertexCount += geo.attributes.position.count
     const rgb = new THREE.Color(color)
     const colors = new Float32Array(geo.attributes.position.count * 3)
     for (let i = 0; i < colors.length; i += 3) rgb.toArray(colors, i)
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     pieces.push(geo.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z))
   }
-  const box = (c, x, y, z, w, h, d, rz = 0) => add(new THREE.BoxGeometry(w, h, d), c, x, y, z, 0, 0, rz)
+  const box = (c, x, y, z, w, h, d, rz = 0) => {
+    const radius = (c === steel || c === 0x999ba9) ? .008 : c === charcoal && z < 0 ? .005 : 0
+    const shape = radius ? new RoundedBoxGeometry(w,h,d,1,radius) : new THREE.BoxGeometry(w,h,d)
+    // Rounded boxes are non-indexed by default. Preserve the index-based
+    // closed-door draw range across the mixed geometry batch.
+    if (!shape.index) shape.setIndex(Array.from({ length: shape.attributes.position.count }, (_,i) => i))
+    add(shape,c,x,y,z,0,0,rz)
+  }
   const sphere = (c, x, y, z, rx, ry = rx, rz = rx, a = 0) =>
     add(new THREE.SphereGeometry(1, 12, 8).scale(rx, ry, rz), c, x, y, z, 0, 0, a)
   const cylinder = (c, x, y, z, rt, rb, h) =>
@@ -32,6 +46,7 @@ function batch() {
     for (const piece of pieces) piece.dispose()
     const mesh = new THREE.Mesh(geo, mat)
     mesh.name = name
+    if (metals.length && mat === material) finishAppliance(mesh,metals)
     return mesh
   }
   return { add, box, sphere, cylinder, finish,
@@ -178,9 +193,28 @@ function door(side) {
   for (const [x, y, rotation] of prints) {
     const local = x - fridge.x - pivot.position.x
     box(0xfff2d7, local, y, -0.061, 0.162, 0.197, 0.008, rotation)
-    box(0x819399, local, y + 0.014, -0.067, 0.136, 0.136, 0.006, rotation)
-    b.add(new THREE.CylinderGeometry(0.023, 0.023, 0.025, 12), side < 0 ? 0xc85635 : 0xc79053,
-      local + 0.011, y + 0.081, -0.083, Math.PI / 2)
+    // Tiny waterfront snapshots and enamel paw magnets are part of the
+    // opaque door batch. Rotate the ink and magnet about the paper centre.
+    const print = (shape, color, dx, dy, z) => b.add(shape, color,
+      local + dx*Math.cos(rotation) - dy*Math.sin(rotation),
+      y + dy*Math.cos(rotation) + dx*Math.sin(rotation), z, 0, 0, rotation)
+    const band = (paint, dx, dy, z, w, h) =>
+      print(new THREE.PlaneGeometry(w,h).rotateY(Math.PI),paint,dx,dy,z)
+    const spot = (paint, dx, dy, z, r) =>
+      print(new THREE.CircleGeometry(r,10).rotateY(Math.PI),paint,dx,dy,z)
+    const dusk = rotation < 0
+    band(dusk ? 0x43517c : side<0 ? 0xea9773 : 0x89abbc,0,.012,-.067,.136,.136)
+    spot(dusk ? 0xfaf1ca : 0xffdc96,side*.031,.041,-.068,.013)
+    for (let i=-4;i<=4;i++) {
+      const h = .018 + .032 * Math.abs(Math.sin(i*1.93 + y*5))
+      band(dusk ? 0x272c4d : 0x424558,i*.015,-.019+h/2,-.069,.0145,h)
+    }
+    band(dusk ? 0x364266 : 0x527d95,0,-.037,-.07,.136,.038)
+    for (const dy of [-.028,-.037,-.044]) band(0xf6c691,side*.031,dy,-.071,-.023-dy,.002)
+    const disc = new THREE.CylinderGeometry(.023,.023,.02,14).rotateX(Math.PI/2)
+    print(disc,side<0 ? 0xc85635 : dusk ? 0x23625d : 0xc79053,0,.078,-.077)
+    spot(0xffebc7,0,.073,-.088,.0075)
+    for (const s of [-1,0,1]) spot(0xffebc7,.009*s,.086-.004*Math.abs(s),-.088,.0035)
   }
   // The exterior comes first, so closing a door can skip its groceries
   // without splitting the opaque batch or changing its buffers.

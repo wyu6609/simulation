@@ -60,3 +60,30 @@ test('material tags stay separate from room lighting, mirrors, screens and grani
     assert.equal(scene.getObjectByName(name).geometry.attributes.finishCode, undefined)
   }
 })
+
+test('wood and tile share filtered normal and roughness samples, stone keeps its clearcoat', () => {
+  const scene = new THREE.Scene()
+  createInterior(scene)
+  for (const name of ['Walnut floor', 'Subway tile']) {
+    const { material, geometry } = scene.getObjectByName(name)
+    assert.ok(material.isMeshStandardMaterial)
+    assert.equal(geometry.attributes.uv.count, geometry.attributes.position.count)
+    for (const map of [material.map,material.normalMap]) {
+      assert.ok(map.generateMipmaps && map.anisotropy >= 4 && map.anisotropy <= 8)
+      assert.ok(map.image.width <= 1024 && map.image.height <= 1024)
+    }
+    assert.equal(material.normalMap.colorSpace, THREE.NoColorSpace)
+    const texels = material.normalMap.image.data
+    assert.ok(texels.some((value, i) => i%4 === 3 && value !== texels[3]))
+    assert.ok(texels.some((value, i) => i%4 === 0 && Math.abs(value-128) > 4))
+    const shader = { ...THREE.ShaderLib.standard }
+    material.onBeforeCompile(shader)
+    assert.match(shader.fragmentShader, /roughnessFactor \*= detail\.a/)
+  }
+  const stone = scene.getObjectByName('Granite counters').material
+  assert.ok(stone.isMeshPhysicalMaterial && stone.clearcoat > 0 && stone.clearcoatRoughness > 0)
+  assert.ok(stone.map.image.data.some((value, i) => i%4 === 3 && value !== stone.map.image.data[3]))
+  const cabinet = scene.getObjectByName('Kitchen')
+  assert.ok(cabinet.material.isMeshStandardMaterial)
+  assert.equal(scene.getObjectByName('Island').material, cabinet.material)
+})

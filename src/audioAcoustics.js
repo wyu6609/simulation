@@ -9,9 +9,9 @@ function onTile(x, z) {
   return x >= bathroomDoorX && z >= 4.35 && z <= layout.bathBack
 }
 
-export function footfall({ x, z }, pace = 1, variation = Math.random()) {
-  const onRug = Math.abs(x - bed.x) <= 1.58 && Math.abs(z - (bed.z - 0.6)) <= 1.05
-  const surface = onRug ? 'rug' : onTile(x, z) ? 'tile' : 'wood'
+export function footfall({ x, z }, pace = 1, variation = Math.random(), garage = false) {
+  const onRug = !garage && Math.abs(x - bed.x) <= 1.58 && Math.abs(z - (bed.z - 0.6)) <= 1.05
+  const surface = garage ? 'concrete' : onRug ? 'rug' : onTile(x, z) ? 'tile' : 'wood'
   const weight = surface === 'rug' ? 0.65 : 1
   // Keep the original four recordings in contact order. Light steps have
   // less weight and each landing varies by less than a semitone.

@@ -3,13 +3,18 @@ import * as THREE from 'three'
 // Keep the same vertex samples, colours and bone influences. Join every
 // other meridian and latitude, preserving the seam, poles and winding.
 // Keep all the back's latitudes so narrow tabby stripes don't disappear.
-function distantIndex(triangles, spheres) {
+function distantIndex(triangles, spheres, solidCount) {
   const ids = []
   let next = 0
-  for (const { start, count, offset, width, height, keepRows } of spheres) {
+  for (const { start, count, offset, width, height, keepRows, sheet } of spheres) {
     while (next < start) ids.push(triangles[next++])
     next += count
-    const dx = width > 8 ? 2 : 1
+    // Drop the fine guard hairs and whiskers at a distance. Parametric
+    // sheets use a different winding from Three's sphere primitives.
+    if (sheet && width <= 6) continue
+    // Distant toes and whisker dots occupy just a few pixels. Keep at
+    // least four meridians even on the smallest seven-segment pads.
+    const dx = width >= 7 ? 2 : 1
     const dy = keepRows ? 1 : 2
     for (let y = 0; y < height; y += dy) {
       const bottom = Math.min(height, y + dy)
@@ -17,12 +22,17 @@ function distantIndex(triangles, spheres) {
       const below = offset + bottom * (width + 1)
       for (let x = 0; x < width; x += dx) {
         const right = Math.min(width, x + dx)
+        if (sheet) {
+          ids.push(row+x,below+x,row+right,row+right,below+x,below+right)
+          continue
+        }
         if (y !== 0) ids.push(row + right, row + x, below + right)
         if (bottom !== height) ids.push(row + x, below + x, below + right)
       }
     }
   }
-  while (next < triangles.length) ids.push(triangles[next++])
+  // Fringe cards occupy only a fraction of a pixel here.
+  while (next < solidCount) ids.push(triangles[next++])
   return new THREE.Uint16BufferAttribute(ids, 1)
 }
 
@@ -30,10 +40,10 @@ function distantIndex(triangles, spheres) {
 // the immutable element buffers within this scene when the layouts agree.
 export function catIndices() {
   let full, distant, skinIndex, skinWeight
-  return (triangles, spheres, joints) => {
+  return (triangles, spheres, joints, solidCount) => {
     if (!full || triangles.length !== full.count || triangles.some((v, i) => v !== full.array[i])) {
       full = new THREE.Uint16BufferAttribute(triangles, 1)
-      distant = distantIndex(triangles, spheres)
+      distant = distantIndex(triangles, spheres, solidCount)
     }
     // All vertices are rigid. The pose lives in the skeleton, independent
     // of these read-only bindings. Keep a private layout if a rig diverges.

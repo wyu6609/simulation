@@ -14,6 +14,7 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils
 const byId = (id) => document.getElementById(id)
 const standing = { x: 0.76, z: 2.02, y: 1.62, yaw: 2.12, pitch: -0.26 }
 const restIcons = {
+  car: 'M4 4h12l2 5h1v7h-2v2h-3v-2H6v2H3v-2H1V9h1zm2 2L5 9h10l-1-3zm-3 5v2h3v-2zm11 0v2h3v-2z',
   closet: 'M1 1h18v18H1zM3 3v14h6V3zm8 0v14h6V3zM6 9h2v3H6zm6 0h2v3h-2z',
   fridge: 'M3 1h14v18H3zM5 3v8h10V3zm0 10v4h10v-4zM6 5h2v4H6zm0 9h2v2H6z',
   cabinet: 'M3 1h14v18H3zM5 3v14h10V3zM7 6h6v2H7zm0 6h6v2H7z',
@@ -28,7 +29,7 @@ const restIcons = {
 }
 
 export function setupControls({
-  view, camera, desk, lift, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet, closet, laundry, refrigerator,
+  view, camera, desk, lift, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet, closet, laundry, refrigerator, garage = {},
 }) {
   const controls = byId('controls'),
     pose = byId('pose'),
@@ -64,6 +65,7 @@ export function setupControls({
   const pcView = createPCView(desk.glass)
   let inspectingPC = false
   const state = {
+    get garage() { return !!garage.active },
     get inspectingPC() { return inspectingPC },
     player,
     carry,
@@ -86,6 +88,9 @@ export function setupControls({
   }
   const ray = new THREE.Raycaster()
   const cursor = new THREE.Vector2()
+  const lastAim = new THREE.Quaternion()
+  const lastPosition = new THREE.Vector3()
+  let checkPanel = true, panelInMotion = false, aimDelay = 0
   // Each door has stable prompts, so reversing a fold never toggles its neighbor.
   function closetPrompts(unit, name) {
     return [false, true].map(open => ({
@@ -128,6 +133,7 @@ export function setupControls({
     if (!walking) player.pitch = clamp(player.pitch + pitch - seat.pitch, -1.42, 1.42)
     seat.pitch = pitch
     baseFov = walking ? lerp(69, 64, narrow) : fov
+    if (garage.active && !mobile) baseFov = 59
     // At pillow height keep both the feet and the room in view, even
     // when rotating a phone without leaving the bed.
     if (resting === restSpots.bed) baseFov = lerp(76, 86, narrow)
@@ -142,6 +148,8 @@ export function setupControls({
   }
   function clear() {
     hover = null
+    checkPanel = true
+    aimDelay = 0
     drag = null
     gait.pace = gait.stride = 0
     stopStick()
@@ -150,20 +158,59 @@ export function setupControls({
   }
   window.addEventListener('blur', clear)
   document.addEventListener('visibilitychange', clear)
-  // A look gesture and F (or a tap) can arrive between two draws. Recheck
-  // the aim at activation so a stale prompt can't navigate away.
+  const apartmentLabel = view.getAttribute('aria-label')
   function canExit() {
-    return !doorExit.hidden && !manual.open && walking && !resting && !carry.cat && atFrontDoor(player)
+    return !garage.active && !garage.busy && !manual.open && walking && !transition &&
+      !restMotion && !resting && !carry.cat && !inspectingPC && !pose.disabled
   }
-  doorExit.addEventListener('click', event => {
-    if (!canExit()) event.preventDefault()
+  // A tap may land off the crosshair. Project the tap onto exactly the
+  // same panel and apply the same height and reach tests as the F prompt.
+  function hitsExit({ direction }) {
+    return canExit() && direction.z > 0 && atFrontDoor({
+      ...player, yaw: Math.atan2(-direction.x, -direction.z), pitch: Math.asin(direction.y),
+    })
+  }
+  function locationLabel(inGarage) {
+    byId('floor').textContent = inGarage ? 'B1' : 'Floor 38'
+    controls.classList.toggle('garage', inGarage)
+    view.setAttribute('aria-label', inGarage
+      ? 'B1 garage. Drag to look. Press F to use a car panel, E to return to the apartment desk or ? for controls.'
+      : apartmentLabel)
+  }
+  async function enterGarage() {
+    clear()
+    prompt = null
+    pose.disabled = doorExit.hidden = restButton.hidden = true
+    if (!walking) computer.stand()
+    try {
+      await garage.enter()
+    } catch {
+      // The scene loader reports the error. Restore controls in the
+      // original room and allow the visitor to retry at the door.
+      if (!walking) computer.sit()
+      return
+    } finally {
+      clear()
+      pose.disabled = false
+      if (!manual.open) view.focus({ preventScroll: true })
+    }
+    walking = true
+    controls.classList.add('walking')
+    Object.assign(player, garage.spawn)
+    locationLabel(true)
+    updatePoseButton()
+    resize(camera.aspect)
+  }
+  doorExit.addEventListener('click', () => {
+    if (!doorExit.hidden && canExit() && atFrontDoor(player)) enterGarage()
   })
   function updatePoseButton() {
     const onFoot = walking && !resting && !inspectingPC
     const key = onFoot ? 'E' : 'F'
     pose.setAttribute('aria-keyshortcuts', key)
     pose.querySelector('kbd').textContent = key
-    pose.querySelector('span').textContent = inspectingPC ? 'Back' : onFoot ? 'Desk View' : resting === restSpots.bed ? 'Get up' : 'Stand up'
+    pose.querySelector('span').textContent = garage.active ? 'Return to Apartment Desk'
+      : inspectingPC ? 'Back' : onFoot ? 'Desk View' : resting === restSpots.bed ? 'Get up' : 'Stand up'
     byId('move').hidden = joy.hidden = !onFoot
   }
   function togglePC() {
@@ -204,6 +251,11 @@ export function setupControls({
   }
   function usePrompt() {
     if (restButton.hidden || manual.open || !prompt) return
+    if (garage.active) {
+      usePanel(garageTarget())
+      view.focus({ preventScroll: true })
+      return
+    }
     if (prompt?.id === 'cat') {
       if (!carry.pickUp(player, prompt)) return
       clear()
@@ -237,7 +289,7 @@ export function setupControls({
   }
   restButton.addEventListener('click', usePrompt)
   putDown.addEventListener('click', () => {
-    if (manual.open || !carry.putDown(player)) return
+    if (garage.active || garage.busy || manual.open || !carry.putDown(player)) return
     clear()
     putDown.disabled = true
     view.focus({ preventScroll: true })
@@ -246,6 +298,16 @@ export function setupControls({
     if (manual.open || carry.cat || pose.disabled) return
     if (inspectingPC) return togglePC()
     if (resting) return changeRest()
+    const returning = garage.active
+    if (returning) {
+      garage.leave()
+      locationLabel(false)
+      const url = new URL(location.href)
+      if (url.searchParams.get('view') === 'garage') {
+        url.searchParams.delete('view')
+        history.replaceState(history.state, '', url)
+      }
+    }
     restMotion = null
     clear()
     walking = !walking
@@ -259,13 +321,13 @@ export function setupControls({
     if (walking) computer.stand()
     else {
       computer.sit()
-      remark('desk')
+      if (!returning) remark('desk')
     }
     if (!transition) desk.cushion.rotation.y = 0
     Object.assign(player, walking ? standing : seat)
     if (walking) player.yaw = lerp(standing.yaw, 1.63, smoothstep(1.3 - camera.aspect, 0, 0.75))
     resize(camera.aspect)
-    if (!walking && !reduceMotion) {
+    if (!walking && !returning && !reduceMotion) {
       // Cut back to the desk, avoiding a camera path through walls.
       view.animate([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260 })
     }
@@ -281,7 +343,10 @@ export function setupControls({
     manual.showModal()
   }
   byId('help').addEventListener('click', showHelp)
-  manual.addEventListener('close', () => view.focus({ preventScroll: true }))
+  manual.addEventListener('close', () => {
+    checkPanel = true
+    view.focus({ preventScroll: true })
+  })
   manual.addEventListener('click', (event) => {
     if (event.target === manual) manual.close()
   })
@@ -309,7 +374,7 @@ export function setupControls({
       if (!e.repeat) togglePC()
       return
     }
-    if (manual.open || carry.busy || !handled.includes(e.code)) return
+    if (manual.open || garage.busy || carry.busy || !handled.includes(e.code)) return
     if (inspectingPC && !e.code.startsWith('Arrow')) return
     e.preventDefault()
     if (e.code === 'KeyF' && !e.repeat && !computer.zoomed) {
@@ -317,7 +382,8 @@ export function setupControls({
       if (carry.cat) return putDown.click()
       // Seats and doors act directly. Only physical button presses and
       // the other prompts should trigger the UI click sound.
-      if (canExit()) return window.location.assign(doorExit.href)
+      if (garage.active) return usePanel(garageTarget())
+      if (!doorExit.hidden && canExit() && atFrontDoor(player)) return enterGarage()
       if (prompt?.id === 'cat' || prompt?.id === 'lamp' || prompt?.id === 'lift') return restButton.click()
       return usePrompt()
     }
@@ -325,8 +391,8 @@ export function setupControls({
     if (!walking && !e.repeat && (e.code === 'KeyZ' || (e.code === 'KeyR' && computer.zoomed)))
       computer.toggleZoom()
     if (e.code === 'KeyR') {
-      player.yaw = resting?.view.yaw ?? 0
-      player.pitch = resting?.view.pitch ?? (walking ? -0.13 : seat.pitch)
+      player.yaw = garage.active ? garage.spawn.yaw : resting?.view.yaw ?? 0
+      player.pitch = garage.active ? garage.spawn.pitch : resting?.view.pitch ?? (walking ? -0.13 : seat.pitch)
     }
     keys.add(e.code)
   })
@@ -339,13 +405,47 @@ export function setupControls({
     if (resting) player.yaw = clamp(player.yaw, resting.facing - 1.45, resting.facing + 1.45)
     player.pitch = clamp(player.pitch - y * speed, resting === restSpots.bed ? -0.22 : -1.42, 1.42)
   }
+  function garageTarget() {
+    // The apartment occlusion pass shortens this ray. Never carry its old
+    // range over to the garage or sample stale world matrices after a turn.
+    camera.updateMatrixWorld()
+    ray.setFromCamera(cursor.set(0,0), camera)
+    ray.far = Infinity
+    return garage.hit(ray)
+  }
+  function usePanel(target) {
+    if (!target) return
+    target.activate()
+    checkPanel = true
+  }
+  function updateGaragePrompt(dt) {
+    if (manual.open) return showPrompt(null)
+    // Avoid a full vehicle raycast on every idle frame. Refresh at up to
+    // 15 Hz during a turn, and resolve actual taps and key presses afresh.
+    // The final pose is applied after input, even for instant motion.
+    // Recheck once after it settles while the camera is stationary.
+    if (panelInMotion && !garage.moving) checkPanel = true
+    panelInMotion = garage.moving
+    aimDelay -= dt
+    if (!checkPanel && (aimDelay > 0 || (!garage.moving &&
+      lastPosition.equals(camera.position) && lastAim.equals(camera.quaternion)))) return
+    const target = garageTarget()
+    lastPosition.copy(camera.position)
+    lastAim.copy(camera.quaternion)
+    aimDelay = 1 / 15
+    checkPanel = false
+    if (target?.label !== prompt?.label) showPrompt(target ? { id: 'car', label: target.label } : null)
+  }
   function hit(x, y) {
-    if (transition || restMotion || carry.busy || inspectingPC) return null
+    if (garage.busy || transition || restMotion || carry.busy || inspectingPC) return null
     cursor.set((x / view.clientWidth) * 2 - 1, 1 - (y / view.clientHeight) * 2)
     ray.setFromCamera(cursor, camera)
+    ray.far = Infinity
+    if (garage.active) return garage.hit(ray)
     if (walking && !resting) {
       const action = !carry.cat && (closetAction(ray.ray) ?? refrigerator.nearby(player, ray.ray) ?? cabinet.nearby(player, ray.ray) ?? lift.nearby(player, ray.ray))
       if (action) return action
+      if (hitsExit(ray.ray)) return doorExit
       const lamp = fixtures.nearby(player, ray.ray)
       if (lamp) return lamp
     }
@@ -373,7 +473,7 @@ export function setupControls({
     view.classList.remove('action')
   })
   view.addEventListener('pointerdown', (e) => {
-    if (drag || e.button !== 0 || computer.zoomed || carry.busy) return
+    if (drag || e.button !== 0 || computer.zoomed || carry.busy || garage.busy) return
     hover = null
     view.focus({ preventScroll: true })
     view.setPointerCapture(e.pointerId)
@@ -400,6 +500,8 @@ export function setupControls({
     if (e.pointerId !== drag?.id) return
     const target = !computer.zoomed && !drag.moved && hit(e.clientX, e.clientY)
     drag = null
+    if (garage.active) return usePanel(target)
+    if (target === doorExit) return enterGarage()
     if (target?.pet) target.pet()
     else if (target?.id === 'closet') target.activate()
     else if (target?.id === 'fridge') refrigerator.activate(player, obstacles)
@@ -426,8 +528,12 @@ export function setupControls({
     const radius = stick.radius
     joy.firstElementChild.style.transform = 'translate(' + stick.x * radius + 'px,' + stick.y * radius + 'px)'
   }
+  // A quick joystick release can start Chromium's fling gesture, swallowing
+  // the next button click even with touch-action: none. Keep pointer capture
+  // and steering, but cancel native gesture recognition on the stick alone.
+  joy.addEventListener('touchstart', e => e.preventDefault(), { passive: false })
   joy.addEventListener('pointerdown', (e) => {
-    if (stick.id !== null || e.button !== 0) return
+    if (garage.busy || stick.id !== null || e.button !== 0) return
     const rect = joy.getBoundingClientRect()
     stick.cx = rect.x + rect.width / 2
     stick.cy = rect.y + rect.height / 2
@@ -443,7 +549,7 @@ export function setupControls({
     })
   }
   const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
-  function update(dt) {
+  function updateApartment(dt) {
     lift.update(dt, reduced.matches)
     cabinet.update(dt, reduced.matches)
     closet.update(reduced.matches ? 1 : dt)
@@ -454,6 +560,38 @@ export function setupControls({
       tubProgress = reduced.matches ? Number(tubOpen) : clamp(tubProgress + (tubOpen ? dt : -dt) / 0.56, 0, 1)
       tub.position.x = tubTravel * smoothstep(tubProgress, 0, 1)
     }
+  }
+  function updateApartmentPrompt(dt) {
+    const busy = !walking || !!transition || !!restMotion || manual.open || !!resting || !!carry.cat || pose.disabled
+    let door = null
+    for (const { pocket, panel, open, close } of doors) {
+      pocket.update(dt, player, catPositions, reduced.matches)
+      panel.position.z = pocket.offset
+      if (!busy && pocket.nearby(player, catPositions)) door = pocket.open ? close : open
+    }
+    const lamp = busy ? null : fixtures.nearby(player)
+    const storage = busy ? null : closetAction() ?? refrigerator.nearby(player)
+    const hideExit = busy || !!door || !!lamp || !!storage || !atFrontDoor(player)
+    const target = busy || !hideExit ? null
+      : lamp ?? door ?? storage ?? cabinet.nearby(player) ?? carry.nearby(player) ?? lift.nearby(player) ?? nearbyRest(player)
+    if (doorExit.hidden !== hideExit) doorExit.hidden = hideExit
+    showPrompt(target)
+  }
+  function showPrompt(target) {
+    if (target !== prompt) {
+      prompt = target
+      if (target) {
+        restButton.classList.toggle('pickup', target.id === 'cat')
+        restButton.classList.toggle('cabinet', target.id === 'cabinet' || target.id === 'closet' || target.id === 'fridge' || target.id === 'car')
+        restButton.querySelector('span').textContent = target.label
+        restButton.querySelector('path').setAttribute('d', restIcons[target.id])
+      }
+      restButton.hidden = !target
+    }
+  }
+  function update(dt) {
+    if (garage.busy) return
+    if (!garage.active) updateApartment(dt)
     if (inspectingPC) {
       if (!manual.open) look(axis('ArrowRight', 'ArrowLeft') * dt * 1.4, axis('ArrowDown', 'ArrowUp') * dt)
       pcView.apply(camera)
@@ -474,35 +612,13 @@ export function setupControls({
         const sin = Math.sin(player.yaw),
           cos = Math.cos(player.yaw)
         const { x, z } = player
-        movePlayer(player, (side * cos - forward * sin) * speed, (-forward * cos - side * sin) * speed, obstacles)
+        movePlayer(player, (side * cos - forward * sin) * speed, (-forward * cos - side * sin) * speed, garage.active ? garage.obstacles : obstacles)
         const walked = Math.hypot(x - player.x, z - player.z)
         distance += walked
         advanceGait(gait, walked, dt)
       }
     }
-    const busy = !walking || !!transition || !!restMotion || manual.open || !!resting || !!carry.cat || pose.disabled
-    let door = null
-    for (const { pocket, panel, open, close } of doors) {
-      pocket.update(dt, player, catPositions, reduced.matches)
-      panel.position.z = pocket.offset
-      if (!busy && pocket.nearby(player, catPositions)) door = pocket.open ? close : open
-    }
-    const lamp = busy ? null : fixtures.nearby(player)
-    const storage = busy ? null : closetAction() ?? refrigerator.nearby(player)
-    const hideExit = busy || !!door || !!lamp || !!storage || !atFrontDoor(player)
-    const target = busy || !hideExit ? null
-      : lamp ?? door ?? storage ?? cabinet.nearby(player) ?? carry.nearby(player) ?? lift.nearby(player) ?? nearbyRest(player)
-    if (doorExit.hidden !== hideExit) doorExit.hidden = hideExit
-    if (target !== prompt) {
-      prompt = target
-      if (target) {
-        restButton.classList.toggle('pickup', target.id === 'cat')
-        restButton.classList.toggle('cabinet', target.id === 'cabinet' || target.id === 'closet' || target.id === 'fridge')
-        restButton.querySelector('span').textContent = target.label
-        restButton.querySelector('path').setAttribute('d', restIcons[target.id])
-      }
-      restButton.hidden = !target
-    }
+    if (!garage.active) updateApartmentPrompt(dt)
     const offset = walking && !reduceMotion ? -0.012 * gait.pace * Math.cos(gait.steps * Math.PI * 2) : 0
     if (restMotion) {
       if (advanceRest(restMotion, camera, player, baseFov, dt)) {
@@ -546,14 +662,17 @@ export function setupControls({
         camera.updateProjectionMatrix()
       }
     }
+    if (garage.active) updateGaragePrompt(dt)
   }
   resize(view.clientWidth / view.clientHeight)
-  if (new URLSearchParams(location.search).get('view') === 'pc') togglePC()
+  const initial = new URLSearchParams(location.search).get('view')
+  if (initial === 'pc') togglePC()
+  else if (initial === 'garage') enterGarage()
   else computer.sit()
   return {
     resize, update, state,
     get interacting() {
-      return !!(keys.size || stick.id !== null || drag || transition || restMotion || carry.busy)
+      return !!(keys.size || stick.id !== null || drag || transition || restMotion || carry.busy || garage.moving || garage.busy)
     },
   }
 }

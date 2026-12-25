@@ -45,6 +45,7 @@ function webAudio(context, preloaded) {
   }
   const windows = filter('lowpass', 9600, 0, pan)
   const floors = {
+    concrete: context.destination,
     wood: filter('peaking', 220, 1.6),
     tile: filter('highshelf', 650, 4.5),
     rug: filter('lowpass', 450, 0),
@@ -78,6 +79,7 @@ function webAudio(context, preloaded) {
   const clickReady = load('click')
   for (const name of [...steps, ...ambience]) load(name)
   return {
+    context,
     async say(name, signal, started, volume = remarkVolume) {
       if (!buffers[name]) await load(name, signal)
       // A mute or tab change may have happened during the decode.
@@ -164,6 +166,22 @@ function mediaAudio() {
   }
 }
 
+// At full speed the short planted steps are 242 ms apart, about the
+// length of each recording. Accent the stride (~484 ms) instead. Slow
+// thumbstick contacts can still sound individually. Time only suppresses
+// closely spaced impacts, never schedules one or advances the walker.
+export function createFootsteps() {
+  let lastContact = 0, nextImpact = 0, clip = 0
+  return (stepsTaken, time, enabled) => {
+    const contact = Math.floor(stepsTaken)
+    const landed = contact > lastContact
+    lastContact = contact
+    if (!enabled || !landed || time < nextImpact) return
+    nextImpact = time + 0.39
+    return steps[clip++ % steps.length]
+  }
+}
+
 export function createSound() {
   const toggle = document.getElementById('sound')
   const key = 'simulation:sound'
@@ -179,7 +197,8 @@ export function createSound() {
   const preloaded = Context && toggle.checked
     ? Object.fromEntries(steps.map(name => [name, readClip(name)]))
     : null
-  let mixer, remark, catVoice, lastStep = 0, nextMix = 0
+  const footsteps = createFootsteps()
+  let mixer, remark, catVoice, nextMix = 0
   let listener = {}
   function setListener(camera, pocket, bedroomPocket) {
     listener = { camera, pocket, bedroomPocket }
@@ -273,16 +292,16 @@ export function createSound() {
     if (mixer) sync()
   })
 
-  function update({ walking, gait, transition, player }, outside, time) {
-    // Use the same foot contacts as the body animation, never wall-clock
-    // time or held keys. Pushing against a wall produces no footsteps.
-    const step = Math.floor(gait.steps)
-    const landed = step !== lastStep && walking && !transition
-    lastStep = step
-    if (!mixer || !audible()) return
-    if (landed) mixer.step(steps[step % steps.length], footfall(player, gait.pace))
+  function update({ walking, gait, transition, player, garage }, outside, time) {
+    const enabled = mixer && audible()
+    const step = footsteps(gait.steps, time, enabled && walking && !transition)
+    if (!enabled) return
+    if (step) mixer.step(step, footfall(player, gait.pace, Math.random(), garage))
     if (time < nextMix) return
     nextMix = time + 0.1
+    // B1 has no windows. Fade the outdoor layers without evaluating
+    // apartment doors and weather acoustics at basement coordinates.
+    if (garage) return mixer.mix({ city:0, rain:0, wind:0 }, { pan:0, cutoff:9600 })
     const { camera, pocket, bedroomPocket } = listener
     const ear = camera?.position ?? player
     const field = windowAcoustics(ear, camera?.rotation.y ?? player.yaw, pocket, bedroomPocket)
@@ -290,5 +309,12 @@ export function createSound() {
     for (const name of ambience) levels[name] *= field.level
     mixer.mix(levels, field)
   }
-  return { click, say, meow, update, setListener }
+  return {
+    click, say, meow, update, setListener,
+    // B1 shares the input-unlocked context and follows the same mute and
+    // document visibility settings as footsteps and apartment ambience.
+    get audioContext() {
+      return audible() && mixer?.context?.state === 'running' ? mixer.context : null
+    },
+  }
 }

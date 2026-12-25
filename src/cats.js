@@ -1,69 +1,19 @@
 import * as THREE from 'three'
+import { fitPearl, pearlCoat } from './pearlCats.js'
 import { hammocks } from './hammocks.js'
 import { islandCat, islandSeat, typingActivity } from './island.js'
 import { createRoamer } from './roaming.js'
 import { installCatPicking } from './catPicking.js'
 import { catDetail, catIndices } from './catLod.js'
+import { furCards, shadeFur } from './catFur.js'
 
 const { sin, cos, PI } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
 
-// Individual coats and proportions based on the four pets’ reference photos.
-const grayBicolor = { base: 0x666461, shade: 0x565451, bib: 0xf4f0e7 }
-// Slightly darker diffuse colors compensate for the bright kitchen and
-// window lighting in Snowball and Shadow’s usual perches.
-const darkBicolor = { base: 0x494a4e, shade: 0x3b3c40, bib: 0xe6e2da }
-const coats = [
-  {
-    name: 'Ninja',
-    ...grayBicolor,
-    eyes: 0xa7ac79,
-    blaze: 6.1,
-    pupil: 0.62,
-    tilt: -0.034,
-    ear: 0.072,
-    size: 1,
-    width: 1,
-  },
-  {
-    name: 'Snowball',
-    ...darkBicolor,
-    eyes: 0xc1ba70,
-    blaze: 5.0,
-    pupil: 0.65,
-    tilt: -0.207,
-    ear: 0.045,
-    size: 0.964,
-    width: 0.93,
-  },
-  {
-    name: 'Loki',
-    base: 0x686967,
-    shade: 0x4c4d4c,
-    bib: 0xd5c9b7,
-    eyes: 0x9aab89,
-    blaze: 0,
-    pupil: 1.04,
-    tilt: -0.065,
-    ear: 0.155,
-    size: 0.942,
-    width: 0.88,
-  },
-  {
-    name: 'Shadow',
-    ...darkBicolor,
-    eyes: 0x929873,
-    blaze: 3.8,
-    pupil: 1.22,
-    tilt: 0.035,
-    ear: 0.356,
-    size: 0.992,
-    width: 0.97,
-  },
-]
+const coats = ['Ninja','Snowball','Loki','Shadow'].map(pearlCoat)
 
 // Model in centimetres. Each part uses a single rigid bone, so the face,
-// limbs, moving tail and pet reaction together take just one draw call.
+// limbs, moving tail and pet reaction share one draw. The irises share a second draw.
 function buildRig(material, indicesFor) {
   const bones = [],
     vertices = [],
@@ -72,7 +22,8 @@ function buildRig(material, indicesFor) {
     joints = [],
     triangles = [],
     spheres = [],
-    parts = []
+    parts = [],
+    tufts = []
   const color = new THREE.Color()
   function joint(parent) {
     const j = new THREE.Bone()
@@ -91,6 +42,9 @@ function buildRig(material, indicesFor) {
       const height = Math.floor(heightSegments)
       spheres.push({ start: triangles.length, count, offset, width, height, keepRows })
     }
+    for (const grid of shape.userData.grids ?? []) {
+      spheres.push({ ...grid, start:triangles.length+grid.start, offset:offset+grid.offset })
+    }
     parts.push({
       bone: bone.userData.index, start: triangles.length, count,
       bounds: new THREE.Box3().setFromBufferAttribute(pos),
@@ -102,12 +56,14 @@ function buildRig(material, indicesFor) {
       const x = pos.getX(i),
         y = pos.getY(i),
         z = pos.getZ(i)
-      color.set(typeof paint === 'function' ? paint(x, y, z) : paint)
+      if (paint === null) color.fromBufferAttribute(shape.attributes.color,i)
+      else color.set(typeof paint === 'function' ? paint(x, y, z) : paint)
       normals.push(Math.round(normal.getX(i) * 32767), Math.round(normal.getY(i) * 32767), Math.round(normal.getZ(i) * 32767))
       vertices.push(x, y, z)
-      colors.push(Math.round(color.r * 65535), Math.round(color.g * 65535), Math.round(color.b * 65535))
+      colors.push(Math.round(Math.min(1,color.r)*65535), Math.round(Math.min(1,color.g)*65535), Math.round(Math.min(1,color.b)*65535))
       joints.push(bone.userData.index)
     }
+    return offset
   }
 
   function oval(bone, paint, x, y, z, w, h, d, angle = 0, detail = 8) {
@@ -126,9 +82,17 @@ function buildRig(material, indicesFor) {
     add(bone, paint, geo.translate(mid.x, mid.y, mid.z))
   }
 
+  function fringe(bone, paint, surface, region) {
+    tufts.push({ bone, paint, surface, region })
+  }
+
   function finish(parent) {
+    const solidCount = triangles.length
+    material.userData.furStart = vertices.length / 3
+    tufts.sort((a,b)=>a.bone.userData.index-b.bone.userData.index)
+    for (const {bone,paint,surface,region} of tufts) furCards(add,bone,paint,surface,region)
     const geo = new THREE.BufferGeometry()
-    const { full, distant, skinIndex, skinWeight } = indicesFor(triangles, spheres, joints)
+    const { full, distant, skinIndex, skinWeight } = indicesFor(triangles, spheres, joints, solidCount)
     geo.setIndex(full)
     geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
     geo.setAttribute('color', new THREE.Uint16BufferAttribute(colors, 3, true))
@@ -145,167 +109,67 @@ function buildRig(material, indicesFor) {
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 18, 0), 56)
     installCatPicking(mesh, parts)
     parent.add(mesh)
-    return { bones, setDetail: catDetail(mesh, distant) }
+    return { bones, position:geo.attributes.position, setDetail: catDetail(mesh, distant) }
   }
-  return { joint, add, oval, line, finish }
+  return { joint, add, oval, line, fringe, finish }
 }
 
 function sculpt(rig, id) {
   const { joint, add, oval, line } = rig
-  const { base, shade, bib, eyes, blaze, pupil } = coats[id]
-  const ink = 0x241728
+  const { fur:base, bib, stripes, socks } = coats[id]
   const torso = joint(),
     head = joint(),
     lids = joint(head),
     heart = joint()
-  const ears = [],
+  const ears = [joint(head),joint(head)],
     legs = [],
     tail = []
-  const ninja = id === 0, snowball = id === 1, loki = id === 2, shadow = id === 3
-  const tabby = !ninja
-  const plain = loki
-  const chin = plain ? new THREE.Color(base).lerp(new THREE.Color(bib), 0.22) : bib
-  // Ninja is a solid blue-gray bicolor, not a tabby. Blend short
-  // irregular patch edges into the fur instead of painting geometric stripes.
-  const gray = new THREE.Color(base), cream = new THREE.Color(bib), stripeGray = new THREE.Color(shade)
+  const ninja = id === 0, snowball = id === 1, loki = id === 2
+  const gray = new THREE.Color(base).multiplyScalar(1.1)
+  const cream = new THREE.Color(bib), stripeGray = new THREE.Color(0x403837)
   const fur = new THREE.Color()
-  const edge = (x, y, z) => 0.28 * sin(x * 1.43 + y * 0.91 + z * 1.12) +
-    0.12 * sin(x * 3.1 - y * 2.7 + z * 2.3)
-  const mixFur = (x, y, z, whiteWeight, stripe = 0) => fur.copy(gray)
-    .lerp(stripeGray, stripe)
-    .multiplyScalar(0.985 + 0.024 * sin(x * 2.1 + y * 1.8 + z * 2.5))
-    .lerp(cream, smoothstep(whiteWeight + edge(x, y, z), -0.7, 0.7))
-  const coat = (x, y, z) => {
-    // Contiguous white underside and throat on the bicolors; Loki has
-    // only a small pale throat patch and a muted lighter belly.
-    const belly = (loki ? -8.0 : ninja ? -4.1 : -7.8) - y - 0.17 * Math.abs(x) + 0.09 * z
-    const chest = z - (loki ? 14.5 : ninja ? 9.2 : 12.2) - 0.34 * Math.abs(x) - 0.18 * y
-    const bands = tabby ? (loki ? 0.43 : 0.61) *
-      smoothstep(cos(z * 0.86 + 0.13 * y + 0.2 * sin(x * 0.6)), 0.5, 0.94) : 0
-    return mixFur(x, y, z, Math.max(belly, chest), bands)
-  }
-  const back = new THREE.SphereGeometry(1, 40, 28)
-  add(torso, coat, back.scale(ninja ? 11.2 : loki ? 10.7 : 9.6,
-    ninja ? 17.4 : 16.9, ninja || loki ? 9.3 : 8.8).rotateX(PI / 2).translate(0, 0, -1.8), true)
-  oval(torso, (x, y, z) => mixFur(x, y, z,
-    loki ? Math.min(z - 12.5, 3.2 - Math.abs(x), 2.8 - Math.abs(y + 1.1)) :
-      z - (ninja ? 6.8 : 10.1) - (ninja ? 0.22 : 0.45) * Math.abs(x) - 0.18 * y),
-    0, 0.1, 8.8, 8.1, 7.65, 7.7, 0, 26)
-
-  const faceColor = (x, y, z) => {
-    const a = Math.abs(x)
-    // Narrow pointed blaze with uneven edges and a continuous muzzle.
-    const center = 0.18 + 0.2 * sin(y * 0.49)
-    const stripe = loki ? -100 : Math.min(blaze - y, (ninja ? 0.8 : 0.62) +
-      (blaze - y) * (ninja ? 0.29 : 0.33) - Math.abs(x - center), z - 3.3)
-    const muzzle = Math.min((loki ? -4.6 : ninja ? -0.95 : -2.2) - y + 0.11 * a - 0.025 * a * a, z + 0.7)
-    const cheek = Math.min((loki ? -7.2 : ninja ? -2.1 : -4.4) - y, z + 4.1)
-    const forehead = smoothstep(y, 1.4, 4.6) * smoothstep(cos(a * 1.4 + 0.24 * y), 0.5, 0.94)
-    const temple = smoothstep(a, 4.6, 8.1) * smoothstep(cos(y * 1.82 + z * 0.43), 0.65, 0.98)
-    return mixFur(x, y, z, Math.max(stripe, muzzle, cheek),
-      tabby ? (loki ? 0.65 : 0.57) * Math.max(forehead, temple) : 0)
-  }
-  oval(head, faceColor, 0, 0, 0, ninja ? 9.9 : 10.6, 8.7, 8.6, 0, 64)
-  for (const s of [-1, 1]) {
-    const ear = joint(head)
-    ears.push(ear)
-    // Rounded tapered pinnae with muted gray-pink interiors.
-    function pinna(w, h, d) {
-      const geo = new THREE.SphereGeometry(1, 20, 14)
-      const pos = geo.attributes.position
-      for (let j = 0; j < pos.count; j++) {
-        const y = pos.getY(j)
-        const taper = 1 - 0.5 * y
-        pos.setXYZ(j, pos.getX(j) * w * taper, y * h, pos.getZ(j) * d * taper)
-      }
-      geo.computeVertexNormals()
-      return geo
-    }
-    const outer = pinna(3.75, snowball || loki ? 5.0 : 4.65, 2.2)
-    const earInterior = new THREE.Color(shadow || snowball ? 0xa38a83 : 0x98807f)
-    const angle = -s * 0.33
-    add(ear, (x, y, z) => {
-      const u = cos(angle) * x + sin(angle) * (y - 3.3)
-      const v = -sin(angle) * x + cos(angle) * (y - 3.3)
-      const mask = Math.min(2.75 - Math.abs(u) - 0.25 * Math.max(v, 0), v + 2.75, 3.75 - v, z - 0.65)
-      return fur.copy(gray).lerp(earInterior, smoothstep(mask, -0.28, 0.4))
-    }, outer.rotateZ(angle).translate(0, 3.3, 0))
-    // High-contrast eyes, flattened into a closed curve for slow blinks.
-    const x = s * 3.95
-    {
-      // Almond-shaped, quietly narrowed olive eyes and slender vertical pupils.
-      const eyePart = (paint, offsetX, y, depth, w, h, d) => {
-        const geo = new THREE.SphereGeometry(1, 20, 10)
-        add(lids, paint, geo.scale(w, h, d).rotateZ(s * 0.16).rotateY(s * 0.42)
-          .translate(x + offsetX + s * depth * 0.39, y, 7.65 + depth * 0.92))
-      }
-      const eyeHeight = snowball ? 1.43 : loki ? 1.18 : 0.95
-      eyePart(0x453e36, 0, 0, 0, 2.35, eyeHeight + 0.26, 0.48)
-      eyePart(eyes, 0, 0.01, 0.29, 2.06, eyeHeight, 0.28)
-      eyePart(0x242421, 0, 0.02, 0.52, pupil, eyeHeight * 0.92, 0.11)
-      eyePart(0xfffcf0, -0.39, 0.36, 0.64, 0.17, 0.18, 0.06)
-      oval(head, chin, s * 1.75, -2.72, 7.84, 2.52, 1.68, 1.15, 0, 20)
-      for (let j = 0; j < 3; j++) {
-        oval(head, 0xada49a, s * (2.6 + j * 0.51), -2.5 - j * 0.34, 9.05 - j * 0.23, 0.115, 0.115, 0.08, 0, 8)
-      }
-      for (const i of [-1, 0, 1, 2]) {
-        const start = [s * 3.15, -2.7 + i * 0.49, 8.75 - i * 0.15]
-        const mid = [s * 7.5, -2.9 + i * 0.85, 7.0]
-        const end = [s * (12.0 - 0.35 * i * i), -3.5 + i * 1.72, 4.7]
-        line(head, 0xece6dd, 0.045, start, mid)
-        line(head, 0xece6dd, 0.038, mid, end)
-      }
-    }
-  }
-  {
-    const nose = new THREE.Shape()
-    nose.moveTo(-1.02, 0.19)
-    nose.quadraticCurveTo(-1.12, 0.54, -0.53, 0.6)
-    nose.quadraticCurveTo(0, 0.37, 0.53, 0.6)
-    nose.quadraticCurveTo(1.12, 0.54, 1.02, 0.19)
-    nose.quadraticCurveTo(0.65, -0.05, 0, -0.63)
-    nose.quadraticCurveTo(-0.65, -0.05, -1.02, 0.19)
-    add(head, loki ? 0x74605d : snowball ? 0xe69b9f : 0xd49296, new THREE.ExtrudeGeometry(nose, {
-      depth: 0.16, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.12, bevelSegments: 2, curveSegments: 8,
-    }).translate(0, -1.89, 9.53))
-    line(head, 0x8e6664, 0.065, [0, -2.54, 9.51], [0, -3.03, 9.4])
-    for (const side of [-1, 1]) {
-      line(head, 0x9b837a, 0.047, [0, -3.03, 9.4], [side * 0.88, -3.37, 8.93])
-      line(head, 0x9b837a, 0.047, [side * 0.88, -3.37, 8.93], [side * 1.61, -3.29, 8.94])
-    }
-  }
-
+  // Project the carrier's sock boundaries onto moving wrist and foot bones.
+  const mixFur = (x,y,z,whiteWeight,stripe=0) => fur.copy(gray)
+    .lerp(stripeGray, stripe*stripes)
+    .lerp(cream, smoothstep(whiteWeight+.16*sin(x*2.1+y*1.8+z*2.5),-.7,.7))
+  const legStripe = (y,z) => .73*smoothstep(cos((y-.1*z)*2.3),.3,1)
   for (const front of [true, false]) {
     for (const side of [-1, 1]) {
       const thigh = joint(),
         shin = joint(),
         foot = joint()
       legs.push({ front, side, thigh, shin, foot })
-      const legStripe = (y, z) => tabby ? (snowball ? 0.72 : 0.48) *
-        smoothstep(cos(y * 1.25 + z * 0.18), 0.5, 0.95) : 0
-      const bars = (x, y, z) => mixFur(x, y, z, -100, legStripe(y, z))
-      const cuff = (x, y, z) => mixFur(x, y, z,
-        loki ? -100 : -y - (front ? (snowball ? 8.2 : shadow ? 7.05 : 6.4) + side * 0.35 : ninja ? 4.2 : 6.8) + 0.21 * x,
-        legStripe(y, z))
-      const paw = plain ? base : bib
-      oval(thigh, bars, 0, -4, 0, front ? 3.25 : (ninja || loki ? 5.25 : 4.85), 7.5, front ? 3.53 : 5.51, 0, 18)
-      oval(shin, cuff, 0, -4, 0, 2.87, 6.1, 2.88, 0, 24)
-      oval(foot, snowball && front ? (x, y, z) => mixFur(x, y, z, z - 0.45 - 0.26 * Math.abs(x)) : paw, 0, 0.1, 0, 3.28, 2.36, 4, 0, 20)
+      const bars = (x,y,z) => mixFur(x,y,z,-100,legStripe(y,z))
+      const cuff = (x,y,z) => mixFur(x,y,z,
+        loki ? -100 : -y - (front ? (socks-92)*.113 + side*.32 : ninja ? 4.2 : 6.8) + .21*x,
+        legStripe(y,z))
+      const paw = loki ? base : bib
+      oval(thigh, bars, 0, -4, 0, front ? 3.25 : (ninja || loki ? 5.25 : 4.85), 7.5, front ? 3.53 : 5.51, 0, 16)
+      oval(shin, cuff, 0, -4, 0, 2.87, 6.1, 2.88, 0, 20)
+      oval(foot, snowball && front ? (x, y, z) => mixFur(x, y, z, z - 0.45 - 0.26 * Math.abs(x)) : paw, 0, 0.1, -0.13, 3.28, 2.36, 3.88, 0, 20)
       const pad = loki ? 0x79605f : 0xd7979a
-      oval(foot, pad, 0, -2.12, 0, 1.58, 0.4, 1.31)
-      for (const i of [-1, 0, 1]) oval(foot, pad, i * 1.52, -1.78, 2.6 - i * i * 0.48, 0.61, 0.35, 0.64)
-      for (const i of [-1, 0, 1]) {
-        oval(foot, paw, i * 1.68, -0.46, 2.94 - i * i * 0.46, 1.32, 1.4, 1.37)
+      // Four digital pads curve around a lobed palm. The small, separate
+      // carpal pad belongs on the foreleg, above the bending wrist.
+      if (front) oval(shin, pad, 0, -4.65, -2.76, 0.59, 0.72, 0.28, 0, 6)
+      oval(foot, pad, 0, -2.16, 0.02, 1.26, 0.52, 1.11)
+      for (const sign of [-1, 1]) {
+        oval(foot, pad, sign * 0.79, -2.06, -0.73, 0.97, 0.51, 0.89, 0, 7)
+        for (const outer of [false, true]) {
+          const x = sign * (outer ? 1.99 : 0.69), z = outer ? 2.41 : 3.1
+          oval(foot, paw, x, -0.2, z, 1.09, 1.68, 1.37)
+          oval(foot, pad, x, -1.8, z - 0.54, 0.57, 0.36, 0.76, 0, 7)
+        }
       }
     }
   }
   for (let i = 0; i < 12; i++) {
     const bone = joint()
-    const color = (x, y, z) => mixFur(x, y, z, -100, tabby ? (snowball ? 0.92 : loki ? 0.75 : 0.52) * smoothstep(cos((i * 2.9 - z) * 0.94), 0.21, 0.85) : 0)
+    const color = (x, y, z) => mixFur(x, y, z, -100, Math.max(i === 11 ? .95 : 0,.88*smoothstep(cos((i-z/2.9)*55/12),-.2,.6)))
     const radius = ninja ? 2.42 - i * 0.08 : 2.58 - i * 0.065
     const band = new THREE.CylinderGeometry(radius - 0.065, radius, 2.9, 16)
     add(bone, color, band.rotateX(-PI / 2).translate(0, 0, -1.45))
-    oval(bone, color, 0, 0, -2.9, radius - 0.06, radius - 0.06, radius, 0, 16)
+    oval(bone, color, 0, 0, -2.9, radius - 0.06, radius - 0.06, radius, 0, 12)
+    rig.fringe(bone, color, band, 'tail')
     tail.push(bone)
   }
 
@@ -322,10 +186,10 @@ function sculpt(rig, id) {
   const mouth = joint(head), tongue = joint(head)
   mouth.name = 'Mouth'
   tongue.name = 'Tongue'
-  oval(mouth, ink, 0, 0, 0, 1.49, 1.2, 0.34, 0, 12)
+  const expression = fitPearl(rig,coats[id],torso,head,ears,mouth)
   oval(tongue, 0xff8095, 0, -0.65, 0, 1.04, 1.28, 0.38, 0, 12)
   line(tongue, 0xbd526c, 0.065, [0, -0.09, 0.38], [0, -1.17, 0.38])
-  return { torso, head, ears, lids, legs, tail, heart, mouth, tongue }
+  return { torso, head, ears, lids, legs, tail, heart, mouth, tongue, expression }
 }
 
 function alignLeg(thigh, shin, foot) {
@@ -333,7 +197,7 @@ function alignLeg(thigh, shin, foot) {
   thigh.scale.y = hip.distanceTo(knee) / 8
   thigh.rotation.x = Math.atan2(hip.z - knee.z, hip.y - knee.y)
   shin.scale.y = knee.distanceTo(paw) / 8
-  shin.rotation.x = Math.atan2(knee.z - paw.z, knee.y - paw.y)
+  shin.rotation.set(Math.atan2(knee.z - paw.z, knee.y - paw.y), 0, 0)
 }
 
 function poseLegs(legs, walk, sit, phase, desk, leap, scurry, bend, stretch, planted) {
@@ -373,8 +237,8 @@ function scratchPaws(legs, weight, reach, time) {
     const hip = thigh.position, knee = shin.position, paw = foot.position
     hip.x = knee.x = paw.x = x
     hip.z = lerp(hip.z, 11.7, weight)
-    // The toe tips extend 3.7 cm past the ankle at this pitch.
-    paw.z = lerp(paw.z, reach - 3.7 - 2.1 * pull, weight) + 2.8 * sin(PI * weight)
+    // The toe tips extend 3.77 cm past the ankle at this pitch.
+    paw.z = lerp(paw.z, reach - 3.77 - 2.1 * pull, weight) + 2.8 * sin(PI * weight)
     paw.y = lerp(paw.y, 20.6 + 4.6 * sin(phase) * burst, weight * (0.38 + 0.62 * weight))
     knee.y = lerp(knee.y, (hip.y + paw.y) / 2 - 2.7 - pull, weight)
     knee.z = lerp(hip.z, paw.z, 0.47) - 2.2 * sin(weight * PI)
@@ -386,25 +250,30 @@ function scratchPaws(legs, weight, reach, time) {
 // Sleeping belly up, forepaws tucked toward the chin and hind legs relaxed.
 function sleepingPaws(legs, breath, time, love, tucked = false) {
   for (const { side, front, thigh, shin, foot } of legs) {
-    const x = side * (front ? 4.5 : 6.6)
+    const x = side * (front ? 5.26 : 6.6)
     const rise = 0.3 * breath
     if (front) {
       const curl = 0.5 * love + 0.74 * Math.max(0, cos(time * 0.66 + side * PI / 2)) ** 22
       // Keep the elbow low so the wrist can curl without collapsing the forearm.
       // Shadow can reach farther in the hammock, just short of his cheek.
-      const wristZ = (tucked ? 3.1 : 6.4) + 0.65 * side - 1.1 * curl
+      const wristZ = (tucked ? 2.33 : 4.4) + 0.42 * side - 0.96 * curl
       thigh.position.set(x, 10, 8)
-      shin.position.set(x, 16.2 + rise, tucked ? 0.6 : 2.2)
-      foot.position.set(x, 21.4 + rise + 0.86 * curl, wristZ)
-      // Roll the pads up around the toe axis (+Z), then flex at the wrist.
-      foot.rotation.set(-0.56 - 0.34 * curl, -side * 0.14, side * (PI - 0.1))
+      shin.position.set(x, 15.6 + rise, tucked ? -0.7 : 0.82)
+      foot.position.set(x, 22.4 + rise + 0.86 * curl, wristZ)
+      // +X is the exposed flank. Roll the palms out of the chest and
+      // toward that side, with the toes pointing back toward the chin.
+      const flex = tucked ? 0.17 * curl : Math.min(0.29, 0.37 * curl)
+      foot.rotation.set(-0.46 - flex, -0.2 + side * 0.04, PI - (tucked ? 0.68 : 0.97) + side * 0.08)
     } else {
       thigh.position.set(x, 10, -9)
       shin.position.set(x, 17 + rise, -5)
-      foot.position.set(x, 19 + rise, -13 + side)
-      foot.rotation.set(-2.7, side * 0.2, 0.1 * side)
+      foot.position.set(x, 17.3 + rise, -14.45 + side)
+      // Relax the ankles so the rear toes lead and the soles face away.
+      foot.rotation.set(-2.71 + 0.05 * side, 0.49 + 0.06 * side, -2.58 + 0.04 * side)
     }
     alignLeg(thigh, shin, foot)
+    // Roll around the forearm axis, keeping its carpal pad behind the palm.
+    if (front) shin.rotation.y = tucked ? -2.35 : -2.15
   }
 }
 
@@ -492,7 +361,7 @@ function shadowMaterial() {
 function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, indicesFor) {
   const root = new THREE.Group()
   const others = []
-  const { name, size, width, tilt: headTilt, ear: earAngle } = coats[id]
+  const { name, size, tilt: headTilt, ear: earAngle } = coats[id]
   root.name = name
   root.scale.setScalar(size)
   const watching = id === 0,
@@ -501,8 +370,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
   const rig = buildRig(material, indicesFor)
   const parts = sculpt(rig, id)
   const { torso, head, ears, lids, legs, tail, heart, mouth, tongue } = parts
-  const { bones, setDetail } = rig.finish(root)
-  head.scale.x = width
+  const { bones, setDetail, position } = rig.finish(root)
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.64), id === 2 ? contact : contact.clone())
   shadow.rotation.x = -PI / 2
   shadow.position.y = 0.003
@@ -640,11 +508,12 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     meowAge = Math.min(1, meowAge + dt / meowDuration)
     const open = smoothstep(meowAge, 0, 0.19) * (1 - smoothstep(meowAge, 0.59, 1))
     const jaw = Math.max(open, 0.53 * lick)
-    mouth.position.set(0, -3 - 0.67 * jaw, 9.29)
+    mouth.position.set(0, -4.34, 8.4)
     mouth.scale.setScalar(Math.max(0.001, jaw))
-    tongue.position.set(0, -3.14 - 0.64 * open, 9.54 + 0.76 * lick)
+    tongue.position.set(0, -4.38 - 0.47 * open, 8.75 + 0.92 * lick)
     tongue.scale.setScalar(Math.max(0.001, lick, 0.39 * open))
     if (blend?.(dt)) blend = null
+    parts.expression(t,1-lids.scale.y,jaw,position)
     setDetail(held || love > 0 ? null : eye)
   }
   function animate(time, dt, eye, t, pose) {
@@ -677,7 +546,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     else poseLegs(legs, walk, sit, phase, watching, leap, scurry, bend, stretch, pose.planted)
     head.position.set(
       0,
-      lerp(12.06 + 9.7 * walk + 13.16 * sit - 2.65 * sleep + bob + 2.28 * love - bend * 2.8, 12.1, stretch) + 0.23 * breath,
+      lerp(14.6 + 7.9 * walk + 10.62 * sit - 2.65 * sleep + bob + 2.28 * love - bend * 2.8, 12.1, stretch) + 0.23 * breath,
       lerp(14.35 - sit * 2.9, 16.35, stretch),
     )
     if (scratch) {
@@ -722,14 +591,14 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
       'YXZ',
     )
     if (bellyUp) {
-      head.position.set(0.6, 10.8 + 0.18 * breath, 15.3)
-      head.rotation.set(-0.53 + 0.025 * breath, 0.62, -2.06 + 0.08 * love, 'YXZ')
+      head.position.set(0.6, 11.8 + 0.18 * breath, 15.3)
+      head.rotation.set(-0.54 + 0.025 * breath, 1.78, 1.24 + 0.08 * love, 'YXZ')
     }
     ears.forEach((ear, i) => {
       const s = i * 2 - 1
       const twitch = Math.max(0, sin(t * 1.31 + i * 3)) ** 50
       ear.rotation.y = s * (0.28 * twitch + 0.36 * love) - 0.16 * gaze
-      ear.position.set(6.61 * s, 5.62, 0.6)
+      ear.position.set(5.04 * s, 3.5, .14)
       ear.rotation.z = -s * (earAngle + 0.21 * sleep + 0.27 * twitch + 0.34 * love)
     })
     const blink = smoothstep(cos(1.54 * t - 3.4 + 0.41 * sin(t * 0.74)), 0.97, 0.998)
@@ -798,11 +667,12 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
 }
 
 export function createCats(scene, random = Math.random, pocket, bedroomPocket) {
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true })
+  const material = new THREE.MeshLambertMaterial({ vertexColors: true, side:THREE.DoubleSide })
   // Every vertex belongs to exactly one joint. Avoid fetching the three
   // zero-weight bone matrices and blending four transforms per vertex.
   // Retain the standard attributes for CPU picking and pose inspection.
   material.onBeforeCompile = shader => {
+    shadeFur(shader, material.userData.furStart)
     shader.vertexShader = shader.vertexShader
       .replace('#include <skinbase_vertex>', 'mat4 joint = getBoneMatrix(skinIndex.x);')
       .replace('#include <skinnormal_vertex>', `

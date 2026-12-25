@@ -166,10 +166,6 @@ export function addGamingPC(b) {
   const edge = [...spectrum, ...spectrum]
   diffuser(b, pc, 0.419, 0.004, edge, -0.003, 0.062, 0.131).rotation.z = Math.PI / 2
   diffuser(b, pc, 0.201, 0.004, spectrum, 0.208, 0.062, 0.031).rotation.set(0, Math.PI / 2, Math.PI / 2)
-  // Two wire channels beside the rear expansion slots.
-  for (let i = 0; i < 4; i++) {
-    panel(-0.21, 0.082 + i * 0.018, 0.023, 0.007, 0.003, 0.15, graphite)
-  }
   const glass = panoramicGlass(pc)
   addHardware(b, pc)
   const updateFans = addCoolingFans(b, pc)
@@ -183,19 +179,31 @@ export function addGamingPC(b) {
     panel(-0.255, 0.2, z, 0.01, 0.011, 0.013)
     return pc.localToWorld(new THREE.Vector3(-0.259, 0.2, z))
   })
-  // Separate mains lead to the power strip under the desk.
-  panel(-0.239, 0.062, -0.102, 0.03, 0.025, 0.031)
-  panel(-0.275, 0.67, -0.102, 0.078, 0.044, 0.131)
-  panel(-0.275, 0.64, -0.102, 0.028, 0.028, 0.032, steel)
-  b.pipe(
-    pc, black, 0.005,
-    [-0.252, 0.062, -0.102],
-    [-0.279, 0.073, -0.102],
-    [-0.286, 0.13, -0.102],
-    [-0.286, 0.49, -0.102],
-    [-0.274, 0.548, -0.102],
-    [-0.275, 0.595, -0.102],
-    [-0.275, 0.63, -0.102],
-  )
-  return { displayPorts, updateFans, glass }
+  // Motherboard I/O above the graphics card. Keep the front headset
+  // sockets free. The green line-out carries stereo, USB-A supplies 5 V.
+  panel(-0.2265, 0.322, -0.041, 0.003, 0.134, 0.045, steel)
+  const audio = (x, radius, length, color) => {
+    b.cyl(pc, x, 0.278, -0.03, radius, radius, length, color, 10).rotation.z = Math.PI / 2
+  }
+  audio(-0.230, 0.0065, 0.004, 0x8bc85c)
+  audio(-0.240, 0.005, 0.016, black)
+  audio(-0.252, 0.0036, 0.008, graphite)
+  panel(-0.230, 0.332, -0.052, 0.004, 0.016, 0.008, 0x94a2bc)
+  panel(-0.241, 0.332, -0.052, 0.018, 0.015, 0.007, black)
+  panel(-0.253, 0.332, -0.052, 0.006, 0.008, 0.006, graphite)
+  const speakerPorts = {
+    line: pc.localToWorld(new THREE.Vector3(-0.256, 0.278, -0.03)),
+    usb: pc.localToWorld(new THREE.Vector3(-0.256, 0.332, -0.052)),
+  }
+  // PSU rear exhaust, rocker switch and IEC connector. The cable is
+  // routed from the end of this boot to the under-desk distribution strip.
+  panel(-0.226, 0.096, 0.055, 0.002, 0.064, 0.125, steel)
+  for (let i = 0; i < 8; i++) panel(-0.2276, 0.075 + i * 0.006, 0.082, 0.0015, 0.003, 0.056)
+  panel(-0.229, 0.098, 0.006, 0.004, 0.021, 0.012)
+  panel(-0.232, 0.098, 0.006, 0.003, 0.017, 0.01, graphite).rotation.z = 0.13
+  panel(-0.229, 0.098, 0.031, 0.004, 0.024, 0.033, graphite)
+  panel(-0.242, 0.098, 0.031, 0.022, 0.019, 0.026)
+  panel(-0.2565, 0.098, 0.031, 0.007, 0.014, 0.015, graphite)
+  const powerPort = pc.localToWorld(new THREE.Vector3(-0.26, 0.098, 0.031))
+  return { displayPorts, speakerPorts, powerPort, updateFans, glass }
 }

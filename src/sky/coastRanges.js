@@ -1,16 +1,18 @@
 import * as THREE from 'three'
 import { staticRanges } from '../staticRanges.js'
 
-// Sort the coastline once. Inland and reflected views have different
+// Sort once along the coast (X) or by elevation on a nearby tower (Y).
+// Inland and reflected views have different
 // projections, so trim the same index buffer for each actual camera.
-export function trimCoast(mesh) {
+export function trimCoast(mesh, axis = 0) {
   const g = mesh.geometry
   const p = g.attributes.position, ids = g.index.array
+  const at = i => p.getComponent(ids[i], axis)
   const triangles = new Array(ids.length / 3)
   for (let i = 0; i < ids.length; i += 3) {
-    triangles[i / 3] = { i, x: p.getX(ids[i]) + p.getX(ids[i+1]) + p.getX(ids[i+2]) }
+    triangles[i / 3] = { i, key: at(i) + at(i+1) + at(i+2) }
   }
-  triangles.sort((a,b) => a.x - b.x)
+  triangles.sort((a,b) => a.key - b.key)
   const original = ids.slice()
   for (let j = 0; j < triangles.length; j++) {
     const i = triangles[j].i

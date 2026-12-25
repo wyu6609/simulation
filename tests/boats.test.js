@@ -2,14 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
 import { createBoatTraffic } from '../src/boats.js'
+import { weatherNoise } from '../src/sky/sky.js'
 
 const clear = { night: 0, dusk: 0, clouds: 0, fog: 0 }
 const river = -(2 + 37 * 3.2)
 function setup() {
   const scene = new T.Group()
-  const update = createBoatTraffic(scene, river)
+  const noiseMap = { value: weatherNoise() }
+  const update = createBoatTraffic(scene, river, noiseMap)
   update(0, clear)
-  return { boats: scene.children, update }
+  return { boats: scene.children, update, noiseMap }
 }
 
 test('each boat fits its hull, cabin, navigation lights and widening wake in one draw', () => {
@@ -45,7 +47,53 @@ test('each boat fits its hull, cabin, navigation lights and widening wake in one
     assert.ok(lights > 0 && hull.min.y < 0 && hull.max.y > 5)
     assert.ok(tail.max.x < hull.min.x && tail.min.z < hull.min.z && tail.max.z > hull.max.z)
   }
-  assert.ok(triangles < 1500)
+  assert.ok(triangles < 1200)
+})
+
+test('wake, bow and projected cabin patches share the river tile and weather response', () => {
+  const { boats, update, noiseMap } = setup()
+  for (const boat of boats) {
+    const { uniforms } = boat.material
+    assert.equal(uniforms.noiseMap, noiseMap)
+    assert.equal(uniforms.roughness.value, 0)
+    const { effect } = boat.geometry.attributes
+    const surfaces = new Set()
+    for (let i = 0; i < effect.count; i++) surfaces.add(effect.getZ(i))
+    assert.deepEqual(surfaces, new Set([-2, -1, 0, 1, 2]))
+  }
+  update(5, { ...clear, rain: 1 })
+  const { roughness } = boats[0].material.uniforms
+  assert.ok(roughness.value > 0 && roughness.value < 1)
+  update(5, { ...clear, rain: 1, windSpeed: 14 })
+  assert.ok(boats.every(boat => boat.material.uniforms.roughness.value === 1))
+})
+
+test('hulls, foam and reflections keep seven metres clear of the 208m pier for the full route', () => {
+  const { boats, update } = setup()
+  const reaches = boats.map(boat => {
+    const { position, effect } = boat.geometry.attributes
+    const v = new T.Vector3()
+    let farthest = -Infinity
+    for (let i = 0; i < position.count; i++) {
+      v.fromBufferAttribute(position, i)
+      if (effect.getZ(i) !== -2) farthest = Math.max(farthest, v.applyQuaternion(boat.quaternion).z)
+    }
+    return farthest
+  })
+  for (let tick = 0; tick < 2500; tick++) {
+    update(tick / 5, clear)
+    boats.forEach((boat, i) => {
+      if (!boat.visible) return
+      const depth = -boat.position.z
+      assert.ok(depth - reaches[i] >= 215, boat.name)
+      // The highest point reflects nearest the shore. Bound both ends of
+      // the tilted cabin and include the back of the room as an eye point.
+      const { x: length, y: beam } = boat.material.uniforms.vessel.value
+      const edge = depth - 1.12*length*Math.abs(Math.sin(boat.rotation.y)) - .75*beam
+      const height = beam*2.1
+      assert.ok(edge - (edge+12)*height/(height-river) >= 215, boat.name)
+    })
+  }
 })
 
 test('vessels face their travel direction, stay in separate lanes and fade before looping', () => {
@@ -100,4 +148,65 @@ test('dusk, fog and wind change lighting, visibility and bobbing without moving 
   assert.equal(near.time.value, 1)
   assert.equal(near.opacity.value, 1)
   assert.notEqual(Math.abs(near.motion.value.x), calm)
+})
+
+test('wake sampling staggers by lane and each range retains lights and surface effects', () => {
+  const scene = new T.Group()
+  const update = createBoatTraffic(scene, river, { value: weatherNoise() }, true)
+  update(0,clear)
+  const times = new Set()
+  let full = 0, submitted = 0
+  for (const {geometry:g,material:m} of scene.children) {
+    const [low,medium,high] = g.userData.lod
+    assert.ok(low<medium && medium<high && high===g.index.count)
+    const surface = new Set()
+    let lights = 0
+    for (let i=0;i<low;i++) {
+      const v = g.index.getX(i)
+      surface.add(g.attributes.effect.getZ(v))
+      if (g.attributes.effect.getX(v)>1) lights++
+    }
+    assert.deepEqual(surface,new Set([-2,-1,0,1,2]))
+    assert.ok(lights>0)
+    full += high
+    submitted += g.drawRange.count
+    times.add(m.uniforms.time.value)
+  }
+  assert.equal(times.size,4)
+  assert.ok(submitted < .85*full)
+  const taxi = scene.getObjectByName('Hudson water taxi')
+  const {color} = taxi.geometry.attributes
+  assert.ok(Array.from({length:color.count},(_,i)=>i).some(i=>color.getX(i)>.98 && color.getY(i)>.4 && color.getZ(i)<.1))
+  const start = taxi.position.clone()
+  const t = taxi.material.uniforms.time.value
+  update(.001,clear)
+  assert.equal(taxi.material.uniforms.time.value,t)
+  assert.notDeepEqual(taxi.position,start)
+  update(60,clear)
+  assert.equal(taxi.geometry.drawRange.count,taxi.geometry.userData.lod[0])
+})
+
+test('moored ferry keeps the transfer plate clear and projects a reflection without prop wash', () => {
+  const scene = new T.Group()
+  const update = createBoatTraffic(scene,river,{value:weatherNoise()},false,true)
+  const ship = scene.getObjectByName('Docked commuter ferry')
+  assert.equal(scene.children.length,5)
+  const {position,effect} = ship.geometry.attributes
+  const hull = new T.Box3(), effects = new Set()
+  for (let i=0;i<position.count;i++) {
+    effects.add(effect.getZ(i))
+    if (effect.getZ(i)===0) hull.expandByPoint(new T.Vector3().fromBufferAttribute(position,i))
+  }
+  assert.deepEqual(effects,new Set([-2,0]))
+  hull.translate(ship.position)
+  assert.ok(Math.abs(hull.max.z+160.6)<.001 && hull.min.z>-177)
+  assert.ok(hull.min.x>50 && hull.max.x<92)
+  const { motion, night } = ship.material.uniforms
+  for (const time of [0,1,4,20,53,156]) {
+    update(time,{...clear,night:1,windSpeed:14})
+    assert.equal(night.value,1)
+    assert.ok(Math.abs(motion.value.x-.052*Math.sin(time*.86))<1e-6)
+    assert.equal(motion.value.y,0)
+    assert.equal(ship.position.x,68)
+  }
 })

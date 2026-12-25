@@ -6,7 +6,20 @@ Explore my Jersey City apartment in first person. Browse my live portfolio on th
 
 Built with Three.js. Characters from [Pearl Garage](https://github.com/wyu6609/pearl-garage) · Weather adapted from [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
+## Basement garage
+
+Stand up with **F**, walk to the apartment's front door, then face it and press **F** or tap **Enter B1 garage**. You can also [start in B1](https://wyu6609.github.io/simulation/?view=garage). Walk with WASD or the joystick. Look down to see the same animated arms, hands and feet as upstairs. Drag to look, then click or tap any of the RAV4's four doors, the hood or the liftgate. Press **E** or tap **Return to Apartment Desk** from anywhere in the garage.
+
+B1 loads on demand. Every arrival starts the hybrid in Park, including the running lights and instrument cluster. Sound requires browser audio permission after a user gesture. The parked RAV4 uses the Original Pearl preset with a generic New Jersey plate, an upright second row and an empty cargo area. The garage does not read saved builds from Pearl Garage. To regenerate the vehicle module, run `node scripts/import-pearl.mjs ../pearl-garage` against [the pinned Pearl Garage revision](https://github.com/wyu6609/pearl-garage/tree/afc98a1ac2d6388fe8bbbede7240026dcc99cf29). Make the parked-car adaptations in the import script so they survive regeneration.
+
+The apartment adapts the four models from Pearl Garage’s liftgate view. The upper pair are Ninja and Shadow, and the lower pair are Loki and Snowball. Their coat profiles, ear shapes, whiskers, iris textures and expressions follow the apartment skeleton for walking, carrying and sleeping.
+
 ## Checking performance
+
+Open **?** and choose **Graphics** to adjust crowd density, shadow resolution and post-processing. The browser remembers the choice. Low skips post-processing, Medium keeps the lighter effects and High adds ambient occlusion and SMAA. Devices without floating-point color buffers use Low.
+
+Use `PROFILE_GARAGE=1` for four basement views or `PROFILE_NEWPORT=1` for six waterfront views. Set `PROFILE_MEMORY=1` for storage estimates and `PROFILE_QUALITY=low`, `medium` or `high` to pin a preset. To regenerate the checked-in mipmapped surface maps, install Playwright Chromium and the Basis Universal encoder, then run `npm run bake:surfaces` with `BASISU` set to the encoder path.
+
 
 Open [the live performance panel](https://wyu6609.github.io/simulation/?debug=performance) or append `?debug=performance` to a local preview. The optional panel shows frame time, GPU time when available, resolution, draw counts, enabled and hidden scene objects, and estimated mesh and texture memory. Object counts precede GPU clipping. Memory estimates exclude driver overhead and internal render buffers. The panel module only loads when requested.
 

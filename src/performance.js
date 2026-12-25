@@ -17,6 +17,10 @@ export function resources(scenes) {
   function texture(t) {
     if (!t?.isTexture || !t.image || maps.has(t)) return
     maps.add(t)
+    if (t.isCompressedTexture) {
+      textures += t.mipmaps.reduce((sum,level)=>sum+level.data.byteLength,0)
+      return
+    }
     const channels = t.format === RedFormat ? 1 : t.format === RGFormat ? 2 : 4
     const bytes = t.type === UnsignedByteType ? 1 : t.type === HalfFloatType ? 2 : 4
     textures += t.image.width * t.image.height * channels * bytes * (t.generateMipmaps ? 4/3 : 1)
@@ -28,6 +32,7 @@ export function resources(scenes) {
     if (m.uniforms) for (const u of Object.values(m.uniforms)) texture(u.value)
   }
   for (const scene of scenes) {
+    texture(scene.environment)
     scene.traverseVisible(o => { if (o.geometry) visible++ })
     scene.traverse(o => {
       const g = o.geometry
@@ -73,7 +78,7 @@ export function timer(gl) {
   }
 }
 
-export function performancePanel(renderer, scenes, resolution, frames) {
+export function performancePanel(renderer, scenes, resolution, frames, effects, garage) {
   const panel = document.createElement('div')
   panel.id = 'performance'
   panel.setAttribute('aria-hidden', 'true')
@@ -116,13 +121,14 @@ export function performancePanel(renderer, scenes, resolution, frames) {
       start = now
       const { calls, triangles } = renderer.info.render
       const { width, height } = renderer.domElement
-      const { geometry, textures, visible, hidden } = resources(scenes)
+      const { geometry, textures, visible, hidden } = resources(garage?.scene ? [...scenes,garage.scene] : scenes)
       label.data = [
         `${Math.round(1000 / dt)} FPS  ${dt.toFixed(1)} ms  GPU ${ms == null ? 'n/a' : ms.toFixed(2) + ' ms'}`,
         `${width}×${height}  ${Math.round(resolution.quality * 100)}%  ${frames.idle ? 'Idle' : 'Active'}`,
         `${calls} draws  ${triangles.toLocaleString('en-US')} triangles`,
         `Scene  ${visible} enabled  ${hidden} hidden`,
         `Est. MiB  ${mib(geometry)} mesh  ${mib(textures)} maps`,
+        `Post  ${mib(effects.bytes())} MiB`,
       ].join('\n')
       ctx.clearRect(0, 0, graph.width, graph.height)
       for (let x = 0; x < history.length; x++) {

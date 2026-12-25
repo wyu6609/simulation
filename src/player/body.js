@@ -182,9 +182,15 @@ export function createPlayerBody(scene) {
     }
   }
 
-  return function update(camera, state, time, dt) {
+  return function update(camera, state, time, dt, room = scene) {
+    // Move the same rig between floors. A teleport is not a stride.
+    if (root.parent !== room) {
+      room.add(root)
+      wasWalking = false
+      forward = sideways = 0
+    }
     root.visible = !state.inspectingPC
-    if (!root.visible) return
+    if (!root.visible) return root
     const { player, walking, gait, transition, restMotion } = state
     const resting = restMotion?.spot ?? state.resting
     const seated = restMotion?.progress ?? (resting ? 1 : 0)
@@ -213,8 +219,19 @@ export function createPlayerBody(scene) {
     }
     speed = free ? gait.pace : 0
     if (speed < 0.001) speed = 0
+    // Even in mid-swing the highest first-person vertex is over 1.1
+    // radians below eye level. B1 has no live vanity mirror, so skip IK
+    // when the whole rig is below the view. Keep tracking travel above
+    // so the first visible pose already has the correct stride direction.
+    if (state.garage && camera.rotation.x - camera.fov * PI / 360 > -0.98) {
+      root.visible = false
+      return root
+    }
     const inBed = resting === restSpots.bed
-    if (inBed && seated > 0) return recline(camera, time, facing, seated)
+    if (inBed && seated > 0) {
+      recline(camera, time, facing, seated)
+      return root
+    }
 
     const phase = (gait.steps / 2) % 1
     const height = lerp(resting?.height ?? 0.599, 0.902 - speed * (0.016 + 0.016 * cos(4 * PI * phase)), standing)
@@ -228,7 +245,8 @@ export function createPlayerBody(scene) {
       -0.065 * speed * cos(2 * PI * phase),
       lerp(0.085, 0.035, standing) + 0.085 * lean + 0.004 * sin(time * 1.65),
     )
-    if (walking) look(camera.rotation.x, time)
+    // Only the apartment mirrors use the detailed head on layer 1.
+    if (walking && !state.garage) look(camera.rotation.x, time)
     pose.copy(spine.quaternion).invert()
     for (const limb of limbs) {
       const side = limb === left ? 1 : -1
@@ -244,5 +262,6 @@ export function createPlayerBody(scene) {
       leg(limb, side, stride, lift, tilt, standing, height, resting)
       arm(limb, side, step * 2 * PI, release, reach, time, state.carry)
     }
+    return root
   }
 }

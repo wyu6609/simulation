@@ -64,10 +64,39 @@ export function belowDesk(eye, { min, max }, frustum) {
   return !frustum.intersectsBox(fringe)
 }
 
-function behindSill(eye, { min, max }) {
-  if (max.z >= 0 || eye.z <= 0 || max.y >= 0) return false
-  return eye.y + (max.y - eye.y) * eye.z / (eye.z - min.z) < 0.13
+// A long promenade can straddle several frustum planes even when the
+// visible segment is fully behind the desk. Bound the section between
+// the side planes before projecting it onto the desktop and window sill.
+// Each plane keeps the most permissive corner of the other two axes.
+const clipped = new THREE.Box3()
+export function waterfrontVisible(eye, bounds, frustum) {
+  if (!frustum.intersectsBox(bounds)) return false
+  const { min, max } = clipped.copy(bounds)
+  // At z=0 the highest point in a low section must clear the sill.
+  // Solving for z trims even a courtyard whose near edge is behind us.
+  if (eye.y > .13 && eye.z > 0 && max.y < 0) {
+    const limit = eye.z * (max.y - .13) / (eye.y - .13)
+    if (min.z > limit) return false
+    max.z = Math.min(max.z, limit)
+  }
+  for (const plane of frustum.planes) {
+    const { x, y, z } = plane.normal
+    const d = plane.constant + y*(y > 0 ? max.y : min.y) + .005
+    if (Math.abs(x) > .0001) {
+      const edge = -(d + z*(z > 0 ? max.z : min.z))/x
+      if (x > 0) min.x = Math.max(min.x,edge)
+      else max.x = Math.min(max.x,edge)
+    }
+    if (Math.abs(z) > .0001) {
+      const edge = -(d + x*(x > 0 ? max.x : min.x))/z
+      if (z > 0) min.z = Math.max(min.z,edge)
+      else max.z = Math.min(max.z,edge)
+    }
+    if (max.x < min.x || max.z < min.z) return false
+  }
+  return !belowDesk(eye,clipped,frustum)
 }
+
 // Bound the seated rig including the typing hands, head turn and loose hair.
 const seat = new THREE.Box3(new THREE.Vector3(-0.36, -0.64, -0.29), new THREE.Vector3(0.36, 0.84, 0.76))
 seat.translate(islandSeat)
@@ -235,9 +264,12 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     if (weatherLayer) weatherLayer.visible = exterior.visible
     if (exterior.visible) {
       for (const block of buildings) {
-        const bounds = block.boundingBox
-        block.visible = frustum.intersectsBox(bounds) &&
-          !behindSill(camera.position, bounds) && !belowDesk(camera.position, bounds)
+        block.visible = waterfrontVisible(camera.position, block.boundingBox, frustum)
+        if (!block.visible || !block.isGroup) continue
+        for (const part of block.children) {
+          const bounds = part.userData.shoreBounds
+          if (bounds) part.visible = waterfrontVisible(camera.position, bounds, frustum)
+        }
       }
     }
     return frustum

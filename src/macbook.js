@@ -32,7 +32,7 @@ function keyboard(c) {
 }
 
 // The carton proof and the flat print artwork share a front panel. Paint
-// both artboards once so the laptop costs no per-frame texture uploads.
+// both artboards once. The menu clock updates once a minute.
 function workspace(c, w, h) {
   const ink = '#58152c',
     berry = '#a40940',
@@ -213,6 +213,9 @@ export function addMacBook(b) {
   lid.rotation.x = -0.24
   b.box(lid, 0, 0.115, 0, 0.356, 0.23, 0.006, silver, 0.003)
   b.box(lid, 0, 0.115, 0.003, 0.353, 0.227, 0.001, 0x0a0911)
-  b.label(lid, 0, 0.118, 0.0038, 0.342, 0.213, texture(800, 500, workspace))
+  const display = b.label(lid, 0, 0.118, 0.0038, 0.342, 0.213, texture(800, 500, workspace))
+  display.name = 'Laptop screen'
+  display.material.transparent = false
+  display.material.depthWrite = true
   b.label(lid, 0, 0.115, -0.0035, 0.048, 0.048, texture(120, 120, emblem)).rotation.y = Math.PI
 }

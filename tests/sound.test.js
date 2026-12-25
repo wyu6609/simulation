@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { outdoorLevels } from '../src/sound.js'
+import { advanceGait, walkSpeed } from '../src/navigation.js'
+import { createFootsteps, outdoorLevels } from '../src/sound.js'
 import { footfall, windowAcoustics } from '../src/audioAcoustics.js'
 import { bed, bedroom } from '../src/bedroomLayout.js'
 import { createBedroomPocket, createPocket } from '../src/pocket.js'
@@ -31,6 +32,8 @@ test('footfalls match the bath, bedroom rug and surrounding boards', () => {
   assert.equal(footfall({ x: 4.7, z: 5.9 }).surface, 'wood')
   assert.equal(footfall({ x: 6, z: 3.7 }).surface, 'wood')
   assert.equal(footfall(rug).surface, 'rug')
+  assert.equal(footfall(rug, 1, 0, true).surface, 'concrete')
+  assert.equal(footfall({ x:5.3, z:5.9 }, 1, 0, true).surface, 'concrete')
   assert.equal(footfall(floor).surface, 'wood')
   assert.ok(footfall(rug).level < footfall(floor).level)
   assert.ok(footfall(floor, 0.2).level < footfall(floor, 1).level)
@@ -77,4 +80,36 @@ test('the bedroom door muffles nearby spill while preserving the bedroom windows
   const closed = listen(3.9, 2.9)
   assert.ok(closed.level < open.level && closed.cutoff < open.cutoff)
   assert.deepEqual(listen(6, 0.8), byGlass)
+})
+
+test('full speed accents a stride while a slow joystick sounds each separate contact', () => {
+  for (const hz of [12, 30, 60, 144]) for (const speed of [1, 0.5, 0.2]) {
+    const gait = { steps: 0, pace: 0, stride: 0 }
+    const footsteps = createFootsteps()
+    const clips = [], times = []
+    for (let frame = 1; frame <= hz * 10; frame++) {
+      const before = Math.floor(gait.steps)
+      advanceGait(gait, walkSpeed * speed / hz, 1 / hz)
+      const clip = footsteps(gait.steps, frame / hz, true)
+      if (!clip) continue
+      assert.ok(Math.floor(gait.steps) > before)
+      const gap = frame / hz - times.at(-1)
+      if (times.length) assert.ok(gap >= 0.39 && gap < 0.75, String(gap))
+      times.push(frame / hz)
+      clips.push(clip)
+    }
+    assert.deepEqual(clips.slice(0, 4), ['step0', 'step1', 'step2', 'step3'])
+    if (speed === 1) assert.equal(times.length, 21)
+    if (speed === 0.2) assert.equal(times.length, Math.floor(gait.steps))
+  }
+})
+
+test('stopping, pushing on walls and resuming audio never replay a suppressed step', () => {
+  const footsteps = createFootsteps()
+  assert.equal(footsteps(1, 0.25, true), 'step0')
+  assert.equal(footsteps(2, 0.49, true), undefined)
+  assert.equal(footsteps(2, 2, true), undefined)
+  assert.equal(footsteps(3, 2.2, false), undefined)
+  assert.equal(footsteps(3, 3, true), undefined)
+  assert.equal(footsteps(4, 3.25, true), 'step1')
 })

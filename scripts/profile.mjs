@@ -5,6 +5,8 @@ import { createServer } from 'vite'
 import { resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 
+const basement = process.env.PROFILE_GARAGE==='1'
+const newport = process.env.PROFILE_NEWPORT === '1'
 const mirrors = process.env.PROFILE_MIRRORS === '1'
 const gpu = process.env.PROFILE_GPU === '1'
 
@@ -36,7 +38,8 @@ const server = await createServer({
         renderer.info.autoReset = false
         let now = performance.now()
         window.measure = {
-          game, scene, renderer, Object3D: THREE.Object3D,
+          game, scene, renderer, basement: typeof garage === 'undefined' ? null : garage,
+          effects: typeof effects === 'undefined' ? null : effects, Object3D: THREE.Object3D,
           outside: typeof outdoorScene === 'undefined' ? null : outdoorScene,
           step(ms) { renderer.info.reset(); draw(now += ms) }
         }
@@ -50,7 +53,17 @@ const browser = await chromium.launch({
   channel: gpu && !process.env.CHROMIUM_PATH ? 'chrome' : undefined,
   args: gpu ? [] : ['--enable-unsafe-swiftshader'],
 })
-const views = mirrors ? {
+const views = basement ? {
+  bay:null, side:[-1.94,-1.42,-1.57,-.3], liftgate:[0,-6.7,Math.PI,-.24],
+  lobby:[-2.65,2,Math.PI,-.12],
+} : newport ? {
+  desk: null,
+  window: [-1.48, .74, .2, -.18],
+  hammock: [1.66, 1.12, .42, -.09],
+  residences: [-1.62, .55, .62, -.10],
+  promenade: [-1.55, .52, .25, -.66],
+  plaza: [1.85, .50, -.05, -.88],
+} : mirrors ? {
   vanity: [6.12, 5.87, -Math.PI / 2, 0],
   corner: [6.12, 5.87, -1.11, .26],
   basin: [6.31, 5.88, -1.61, -.47],
@@ -90,12 +103,16 @@ try {
       localStorage.setItem('simulation:sound', 'off')
       localStorage.setItem('simulation:newport-weather:v1', JSON.stringify({ current, at: Date.now() }))
     }, forecast)
-    await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded' })
+    const url = new URL(server.resolvedUrls.local[0])
+    if (process.env.PROFILE_QUALITY) url.searchParams.set('quality',process.env.PROFILE_QUALITY)
+    if (basement) url.searchParams.set('view','garage')
+    await page.goto(url.href, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => window.measure, null, { timeout: 45000 })
+    if (basement) await page.waitForFunction(()=>window.measure.basement.active)
     // Exclude the independently timed iframe handoff from pixel comparisons.
     if (process.env.PROFILE_SHOTS) await page.addStyleTag({ content: '#monitor { visibility: hidden !important }' })
     for (const [name, pose] of Object.entries(views)) {
-      if (name === (mirrors ? 'vanity' : 'lounge')) await page.keyboard.press('f')
+      if (name === (newport ? 'window' : mirrors ? 'vanity' : 'lounge')) await page.keyboard.press('f')
       const report = await page.evaluate(async ({ pose, detail, gpu, mirrors }) => {
         const { game, renderer, scene, outside, step } = window.measure
         if (pose) {
@@ -121,6 +138,7 @@ try {
           }
         }
         if (detail) {
+          window.measure.basement?.scene?.traverse(record)
           scene.traverse(record)
           outside?.traverse(record)
         }
@@ -198,6 +216,16 @@ try {
           top: detail ? draws.sort((a, b) => b[1] - a[1]).slice(0, 18) : undefined,
         }
       }, { pose, detail: !!process.env.PROFILE_DETAIL, gpu, mirrors })
+      if (process.env.PROFILE_MEMORY) {
+        report.storage = await page.evaluate(async () => {
+          const {scene, outside, effects} = window.measure
+          const {resources} = await import('/src/performance.js')
+          const {geometry, textures} = resources([scene, outside, window.measure.basement?.scene].filter(Boolean))
+          const post = effects?.bytes() || 0
+          const mib = n => Number((n / 1048576).toFixed(2))
+          return {geometry:mib(geometry), textures:mib(textures), post:mib(post), total:mib(geometry+textures+post)}
+        })
+      }
       console.log(JSON.stringify({ device, name, ...report }))
       if (process.env.PROFILE_SHOTS) await page.screenshot({ path: process.env.PROFILE_SHOTS + '-' + device + '-' + name + '.png', scale: 'css' })
     }

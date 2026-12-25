@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { installBounce } from './bounce.js'
 import { bed, bedside } from './bedroomLayout.js'
 
 export function lightApartment(scene, renderer, compact, fixtures) {
@@ -23,7 +24,9 @@ export function lightApartment(scene, renderer, compact, fixtures) {
   sun.shadow.bias = -0.00024
   const structure = scene.getObjectByName('Apartment')
   structure.castShadow = true
-  const bounce = new THREE.DirectionalLight(0xffdcc6, 0.78)
+  // A broad diffuse return from the back wall avoids a second, false sun
+  // reflection at grazing angles on the granite and varnished floor.
+  const bounce = new THREE.HemisphereLight(0xffdcc6, 0, 0.44)
   bounce.position.set(-2, 2, 5)
   scene.add(bounce)
   const monitor = new THREE.PointLight(0x9eb5ff, 0.18, 1.5, 1.8)
@@ -41,6 +44,7 @@ export function lightApartment(scene, renderer, compact, fixtures) {
   const moonlight = new THREE.Color(0x80aaff)
   const floor = scene.getObjectByName('Walnut floor').material
   const spill = installRoomLight(structure, floor)
+  const indirect = installBounce(scene)
   let revision = -1
   return function update({ day, night, clouds, fog, rain, snow }) {
     // The static shadow map already projects the desk and individual window
@@ -51,11 +55,11 @@ export function lightApartment(scene, renderer, compact, fixtures) {
       spill.set(+fixtures.isOn('reading'), +fixtures.isOn('bedLeft'), +fixtures.isOn('bedRight'))
     }
     sun.color.copy(sunset).lerp(daylight, day).lerp(moonlight, night)
+    indirect(sun.color,day,night,overcast,fixtures)
     sun.intensity = (2.32 - 1.92 * night) * (1 - 0.92 * overcast)
-    floor.specular.copy(sun.color).multiplyScalar(0.046 + 0.021 * night)
     ambient.color.setRGB(1 - night * 0.65, 0.82 + 0.14 * day - 0.41 * night, 0.68 + day * 0.32 + 0.21 * night)
     ambient.intensity = 1.92 - 0.76 * night + 0.13 * overcast
-    bounce.intensity = 0.70 + 0.16 * night
+    bounce.intensity = 0.4 + 0.09 * night
     monitor.intensity = 0.2 + 0.39 * night
     kitchen.intensity = fixtures.isOn('kitchen') ? 1.12 + 2.1 * night + 0.65 * overcast : 0
   }

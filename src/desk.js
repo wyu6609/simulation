@@ -6,6 +6,7 @@ import { texture } from './displays.js'
 import { hammocks, hammockPost } from './hammocks.js'
 import { addMacBook } from './macbook.js'
 import { addGamingPC } from './pc.js'
+import { createDeskPower } from './deskPower.js'
 import { reduceMotion } from './settings.js'
 import { deskChair } from './navigation.js'
 
@@ -197,8 +198,27 @@ function balcony(b) {
   b.box(p, 0, 0.07, 0, 6.8, 0.14, 0.19, 0xc99d86)
   b.box(p, 0, 0.152, 0, 6.8, 0.028, 0.26, 0xf0c8aa)
   b.box(p, 0, 2.78, 0.067, 6.8, 0.125, 0.16, 0xf0c3a2)
-  // Blinds gathered high above the window.
-  for (let i = 0; i < 7; i++) b.box(p, 0, 2.704 - i * 0.019, 0.092, 6.75, 0.01, 0.084, 0xe5ac8b)
+  // Cambered aluminium slats gathered inside the existing headrail.
+  // Keep the seven identical profiles in one narrow, cullable draw.
+  const slat = new THREE.BoxGeometry(6.75, .005, .074, 1, 1, 3)
+  const corners = slat.attributes.position
+  for (let i = 0; i < corners.count; i++) {
+    const u = corners.getZ(i) / .037
+    corners.setY(i, corners.getY(i) + .003 - .005 * u * u - .002 * u)
+  }
+  slat.computeVertexNormals()
+  const blinds = new THREE.InstancedMesh(slat, new THREE.MeshLambertMaterial({color: 0xe5b599}), 7)
+  blinds.name = 'Gathered window blinds'
+  for (let i = 0; i < blinds.count; i++) {
+    blinds.setMatrixAt(i, new THREE.Matrix4().makeTranslation(0, 2.704 - i * .019, .098))
+    blinds.setColorAt(i, new THREE.Color().setScalar(.78 + .036 * i))
+  }
+  blinds.castShadow = blinds.receiveShadow = true
+  p.add(blinds)
+  b.box(p, 0, 2.576, .098, 6.75, .014, .082, 0xc48e73)
+  for (const x of [-2.82, -.91, .91, 2.82]) {
+    b.box(p, x, 2.654, .14, .009, .141, .005, 0xd6ab86)
+  }
   for (const x of [-3.24, -3.11, 3.11, 3.24]) {
     for (let i = 0; i < 7; i++) {
       const offset = Math.sin(i * 0.56) * 0.034
@@ -284,11 +304,12 @@ function monitorArm(b, display, anchorX, bendX, bendY, port, trackY) {
   )
 }
 
-function monitors(b, maps, [mainPort, leftPort]) {
+function monitors(b, maps, [mainPort, leftPort], powerPort) {
   const primary = b.group(0.015, 1.114, 0.473)
   const left = b.group(-0.625, 1.156, 0.638, 0.49)
   monitorArm(b, primary, 0.22, -0.09, 0.887, mainPort, 0.641)
   monitorArm(b, left, -0.389, -0.651, 0.919, leftPort, 0.624)
+  createDeskPower(b, powerPort, primary, left)
   const clips = b.group(0, 0, 0)
   for (const x of [-0.135, 0.102, 0.407, 0.531]) {
     b.box(clips, x, 0.659, 0.201, 0.018, 0.094, 0.007, 0x191924)
@@ -447,7 +468,7 @@ function mechanicalKeyboard(b, p) {
   }
 }
 
-function peripherals(b) {
+function peripherals(b, speakerPorts) {
   const p = b.group(0, 0.76, 0)
   b.box(p, 0.006, 0.003, 0.796, 0.963, 0.006, 0.412, 0x433e5a, 0.002)
   const mat = texture(1024, 432, (ctx, w, h) => {
@@ -512,8 +533,9 @@ function peripherals(b) {
   }
   b.box(cup, 0, 0.071, 0.063, 0.019, 0.005, 0.003, 0x442238)
   // Aim both speakers at the chair, with the left behind the portrait panel.
-  speaker(b, p, -0.908, 0.346, 0.6)
-  speaker(b, p, 0.552, 0.426, -0.32)
+  const left = speaker(b, p, -0.908, 0.346, 0.6)
+  const right = speaker(b, p, 0.552, 0.426, -0.32)
+  speakerWiring(b, left, right, speakerPorts)
   return { accessories: p, updateKeys }
 }
 
@@ -530,6 +552,56 @@ function speaker(b, p, x, z, yaw) {
     b.cyl(spk, 0, y, 0.076, r * 0.46, r * 0.38, 0.01, 0x1b1925).rotation.x = Math.PI / 2
   }
   b.cyl(spk, 0.047, 0.018, 0.065, 0.002, 0.002, 0.003, 0x9efcff, 8, true).rotation.x = Math.PI / 2
+  return spk
+}
+
+function speakerWiring(b, left, right, ports) {
+  const rack = b.group(0, 0, 0)
+  const jacket = 0x171925, clip = 0x46495a
+  // The right cabinet houses the amplifier. Measure each molded plug in
+  // cabinet space, then follow its actual exit direction into the bend.
+  function plug(spk, x, ring) {
+    b.cyl(spk, x, .032, -.067, .007, .007, .005, ring, 10).rotation.x = Math.PI / 2
+    b.cyl(spk, x, .032, -.076, .0058, .0058, .013, jacket, 8).rotation.x = Math.PI / 2
+    b.cyl(spk, x, .032, -.087, .004, .004, .009, clip, 8).rotation.x = Math.PI / 2
+    const at = z => spk.localToWorld(new THREE.Vector3(x, .032, z)).toArray()
+    return [at(-.091), at(-.107)]
+  }
+  // Link the left satellite on its own track below the display leads.
+  // Use a straight section between bends rather than tessellating 1.3 m
+  // of taut wire. The retainers share the display clip mounting strips.
+  const y = .598, z = .192
+  const start = -.84, end = .452
+  b.cyl(rack, (start+end)/2, y, z, .003, .003, end-start, jacket, 6).rotation.z = Math.PI / 2
+  for (const x of [-.755, -.516, -.135, .102, .407]) {
+    const top = x < -.4 ? .704 : .612
+    b.box(rack, x, (top+y)/2, .201, .018, top-y, .007, jacket)
+    b.box(rack, x, y, z, .019, .014, .014, clip)
+  }
+  for (const [spk, jack, x, sign, join] of [
+    [left, .027, -.948, 1, start], [right, -.033, .542, -1, end],
+  ]) {
+    b.pipe(rack, jacket, .003, ...plug(spk, jack, 0xd7dce7),
+      [x, .766, .203], [x, .759, .17], [x, .737, .155],
+      [x, .644, .155], [x+sign*.013, .611, .174],
+      [x+sign*.045, y, z], [join, y, z])
+  }
+  // Power and signal drop as a parallel pair behind the desktop. They
+  // split below the last tie, clear of the GPU plugs and power strip.
+  for (const [port, jack, offset, color] of [
+    [ports.line, .005, -.006, 0x8bc85c], [ports.usb, .031, .006, 0x88889a],
+  ]) {
+    const x = .622+offset
+    b.pipe(rack, jacket, .0025, ...plug(right, jack, color),
+      [x, .764, .236], [x, .763, .193], [x, .754, .168],
+      [x, .727, .155], [x, .686, .155], [x, .472, .155], [x, port.y+.077, .16],
+      [x+.01, port.y+.035, .199], [port.x-.009, port.y+.004, .35],
+      [port.x, port.y, port.z-.034], port.toArray())
+  }
+  b.box(rack, .622, .724, .17, .024, .014, .02, jacket)
+  for (const height of [.724, .574, .438]) {
+    b.box(rack, .622, height, .155, .022, .012, .01, clip)
+  }
 }
 
 function sling(b, bed, canvas, shade) {
@@ -676,10 +748,10 @@ export function createDesk(scene, maps) {
   })
   const heightLabel = b.label(scene, 0.702, 0.696, 1.025, 0.169, 0.026, ctrl)
   b.zone('Gaming PC')
-  const { displayPorts, updateFans, glass } = addGamingPC(b)
+  const { displayPorts, speakerPorts, powerPort, updateFans, glass } = addGamingPC(b)
   b.zone('Desk')
-  const { screen, portrait } = monitors(b, maps, displayPorts)
-  const { accessories, updateKeys } = peripherals(b)
+  const { screen, portrait } = monitors(b, maps, displayPorts, powerPort)
+  const { accessories, updateKeys } = peripherals(b, speakerPorts)
   b.zone('Desk hammocks')
   hammockMount(b)
   b.zone('MacBook')

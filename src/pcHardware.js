@@ -117,6 +117,48 @@ function cooler({ box, disc, put }) {
   }
 }
 
+// The SFX-L case is 130 × 125 × 63.5 mm. Its fan draws from the perforated
+// floor on 4 mm isolators, leaving 15 mm below the card's intake.
+function powerSupply({ box, disc, put, wire }) {
+  for (const x of [-202,-93]) box(x,62,55,12,4,106,shadow)
+  box(-148,95.75,55,130,63.5,125,graphite,2.6)
+  box(-148,95.75,117.9,123,55,.8,black)
+  for (const x of [-206,-90]) {
+    for (const y of [72,119]) disc(x,y,118.9,2.1,1.2,steel,6)
+  }
+  for (let i=0;i<5;i++) {
+    box(-195+i*4.8,96,118.9,2.6,25,1.2,i===4 ? 0xebb96f : steel).rotation.z = -.34
+  }
+  // Stencil on the side panel. Reuse the case draw and its lighting, with
+  // no new texture, alpha pass or animated light for the wattage badge.
+  const segments = [
+    [0,9,10,2.6],[5,4.5,2.6,8.4],[5,-4.5,2.6,8.4],[0,-9,10,2.6],
+    [-5,-4.5,2.6,8.4],[-5,4.5,2.6,8.4],[0,0,10,2.6],
+  ]
+  for (const [index,mask] of [0x7f,0x6d,0x3f].entries()) {
+    segments.forEach(([x,y,w,h],i) => {
+      if (mask & (1<<i)) box(-160+index*16+x,97+y,118.7,w,h,.8,0xd4dae1)
+    })
+  }
+  const w = new THREE.Shape()
+  w.moveTo(-8,6).lineTo(-5,6).lineTo(-3.6,-2).lineTo(-1,6)
+    .lineTo(1,6).lineTo(3.6,-2).lineTo(5,6).lineTo(8,6)
+    .lineTo(5,-6).lineTo(2,-6).lineTo(0,1).lineTo(-2,-6).lineTo(-5,-6)
+  put(new THREE.ShapeGeometry(w),0xf0c788,-110,93,118.75)
+  box(-134,81,118.7,69,1.4,.8,steel)
+  // The two sleeved board harnesses disappear through a rubber-lined
+  // opening into the space behind the motherboard tray.
+  box(58,93,-70,32,46,2,shadow)
+  for (const y of [83,103]) {
+    box(-81,y,11,4,17,34,black)
+    box(-74,y,11,10,13,31,steel)
+    wire(carbon,6,[-70,y,11],[-28,y,11],[24,y,9],[55,y,-7],[58,y,-70])
+    for (const x of [-38,12]) box(x,y,11,6,14,15,graphite)
+  }
+  box(-81,94,72,4,18,37,black)
+  box(-74,94,72,10,14,34,steel)
+}
+
 function graphicsCard({ box, cylinder, wire }) {
   // Expansion slot, metal bracket and the short connections to the two
   // display ports on the rear of the chassis.
@@ -167,19 +209,20 @@ function graphicsCard({ box, cylinder, wire }) {
     }
   }
 
-  // Individually sleeved leads loop down the glass side of the card.
-  // Two cable combs keep the bend parallel through the lower grommet.
+  // Turn the individually sleeved leads through a quarter twist between
+  // the card's top latch and the modular socket on the end of the PSU.
   box(-31, 194, 96, 36, 17, 16, black)
   box(-31, 204, 99, 17, 3, 13, graphite)
   for (let i = 0; i < 8; i++) {
     const x = -45 + i * 4
-    wire(i % 3 ? carbon : graphite, 1.95, [x, 194, 102], [x, 194, 115],
-      [x, 182, 128], [x + 3, 154, 129], [x + 9, 106, 118],
-      [x + 13, 77, 87], [x + 13, 60, 83])
+    const z = 58 + i*4
+    wire(i % 3 ? carbon : graphite, 1.75, [x,194,102], [x,194,115],
+      [x,182,128], [x+3,154,129], [x+9,115,120],
+      [x+10,98,88+i*3], [-50,94,z], [-70,94,z])
   }
   box(-28, 154, 129, 35, 5, 6, black)
-  box(-22, 106, 118, 35, 5, 6, black).rotation.x = 0.49
-  box(-18, 61, 83, 47, 3, 17, shadow)
+  box(-22,115,120,35,5,6,black).rotation.x = 0.49
+  box(-61,94,72,5,6,34,black)
 }
 
 export function addHardware(b, pc) {
@@ -196,5 +239,6 @@ export function addHardware(b, pc) {
   }
   board(draw)
   cooler(draw)
+  powerSupply(draw)
   graphicsCard(draw)
 }

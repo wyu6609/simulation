@@ -89,3 +89,38 @@ test('keyboard legends keep full resolution in one channel and use it for alpha'
   material.onBeforeCompile(shader)
   assert.match(shader.fragmentShader, /texture2D\(alphaMap, vAlphaMapUv\)\.r/)
 })
+
+test('speaker leads clear the desktop and reach separate rear ports above the graphics cable', () => {
+  const { scene } = buildDesk()
+  const desk = scene.getObjectByName('Desk')
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0,0,1))
+  function crosses(x,y,z,spread=.008) {
+    ray.ray.origin.set(x,y,z).addScaledVector(ray.ray.direction,-spread)
+    assert.ok(ray.intersectObject(desk,false).some(hit => hit.distance <= 2*spread), [x,y,z])
+  }
+  // Both satellite bends, the taut horizontal run and the paired drop.
+  for (const x of [-.948,.542]) crosses(x,.724,.155)
+  for (const x of [-.8,-.39,0,.22,.43]) crosses(x,.598,.192)
+  for (const x of [.616,.628]) crosses(x,.51,.155)
+  ray.ray.direction.set(0,-1,0)
+  crosses(.676,.278,.425)
+  crosses(.698,.332,.425)
+})
+
+test('the supply sits under the card, with the IEC lead plugged into its rear panel', () => {
+  const { scene, desk } = buildDesk()
+  const pc = scene.getObjectByName('Gaming PC')
+  const side = desk.glass.parent
+  const ray = new THREE.Raycaster(side.localToWorld(new THREE.Vector3(-.15,.098,.14)),
+    new THREE.Vector3(0,0,-1).transformDirection(side.matrixWorld))
+  const face = ray.intersectObject(pc,false)[0]
+  assert.ok(face && face.distance < .025)
+  ray.ray.origin.set(.615,.098,.418)
+  ray.ray.direction.set(0,0,1)
+  const connector = ray.intersectObject(pc,false)[0]
+  assert.ok(connector && Math.abs(connector.point.z-.45) < .001)
+  ray.ray.origin.set(.615,.13,.43)
+  ray.ray.direction.set(0,-1,0)
+  const cable = ray.intersectObject(scene.getObjectByName('Desk'),false)[0]
+  assert.ok(cable && cable.distance < .04)
+})

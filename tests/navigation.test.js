@@ -350,7 +350,7 @@ test('the exit is confined to the front-door area and clears on departure', () =
   assert.equal(atFrontDoor({ ...player, x: 3.1, z: 6.75 }), false) // kitchen
 })
 
-test('looking at the bathroom, the floor, or off the exit panel never offers Projects', () => {
+test('looking at the bathroom, the floor, or off the exit panel never offers the B1 garage', () => {
   const eye = { x: layout.exitX, z: layout.exitWall - 0.95, yaw: Math.PI, pitch: -0.25 }
   for (const yaw of [Math.PI, -Math.PI, 3 * Math.PI, Math.PI - 0.26]) {
     assert.ok(atFrontDoor({ ...eye, yaw }))

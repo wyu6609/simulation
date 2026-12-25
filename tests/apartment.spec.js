@@ -743,3 +743,83 @@ test.describe('high-density touch layouts', () => {
     }
   })
 })
+
+test('B1 opens from the apartment door and E restores the seated projection', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion:'reduce' })
+  await page.setViewportSize({width:720, height:450})
+  await waitForMonitor(page)
+  const monitor = page.locator('#monitor')
+  const projection = await monitor.evaluate(el => el.style.transform)
+  await page.keyboard.press('f')
+  await page.keyboard.press('r')
+  // Walk through the kitchen aisle until the laundry return stops the
+  // player. Use the sight lines, never a wall-clock delay, to turn and stop.
+  const advance = async (angle, target) => {
+    await page.mouse.move(65, 233)
+    await page.mouse.down()
+    await page.mouse.move(65 + 720 * angle / 3.8, 233)
+    await page.mouse.up()
+    await page.keyboard.down('w')
+    try {
+      await expect(target).toBeVisible(ready)
+    } finally {
+      await page.keyboard.up('w')
+    }
+  }
+  await advance(2.49, page.locator('#rest').filter({ hasText:'laundry closet' }))
+  await advance(.91, page.locator('#doorExit'))
+  await page.keyboard.press('f')
+  await expect(page.locator('#floor')).toHaveText('B1', ready)
+  await expect(page.locator('#pose')).toContainText('Return to Apartment Desk')
+  await expect(page.locator('#move')).toBeVisible()
+  await expect(page.locator('#doorExit')).toBeHidden()
+  await expect(page.locator('#zoom')).toBeHidden()
+  await expect(page.locator('#putDown')).toBeHidden()
+  await page.keyboard.press('e')
+  await expect(page.locator('#floor')).toHaveText('Floor 38')
+  await expect(page.locator('#pose')).toContainText('Stand up')
+  await expect(page.locator('#zoom')).toBeVisible()
+  await expect(page.locator('#move')).toBeHidden()
+  await expect(monitor).toBeVisible(ready)
+  await expect.poll(() => monitor.evaluate(el => el.style.transform)).toBe(projection)
+})
+
+test.describe('B1 touch', () => {
+  test.use({ viewport:{ width:390, height:844 }, hasTouch:true, isMobile:true, reducedMotion:'reduce' })
+  test('garage deep link, joystick and tap return work without covering other controls', async ({ page }) => {
+    const url = new URL(page.url())
+    url.searchParams.set('view','garage')
+    await page.goto(url.href, { waitUntil:'domcontentloaded' })
+    await expect(page.locator('#floor')).toHaveText('B1',ready)
+    const pose = page.locator('#pose')
+    await expect(pose).toHaveAccessibleName('Return to Apartment Desk')
+    const stick = await page.locator('#joy').boundingBox()
+    const button = await pose.boundingBox()
+    expect(button.x).toBeGreaterThan(stick.x + stick.width)
+    expect(button.x + button.width).toBeLessThan((await page.locator('#fullscreen').boundingBox()).x)
+    const before = await patch(page)
+    const cdp = await page.context().newCDPSession(page)
+    const finger = { id:1, x:stick.x+stick.width/2, y:stick.y+stick.height/2 }
+    const touch = (type,touchPoints) => cdp.send('Input.dispatchTouchEvent',{ type,touchPoints })
+    const thumbY = async () => {
+      const thumb = await page.locator('#joy span').boundingBox()
+      return thumb.y + thumb.height/2
+    }
+    await touch('touchStart',[finger])
+    try {
+      await touch('touchMove',[{ ...finger, y:finger.y-34 }])
+      await expect.poll(thumbY,ready).toBeLessThan(finger.y-15)
+      await expect.poll(() => patch(page),ready).not.toEqual(before)
+    } finally {
+      await touch('touchEnd',[])
+    }
+    // CDP can acknowledge touchEnd before the captured joystick pointer
+    // is released. Confirm the stick recentered before the next gesture.
+    await expect.poll(thumbY,ready).toBeCloseTo(finger.y,0)
+    await pose.tap()
+    await expect(page.locator('#floor')).toHaveText('Floor 38')
+    await expect(page.locator('#joy')).toBeHidden()
+    await expect(page.locator('#zoom')).toBeVisible()
+    expect(new URL(page.url()).searchParams.has('view')).toBe(false)
+  })
+})

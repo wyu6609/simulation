@@ -69,7 +69,7 @@ export function hudson(capture, sky, river) {
         vec2 flow = vec2(drift*2.,time*.00092);
         vec2 swell = texture2D(noiseMap, p*.00022 - flow*.53).rg - .5;
         vec2 chop = texture2D(noiseMap, p*.00096 + flow).gr - .5;
-        vec2 detail = texture2D(noiseMap, p*vec2(.0024,.0046) - flow*2. + swell*.02).rg - .5;
+        vec2 detail = texture2D(noiseMap, p*vec2(.0024,.0068) - flow*2. + swell*.02).rg - .5;
         vec2 slope = (swell*.23 + chop*.68 + detail*.88) * (.71+rough*.9);
         slope.y += .08*sin(dot(p,vec2(.046,.13))+time*.82);
         vec4 clip = projector * vec4(point,1.);
@@ -77,10 +77,14 @@ export function hudson(capture, sky, river) {
         float edge = 1. - smoothstep(.41,.5,abs(uv.x-.5));
         float nearWater = smoothstep(.08,.7,-ray.y);
         vec2 sampleUV = uv + slope * vec2(.007,.165+nearWater*.45);
-        vec3 base = vec3(.028,.109,.196)*phase.x + vec3(.018,.033,.096)*phase.y
+        vec3 base = vec3(.053,.128,.174)*phase.x + vec3(.053,.059,.098)*phase.y
                   + vec3(.002,.009,.032)*phase.z;
         vec3 horizon = mix(vec3(.47,.68,.85),vec3(.72,.47,.5),phase.y);
         horizon = mix(horizon,vec3(.047,.077,.17),phase.z);
+        // Grey daylight reflected by a low cloud ceiling desaturates
+        // the water, while a passing squall darkens the open channel.
+        base = mix(base,vec3(.185,.206,.219),gloom*phase.x*(1.-.68*rain));
+        horizon = mix(horizon,vec3(.71,.73,.74),gloom*phase.x);
         float fresnel = pow(max(0.,1.+ray.y+.16*slope.y),4.);
         vec3 water = mix(base,horizon,.19*fresnel);
         // Leave the ripples and surface lighting intact outside the
@@ -89,7 +93,7 @@ export function hudson(capture, sky, river) {
         float visible = edge * (1.-smoothstep(.88,1.,sampleUV.y)) * (1.-.9*fog);
         if (visible > 0.) {
           vec4 city = textureLod(reflected, clamp(sampleUV,0.,1.), .52+rough+nearWater);
-          water = mix(water,city.rgb,visible*city.a*(.32+.5*fresnel));
+          water = mix(water,city.rgb,visible*city.a*(.21+.43*fresnel+.14*phase.z));
         }
         // The second tap stretches highlights only in the distance.
         if (edge > 0. && nearWater < 1.) {
@@ -98,10 +102,31 @@ export function hudson(capture, sky, river) {
           water += trail.rgb * shine * edge * (1.-nearWater) * (.46+1.1*phase.z)
                  * smoothstep(-.13,.37,slope.y)*(1.-gloom*.84);
         }
-        water *= max(.36,1.+.56*slope.y+.24*detail.y);
+        water *= max(.46,1.+.34*slope.y+.21*detail.y);
+        float crest = max(0.,detail.y+slope.y*.51);
+        water += vec3(.82,.89,.93) * smoothstep(.43,.71,crest) * (.11*phase.x+.039*phase.y);
+        water += vec3(.74,.53,.31)*phase.y*fresnel*.21*(1.-gloom*.63);
         // Raised rain roughness scatters shore light over many short crests.
         water += (.007+.02*rain)*smoothstep(.35,.60,detail.x+chop.y*.45);
         water += .015*vec3(.25,.74,1.)*phase.z*(1.-nearWater);
+        // Shore contact follows the promenade, playground and both
+        // reaches of the pier, including its rounded outer corners.
+        vec2 bank = vec2(point.x,-point.z);
+        if (bank.y < 220.) {
+          float shore = min(bank.y-132.,length(max(vec2(0.),bank-vec2(-43.,208.))));
+          float play = length(max(vec2(0.),abs(bank-vec2(-23.,141.5))-vec2(10.,9.5)));
+          float deck = length(max(vec2(0.),abs(bank-vec2(0.,170.))-vec2(13.,38.)));
+          vec2 outer = max(vec2(0.),abs(bank-vec2(28.,196.5))-vec2(22.,5.5));
+          float pier = min(deck,length(outer)-6.);
+          float slip = length(max(vec2(0.),abs(bank-vec2(59.,155.))-vec2(25.,5.)));
+          float ramp = length(max(vec2(0.),abs(bank-vec2(41.,141.))-vec2(5.,9.)));
+          pier = min(pier,min(slip,ramp));
+          float shoreDist = min(min(shore,play),pier);
+          water *= .52+.48*smoothstep(.1,5.5,shoreDist+.85*detail.y);
+          float lights = pow(max(0.,cos(bank.y*.3927-.8+detail.x)),6.);
+          water += vec3(.14,.061,.013)*phase.z*lights*(1.-smoothstep(0.,9.,pier))
+                 * smoothstep(.04,.34,crest+.2*detail.x);
+        }
         float sun = abs(ray.x - sin(bearing) + slope.x*.13);
         water += vec3(1.,.81,.57)*exp(-sun*18.)*smoothstep(.18,.5,slope.y)
                * (.05+.65*phase.y)*(1.-gloom);

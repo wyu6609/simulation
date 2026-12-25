@@ -1,0 +1,16 @@
+Pearl Garage | Hybrid sound
+
+Toyota Prius C field recordings by buddhafish, edited for this simulation.
+The 2.5 L idle is a sound design simulation.
+All four originals are offered under CC0 1.0.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+https://freesound.org/people/buddhafish/sounds/327708/  System ready
+https://freesound.org/people/buddhafish/sounds/327703/  Motor spin-up and engine pickup
+https://freesound.org/people/buddhafish/sounds/327701/  Idle segments and automatic engine stop
+https://freesound.org/people/buddhafish/sounds/327702/  Near-stop mechanical texture
+
+The idle blends filtered, overlapping field recording excerpts with synthesized
+four-cylinder firing harmonics, intake noise and mechanical pulses. The cadence is
+about 1,110 rpm, using the RAV4 Hybrid warm inspection-mode speed as a reference.
+Engine start and idle share a 220 ms crossfade. The timing of engine cycles is simulated.
