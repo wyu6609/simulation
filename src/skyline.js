@@ -15,6 +15,10 @@ const RIVER = -(2 + 37 * 3.2)
 const SUN = 0.308
 const TAU = 2 * Math.PI
 const ISLAND = 1230
+const BUILDING_SCALE = 1.25
+// The original city artwork spans 4096 x 256 pixels before transparent
+// rows are cropped. Project it at the same scale in the river and the sky.
+const BAND_HEIGHT_PER_RADIUS = (TAU / 16) * BUILDING_SCALE
 
 function bitmap(width, height) {
   const canvas = document.createElement('canvas')
@@ -63,6 +67,7 @@ function hudson(reflection, sky) {
         crop: { value: 256 / reflection.image.height },
         ...sky,
         radius: { value: ISLAND },
+        bandHeight: { value: ISLAND * BAND_HEIGHT_PER_RADIUS },
       },
       vertexShader: `
         varying vec3 point;
@@ -75,6 +80,7 @@ function hudson(reflection, sky) {
         varying vec3 point;
         uniform sampler2D city;
         uniform float radius;
+        uniform float bandHeight;
         uniform float crop;
         ${cityShader}
         float hash(vec2 p) {
@@ -100,7 +106,7 @@ function hudson(reflection, sky) {
           vec3 nearWater = tint(vec3(.13,.46,.69),vec3(.28,.34,.60),vec3(.045,.08,.21));
           vec3 water = mix(farWater, nearWater, light);
           vec2 uv = vec2(.5 + angle/6.2831853 + (wave-.5)*.004,
-            (slope + ray.y/radius) * 2.54648 + (wave-.5)*.064);
+            (slope * radius + ray.y) / bandHeight + (wave-.5)*.064);
           vec4 building = texture2D(city, clamp(uv * vec2(1., crop), 0., 1.));
           vec3 reflected = facade(building.rgb, angle, .5);
           water = mix(water, reflected, (.59 - phase.z*.04) * building.a);
@@ -155,7 +161,7 @@ function highRise(random, x, depth, stories) {
   }
   const map = pixels(ctx)
   const group = new THREE.Group()
-  const h = stories * 3.2
+  const h = stories * 3.2 * BUILDING_SCALE
   const walls = new THREE.BoxGeometry(25, h, 24)
   const sunlit = new THREE.Color(warm ? '#ffa87b' : '#b698ca')
   const colors = new Float32Array(walls.attributes.position.count * 3).fill(1)
@@ -246,15 +252,16 @@ function shore(random, buildings) {
     for (let i = 0; i < 11; i++) {
       const x = sign * (30 + i * 21)
       const floors = 3 + Math.floor(random() * 9)
-      const roof = RIVER + 2 + floors * 3
-      block('#645279', x, 1, 19, 21, 2 + floors * 3)
+      const floorHeight = 3 * BUILDING_SCALE
+      const roof = ground + floors * floorHeight
+      block('#645279', x, 1, 19, 21, roof - RIVER)
       block('#916680', x, 1, 20, 22, 0.6, roof)
       block('#524667', x, 1, 7, 8, 3, roof + 0.6)
       for (let floor = 0; floor < floors; floor++) {
-        const floorY = RIVER + 3 + floor * 3
+        const floorY = ground + 1 + floor * floorHeight
         block('#cb8781', x, 1, 19.2, 21.2, 0.3, floorY - 0.8)
         for (let j = 0; j < 6; j++) {
-          block(random() < 0.21 ? '#ffb370' : '#38355b', x - sign * 9.5, -7 + j * 3, 0.3, 2, 1.7, floorY)
+          block(random() < 0.21 ? '#ffb370' : '#38355b', x - sign * 9.5, -7 + j * 3, 0.3, 2, 1.7 * BUILDING_SCALE, floorY)
         }
       }
     }
@@ -291,7 +298,7 @@ function shore(random, buildings) {
     }
     for (let i = 0; i < 8; i++) {
       const x = sign * (109 + i * 22),
-        h = 20 + random() * 36
+        h = (20 + random() * 36) * BUILDING_SCALE
       block('#59496b', x, -56, 18, 32, h)
       block('#825b7d', x, -56, 20, 33, 1, RIVER + h)
       if (i < 4) {
@@ -408,7 +415,7 @@ export function createSkyline(scene, [cloudsImage, ...islands]) {
   dome.renderOrder = 5
   scene.add(dome)
   const layers = [1725, ISLAND, 980].map((radius, layer) => {
-    const height = (TAU * radius) / 16
+    const height = radius * BAND_HEIGHT_PER_RADIUS
     const map = pixels(islands[layer])
     // Preserve single-pixel windows instead of blending them into the facade.
     map.minFilter = THREE.NearestFilter
