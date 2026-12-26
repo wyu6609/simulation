@@ -2,6 +2,31 @@ import { test, expect } from '@playwright/test'
 
 test.use({ viewport:{ width:390, height:844 }, hasTouch:true, isMobile:true, reducedMotion:'reduce' })
 
+test('a browser with WebGL 2 but no usable context gets graphics guidance', async ({ page, baseURL }) => {
+  await page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (type,...args) {
+      return type==='webgl2' ? null : get.call(this,type,...args)
+    }
+  })
+  await page.goto(baseURL)
+  await expect(page.locator('#loadingStage')).toContainText('WebGL 2 could not start')
+  await expect(page.getByRole('progressbar')).toBeHidden()
+})
+
+test('unrelated startup errors report the failed stage without blaming WebGL', async ({ page, baseURL }) => {
+  await page.addInitScript(() => {
+    const match = window.matchMedia.bind(window)
+    window.matchMedia = query => {
+      if (query==='(any-pointer: coarse)') throw Error('Simulated device detection failure')
+      return match(query)
+    }
+  })
+  await page.goto(baseURL)
+  await expect(page.locator('#loadingStage')).toContainText('Stopped at “Starting the apartment”')
+  await expect(page.getByRole('progressbar')).toBeHidden()
+})
+
 test('phone recovers WebGL in B1 and at the desk without losing the active room or quality', async ({ page, baseURL }) => {
   const errors = []
   page.on('pageerror',error => errors.push(error.message))

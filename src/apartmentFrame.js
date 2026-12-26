@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { deskView } from './player/deskView.js'
 import { prepareTransforms } from './sceneTransforms.js'
 import { createWeather } from './weather.js'
 import { createPrecipitation } from './precipitation.js'
@@ -59,7 +60,12 @@ export function createApartmentFrame({
   pets, desk, deskMask, textures, updateNetwork, stationFlow, environment, light, probe,
   mirror, cabinet, sound, effects, quality, touch,
 }) {
-  const beginTransforms = prepareTransforms(scene, visibility.afterPose)
+  const gaze = new THREE.Vector3()
+  let seatedBody, trimBody = false
+  const beginTransforms = prepareTransforms(scene, () => {
+    visibility.afterPose()
+    if (trimBody) seatedBody.apply(camera)
+  })
   let time = 0
   function renderApartment(eye) {
     if (exterior.visible) renderWindow(eye)
@@ -79,7 +85,10 @@ export function createApartmentFrame({
     time = seconds
     const low = quality.tier <= 1
     const balanced = touch && quality.tier === 2
-    pets.update(time, dt, camera.position, low, balanced)
+    const atDesk = touch && quality.tier === 0 && !game.state.walking && !game.state.inspectingPC
+    const deskGaze = atDesk ? gaze.set(0,0,-1).applyQuaternion(camera.quaternion) : null
+    pets.update(time, dt, camera.position, low, balanced, deskGaze)
+    exterior.userData.atDesk = atDesk
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
     updateNetwork(time)
     desk.update(time, quality.tier===0)
@@ -107,6 +116,14 @@ export function createApartmentFrame({
     // the first live pass and step the gait exactly once across all views.
     if (!playerPosed) player(camera, game.state, time, dt, scene, true)
     deskMask.visible = !game.state.walking && desk.screen.parent.visible && desk.portrait.parent.visible
-    effects.draw(camera,renderApartment)
+    if (!atDesk) return effects.draw(camera,renderApartment)
+    seatedBody ??= deskView(scene.getObjectByName('Player'))
+    trimBody = true
+    try {
+      effects.draw(camera,renderApartment)
+    } finally {
+      trimBody = false
+      seatedBody.restore()
+    }
   }
 }

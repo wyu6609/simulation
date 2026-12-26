@@ -5,6 +5,7 @@ const status = document.getElementById('loadingStage')
 const amount = document.getElementById('loadingPercent')
 const bar = hud.querySelector('[role="progressbar"]')
 let hide
+let failed = false
 
 function show(label) {
   clearTimeout(hide)
@@ -20,6 +21,7 @@ function report(percent) {
 }
 
 function step(label, percent) {
+  if (failed) return
   show(label)
   bar.hidden = false
   report(percent)
@@ -27,6 +29,11 @@ function step(label, percent) {
 
 export const loading = {
   step,
+  startupFailed() {
+    // Other asset loaders may still report progress after a startup error.
+    failed = true
+    this.error(`Stopped at “${status.textContent}”. Reload or open the portfolio above.`)
+  },
   // Paint before expensive synchronous work without sleeping through a
   // second animation frame. No timer drives the progress itself.
   async stage(label, percent) {

@@ -722,7 +722,7 @@ function chairSeat(b) {
   b.box(back, 0, -0.125, 0.044, 0.415, 0.065, 0.043, 0x15162a, 0.015)
 }
 
-export function createDesk(scene, maps) {
+export function createDesk(scene, maps, touch = false) {
   const contact = texture(64, 64, (ctx) => {
     const g = ctx.createRadialGradient(32, 32, 3, 32, 32, 32)
     g.addColorStop(0, '#100921bc')
@@ -777,6 +777,7 @@ export function createDesk(scene, maps) {
   seat.position.set(deskChair.x, 0, deskChair.z)
   scene.add(seat)
   return {
+    touch,
     screen,
     glass,
     portrait,

@@ -6,13 +6,14 @@ import { createServer } from 'vite'
 import { resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 
+const stress = process.env.PROFILE_STRESS==='1'
 const reloads = Number(process.env.PROFILE_RELOADS || 0)
 const realtime = process.env.PROFILE_REALTIME==='1'
 const walking = process.env.PROFILE_WALK==='1'
 const guard = process.env.PROFILE_GUARD==='1'
 const trips = guard || process.env.PROFILE_TRIPS==='1'
-const deviceFilter = process.env.PROFILE_DEVICE || (guard || realtime ? 'phone' : '')
-const quality = process.env.PROFILE_QUALITY || (guard ? 'medium' : '')
+const deviceFilter = process.env.PROFILE_DEVICE || (guard || realtime || stress ? 'phone' : '')
+const quality = process.env.PROFILE_QUALITY || (guard ? 'medium' : stress ? 'ultra-low' : '')
 const basement = process.env.PROFILE_GARAGE==='1'
 const portrait = process.env.PROFILE_COMPANION === '1'
 const newport = process.env.PROFILE_NEWPORT === '1'
@@ -34,6 +35,8 @@ if (guard && (deviceFilter !== 'phone' || !['medium','ultra-low'].includes(quali
   throw Error('The render guard requires a phone starting in the apartment on Medium or Safe Mode')
 if (realtime && (deviceFilter!=='phone' || walking || trips || basement))
   throw Error('Use PROFILE_REALTIME alone on the phone starting in the apartment')
+if (stress && (deviceFilter!=='phone' || walking || trips || realtime || basement || reloads || gpu))
+  throw Error('Use PROFILE_STRESS alone on the phone starting in the apartment')
 const root = resolve(process.argv[2] || '.')
 const server = await createServer({
   root, logLevel: 'error',
@@ -44,7 +47,7 @@ const server = await createServer({
   plugins: [{
     name: 'render-workload',
     transform(code, id) {
-      if (trips && id.endsWith('/src/controls.js')) {
+      if ((trips || stress) && id.endsWith('/src/controls.js')) {
         return code.replace('async function enterGarage()', 'window.enterB1 = enterGarage; async function enterGarage()')
       }
       // The fixed-view profiler owns TIME_ELAPSED while it draws each pose.
@@ -77,7 +80,7 @@ const server = await createServer({
           game, scene, renderer, fridge:refrigerator, basement: typeof garage === 'undefined' ? null : garage,
           effects: typeof effects === 'undefined' ? null : effects, Object3D: THREE.Object3D,
           outside: typeof outdoorScene === 'undefined' ? null : outdoorScene,
-          step(ms) { renderer.info.reset(); ${walking || guard ? 'frames.wake(now);' : ''} draw(now += ms) }
+          step(ms) { renderer.info.reset(); ${walking || guard || stress ? 'frames.wake(now);' : ''} draw(now += ms) }
         }
       `)
     },
@@ -144,12 +147,14 @@ try {
     await page.route('https://api.open-meteo.com/**', route => route.fulfill({
       json: { current: forecast },
     }))
-    await page.route('https://www.yuwilliam.com/**', route => route.fulfill({
+    const stressTest = stress && await import('./stress.mjs')
+    if (stress && process.env.PROFILE_SITE) await stressTest.portfolio(page,process.env.PROFILE_SITE)
+    else await page.route('https://www.yuwilliam.com/**', route => route.fulfill({
       contentType: 'text/html', body: '<!doctype html><title>Profile</title>',
     }))
     // Preserve high-resolution performance.now() for CPU timings. A full
     // fake clock also intercepts RAF and timers during the live walk.
-    if (realtime || walking || reloads) await page.addInitScript(now => { Date.now = () => now }, Date.parse(clock))
+    if (realtime || walking || reloads || stress) await page.addInitScript(now => { if (window===top) Date.now = () => now }, Date.parse(clock))
     else await page.clock.setFixedTime(new Date(clock))
     // Wait for deferred buffer uploads before testing the memory plateau.
     // Preserve Chromium's actual scheduling and the original idle deadline.
@@ -173,7 +178,7 @@ try {
     if (quality) url.searchParams.set('quality',quality)
     if (basement) url.searchParams.set('view','garage')
     const throttle = Number(process.env.PROFILE_CPU || 1)
-    if (realtime) {
+    if (realtime || stress) {
       if (!Number.isFinite(throttle) || throttle < 1) throw Error('PROFILE_CPU must be at least 1')
       page.setDefaultTimeout(90000)
       const cdp = await page.context().newCDPSession(page)
@@ -181,6 +186,12 @@ try {
     }
     await page.goto(url.href, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => window.measure, null, { timeout: realtime ? 90000 : 45000 })
+    if (stress) {
+      await stressTest.compare(page,quality,throttle)
+      if (errors.length) throw Error(errors.join('\n'))
+      await page.close()
+      continue
+    }
     if (reloads) {
       for (let visit=0; visit<=reloads; visit++) {
         if (visit) {
@@ -299,13 +310,20 @@ try {
       // Run the door handler and E return on the same live renderer. A fresh
       // page each time would conceal retained GPU resources.
       const sample = async name => {
-        const data = await page.evaluate(frames => {
-          const {renderer, basement, step} = window.measure
-          for (let frame=0;frame<frames;frame++) step(1000/60)
+        const data = await page.evaluate(guard => {
+          const {renderer, basement, scene, step} = window.measure
+          for (let frame=0;frame<(guard ? 1 : 5);frame++) step(1000/60)
+          if (guard) {
+            const player = (basement.scene ?? scene).getObjectByName('Player')
+            const shoes = basement.scene ? 'Air Max' : 'sock'
+            for (const side of ['Left','Right']) {
+              if (!player?.getObjectByName(side+' '+shoes)) throw Error('Missing '+side+' '+shoes)
+            }
+          }
           const {render, memory, programs} = renderer.info
           return { b1:!!basement.scene, ...memory, programs:programs.length,
             calls:render.calls, triangles:render.triangles }
-        },guard ? 1 : 5)
+        },guard)
         data.downloads = downloads
         console.log(JSON.stringify({device,name,...data}))
         return data

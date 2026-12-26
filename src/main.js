@@ -48,11 +48,18 @@ async function start() {
   loading.step('Starting the apartment', 5)
   const sound = createSound()
   const touch = window.matchMedia('(any-pointer: coarse)').matches
-  const renderer = new THREE.WebGLRenderer({
-    canvas: view,
-    antialias: !touch,
-    powerPreference: touch ? 'default' : 'high-performance',
-  })
+  let renderer
+  try {
+    renderer = new THREE.WebGLRenderer({
+      canvas: view,
+      antialias: !touch,
+      powerPreference: touch ? 'default' : 'high-performance',
+    })
+  } catch (error) {
+    console.error(error)
+    loading.error('WebGL 2 could not start. Try enabling hardware acceleration or open the portfolio above.')
+    return
+  }
   // Both indoor volumes and the window precipitation fit inside 48 m.
   // The Hudson and its reflection each use an independent distant camera.
   const camera = new THREE.PerspectiveCamera(58, 1, 0.018, 48)
@@ -84,7 +91,7 @@ async function start() {
   built = 10
   report()
   const textures = await screens
-  const desk = createDesk(scene, textures)
+  const desk = createDesk(scene, textures, touch)
   textures.bindMain(desk.screen.material)
   built = 20
   await loading.stage('Building the waterfront', 30 + Math.round(30*fraction))
@@ -333,7 +340,7 @@ async function start() {
       time += dt
       apartmentFrame(now, dt, time)
       warm.schedule()
-      computer.project(width, height)
+      computer.project(width, height, touch && quality.tier === 0)
     }
     const gpuTime = gpu?.stop()
     stats?.end(now, gpuTime)
@@ -366,5 +373,5 @@ async function start() {
 
 if (window.WebGL2RenderingContext) start().catch((error) => {
   console.error(error)
-  loading.error('The apartment needs WebGL 2. Try a browser with hardware acceleration enabled, or visit the portfolio above.')
+  loading.startupFailed()
 })

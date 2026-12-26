@@ -429,3 +429,21 @@ test('the cached far-plane draw never leaks to another camera or a standalone bl
   pass.dispose()
   assert.equal(pane.parent,null)
 })
+
+test('Safe Mode desk refreshes distant traffic at 4 Hz, keeping the room and turns live',()=>{
+  const { hudson, camera, tower, trace, draw } = fixture()
+  hudson.userData.tier = 0
+  hudson.userData.atDesk = true
+  for (let i=0;i<60;i++) draw(i/60)
+  assert.equal(trace.captures,4)
+  assert.equal(trace.rooms,60)
+  camera.rotation.y = .4
+  draw(1.01)
+  assert.equal(trace.captures,5)
+  tower.visible = true
+  draw(1.02)
+  assert.equal(trace.captures,6)
+  hudson.userData.atDesk = false
+  draw(1.16)
+  assert.equal(trace.captures,7)
+})

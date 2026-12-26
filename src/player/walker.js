@@ -3,8 +3,10 @@
 import * as T from 'three'
 import { fleece, fleeceMaterial, knitSleeve, makeFleece, trim } from './driverFleece.js'
 import { stagedBuild } from '../stagedBuild.js'
+import { registerVariants } from '../disposeRooms.js'
 import { makeDriverHead } from './driverHead.js'
 
+export const ankleHeight = 0.083
 const sock = 0x17181c
 const denim = 0x2a303c,
   seam = 0x20252f,
@@ -321,7 +323,7 @@ export function makeWalker(prepared) {
     ], 0.78)
   })
   foot.name = 'sock'
-  foot.position.y = -0.083
+  foot.position.y = -ankleHeight
   upper.name = 'upper sleeve'
   lower.name = 'cuff'
   thigh.name = 'thigh'
@@ -354,10 +356,29 @@ export function makeWalker(prepared) {
       hip,
       knee,
       ankle,
+      foot: ankle.children[0],
       hand: wrist.children[0],
       upper: shoulder.children[1],
       lower: elbow.children[1],
     }
   }
-  return { root, spine, look, prepareHead, left: side(1), right: side(-1) }
+  const left = side(1), right = side(-1)
+  // B1 supplies the shoe builder with its lazy module. Keep one mesh on
+  // each ankle and one shared geometry per style for the player's lifetime.
+  let shoes
+  function setFootwear(makeAirMax) {
+    if (makeAirMax && !shoes) {
+      shoes = makeAirMax(material).geometry
+      for (const limb of [left, right]) registerVariants(limb.foot, foot.geometry, shoes)
+    }
+    for (const limb of [left, right]) {
+      const mesh = limb.foot
+      mesh.name = (limb === left ? 'Left ' : 'Right ') + (makeAirMax ? 'Air Max' : 'sock')
+      mesh.geometry = makeAirMax ? shoes : foot.geometry
+      // Pearl's last starts at the heel. Both shoes have two finished sides.
+      mesh.position.x = makeAirMax ? 0.055 : 0
+      mesh.scale.z = makeAirMax || limb === left ? 1 : -1
+    }
+  }
+  return { root, spine, look, prepareHead, left, right, setFootwear }
 }

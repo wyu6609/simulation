@@ -1,6 +1,7 @@
 import { bedroom } from './bedroomLayout.js'
 import * as THREE from 'three'
 import { staticRanges } from './staticRanges.js'
+import { createSeatedDesk } from './deskSeat.js'
 import { deskChair, seatedEyeOffset } from './navigation.js'
 import { islandSeat } from './island.js'
 import { layout } from './entryLayout.js'
@@ -225,11 +226,12 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     // Keep the island top and the counters either side of the stove in
     // one draw without submitting a clearcoat shader for the gaps.
     if (mesh.name === 'Granite counters') {
-      ranges.set(mesh, staticRanges(g, undefined, 12))
+      ranges.set(g, staticRanges(g, undefined, 12))
     } else if ((g.index?.count ?? g.attributes?.position.count) > 3000) {
-      ranges.set(mesh, staticRanges(g, orderByRoom.get(mesh.name)))
+      ranges.set(g, staticRanges(g, orderByRoom.get(mesh.name)))
     }
   }
+  const seatedDesk = desk.touch && createSeatedDesk(desk, ranges, deskAngle)
   // Textured panels, the PC internals and moving chair are separate from the
   // baked furniture. Restore only the groups hidden by the preceding pass.
   const deskParts = desk.details ?? []
@@ -354,7 +356,8 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     // Each pass leaves its static draw ranges on the meshes. An unchanged
     // stationary camera can reuse them. A mirror, door, shadow bake, resize
     // or even a small change in the view invalidates this one-entry cache.
-    const flags = +baking | (+reflected << 1) | (+throughBedroom << 2) | (+throughBath << 3)
+    const seated = seatedDesk && seatedDesk(eye, camera.isPerspectiveCamera && !baking && !reflected && scene.userData.tier === 0)
+    const flags = +baking | (+reflected << 1) | (+throughBedroom << 2) | (+throughBath << 3) | (seated << 4)
     const changed = flags !== staticFlags || !staticView.equals(vp) || !staticEye.equals(eye)
     if (changed) {
       staticView.copy(vp)
@@ -401,7 +404,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
         mesh === bedroomMesh ? (inBedroom ? inView : bedroomView) :
         gap && mesh !== station ? loungeView : inView
       const box = mesh.geometry.boundingBox
-      const trim = ranges.get(mesh)
+      const trim = ranges.get(mesh.geometry)
       if (baking && trim) mesh.geometry.setDrawRange(0, Infinity)
       mesh.visible = baking || (visible && test(box))
       // The bedroom batch also parents its articulated desk. Keep that

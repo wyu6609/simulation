@@ -42,7 +42,7 @@ function flatten(m, { width, height }) {
 // Project every edge vertex of the curved panel from the seated eye onto the
 // panel's tangent plane. A single browser frame keeps normal links, scrolling,
 // forms, selection, accessibility and keyboard focus, even when the user turns.
-export function panelProjection(geometry, eye, cache) {
+export function panelProjection(geometry, eye, cache, compact = false) {
   const positions = geometry.attributes.position
   const row = positions.count / 2
   // A chair swivel changes the eye on every frame. Reuse one set of
@@ -65,9 +65,16 @@ export function panelProjection(geometry, eye, cache) {
     bottom = Math.min(bottom, y[i])
   }
   const w = right - left, h = top - bottom
+  // The mobile mask can follow the same glass with twelve chords per
+  // edge. Keep every vertex for the fit and hit-test transform.
+  const stride = compact && row === 49 ? 4 : 1
+  let count = 0
   for (let i = 0; i < positions.count; i++) {
-    edge[i] = (((x[i] - left) / w) * 100).toFixed(4) + '% ' + (((top - y[i]) / h) * 100).toFixed(4) + '%'
+    if (i % row % stride) continue
+    edge[count++] = (((x[i] - left) / w) * 100).toFixed(4) + '% ' + (((top - y[i]) / h) * 100).toFixed(4) + '%'
   }
+  edge.length = count
+  result.compact = compact
   result.mask = 'polygon(' + edge.join(',') + ')'
   result.matrix.set(w / WIDTH, 0, 0, left, 0, -h / HEIGHT, 0, top, 0, 0, 1, 0, 0, 0, 0, 1)
   return result
@@ -233,13 +240,13 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     setZoom(false)
   }, true)
 
-  function project(width, height) {
+  function project(width, height, compact = false) {
     if (!seated || zoomed) return
     vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     // The monitor is stationary. Reuse its last CSS projection while the
     // user browses, without forcing layout reads on every animation frame.
     const w = width / 2, h = height / 2
-    if (projected && lastView.equals(vp) && viewport.elements[0] === w && viewport.elements[5] === -h) return
+    if (projected && projection?.compact === compact && lastView.equals(vp) && viewport.elements[0] === w && viewport.elements[5] === -h) return
     projected = true
     lastView.copy(vp)
     viewport.set(w, 0, 0, w, 0, -h, 0, h, 0, 0, 1, 0, 0, 0, 0, 1)
@@ -249,8 +256,8 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     if (monitor.hidden) return
 
     eye.copy(camera.position).applyMatrix4(toScreen)
-    if (!projection || !eye.equals(lastEye)) {
-      projection = panelProjection(screen.geometry, eye, projection)
+    if (projection?.compact !== compact || !eye.equals(lastEye)) {
+      projection = panelProjection(screen.geometry, eye, projection, compact)
       monitor.style.clipPath = projection.mask
       lastEye.copy(eye)
     }

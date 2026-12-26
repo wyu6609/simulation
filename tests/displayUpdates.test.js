@@ -40,3 +40,28 @@ test('the moving eye reuses screen projection buffers without changing curved ed
   assert.equal(changed.y, y)
   assert.equal(changed.matrix, matrix)
 })
+
+test('Safe Mode uses a shorter mask with the original desktop and hit-test transform',()=>{
+  const screen = new PlaneGeometry(.898,.374,48)
+  const p = screen.attributes.position
+  for (let i=0;i<p.count;i++) {
+    const a = p.getX(i)/1.8
+    p.setXYZ(i,1.8*Math.sin(a),p.getY(i),1.8*(1-Math.cos(a)))
+  }
+  for (const x of [-.19,0,.19]) {
+    const eye = new Vector3(x,.115,.78)
+    const full = panelProjection(screen,eye)
+    const mobile = panelProjection(screen,eye,undefined,true)
+    assert.deepEqual(mobile.matrix,full.matrix)
+    assert.equal(mobile.edge.length,26)
+    for (const row of [0,49]) for (let j=row;j<row+48;j+=4) {
+      const {x,y}=mobile
+      for (let k=j+1;k<j+4;k++) {
+        const t=(x[k]-x[j])/(x[j+4]-x[j])
+        const error=Math.abs(y[k]-y[j]-t*(y[j+4]-y[j]))
+        assert.ok(error/Math.abs(full.matrix.elements[5])<.5)
+      }
+    }
+    assert.equal(panelProjection(screen,eye,mobile).mask,full.mask)
+  }
+})

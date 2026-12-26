@@ -86,12 +86,23 @@ export function catDetail(mesh, distant) {
       mesh.geometry = far
     }
   }
-  return (eye, low = false, balanced = false) => {
+  const toCoat = new THREE.Vector3()
+  return (eye, low = false, balanced = false, deskGaze) => {
     // Hysteresis prevents bobbing and small camera moves switching meshes.
     const close = mesh.geometry === far
     const limit = low ? (close ? 1.1 : 1.4) : balanced ? (close ? 1.8 : 2.1) : (close ? 2.5 : 2.9)
-    if (mesh.geometry === near || mesh.geometry === far) {
-      mesh.geometry = eye && mesh.parent.position.distanceToSquared(eye) > limit * limit ? far : near
+    if (mesh.geometry !== near && mesh.geometry !== far) return
+    const distanceSq = eye && mesh.parent.position.distanceToSquared(eye)
+    if (deskGaze && eye && distanceSq < 1.5**2) {
+      // The wide landscape lens includes both nearby hammocks even when
+      // looking straight at the browser. Restore full fur when turning
+      // towards a cat (25 degrees in, 31 out) or approaching its face.
+      toCoat.subVectors(mesh.parent.position,eye)
+      toCoat.y += .15
+      const focused = toCoat.normalize().dot(deskGaze) > (close ? .906 : .857)
+      mesh.geometry = focused || distanceSq < .55**2 ? near : far
+    } else {
+      mesh.geometry = distanceSq > limit * limit ? far : near
     }
   }
 }

@@ -15,7 +15,8 @@ const limits = {
     bay:[180,760_000], nose:[210,900_000], side:[220,1_150_000],
   },
   'ultra-low': {
-    ...apartment, skyline:[55,39_000], belly:[50,130_000],
+    ...apartment, desk:[50,40_000], deskLandscape:[60,68_000],
+    skyline:[55,39_000], belly:[50,130_000],
     bay:[130,395_000], nose:[200,725_000], side:[210,920_000],
   },
 }
@@ -37,6 +38,33 @@ export async function inspectApartment(page,quality,initial) {
   assert.ok(boot.textures<=45 && boot.geometries<=100,'Unexpected resources on initial load')
   assert.equal(tier,quality==='medium' ? 2 : 0,'Graphics preset was overridden')
   await page.waitForFunction(()=>window.pendingIdle===0)
+  if (tier===0) {
+    const size = page.viewportSize()
+    async function rotate(viewport) {
+      await page.setViewportSize(viewport)
+      // CSS can resize before ResizeObserver and the next buffer allocation.
+      await page.waitForFunction(({width,height})=>{
+        const {renderer,step} = window.measure
+        step(1000/60)
+        const canvas=renderer.domElement
+        return canvas.clientWidth===width && (canvas.width>canvas.height)===(width>height)
+      },viewport)
+    }
+    await rotate({width:size.height,height:size.width})
+    const landscape = await page.evaluate(()=>{
+      const {step,renderer} = window.measure
+      let calls=0,triangles=0
+      // Span a complete 4 Hz waterfront refresh, not just the cheap blits.
+      for (let i=0;i<10;i++) {
+        step(1000/30)
+        calls=Math.max(calls,renderer.info.render.calls)
+        triangles=Math.max(triangles,renderer.info.render.triangles)
+      }
+      return {calls,triangles}
+    })
+    check(quality,'deskLandscape',landscape)
+    await rotate(size)
+  }
   await page.keyboard.press('f')
   await page.keyboard.down('w')
   const distance = await page.evaluate(()=>{

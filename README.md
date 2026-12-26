@@ -12,7 +12,7 @@ Walk up to the swivel chair or face it from the aisle. **Sit at desk** replaces 
 
 ## Basement garage
 
-Stand up with **F**, walk to the apartment's front door, then face it and press **F** or tap **Enter B1 garage**. You can also [start in B1](https://wyu6609.github.io/simulation/?view=garage). Walk with WASD or the joystick. Look down to see the same animated arms, hands and feet as upstairs. Drag to look, then click or tap any of the RAV4's four doors, the hood or the liftgate. Press **E** or tap **Return to Apartment Desk** from anywhere in the garage.
+Stand up with **F**, walk to the apartment's front door, then face it and press **F** or tap **Enter B1 garage**. You can also [start in B1](https://wyu6609.github.io/simulation/?view=garage). Walk with WASD or the joystick. Look down to see the same fleece and jeans on both floors. The player wears socks in the apartment and the original Nike Air Max from Pearl Garage in B1. Drag to look, then click or tap any of the RAV4's four doors, the hood or the liftgate. Press **E** or tap **Return to Apartment Desk** from anywhere in the garage.
 
 B1 loads on demand. Every arrival starts the hybrid in Park, including the running lights and instrument cluster. Sound requires browser audio permission after a user gesture. The parked RAV4 uses the Original Pearl preset with a generic New Jersey plate, an upright second row and an empty cargo area. The garage does not read saved builds from Pearl Garage. To regenerate the vehicle module, run `node scripts/import-pearl.mjs ../pearl-garage` against [the pinned Pearl Garage revision](https://github.com/wyu6609/pearl-garage/tree/afc98a1ac2d6388fe8bbbede7240026dcc99cf29). Make the parked-car adaptations in the import script so they survive regeneration.
 
@@ -54,6 +54,8 @@ The 48 m indoor camera and the distant skyline camera use independent depth rang
 Auto can reduce crowds, weather particles and mirror refreshes after one second of sustained slow frames. At full speed the crowd budgets for the four tiers are 15%, 35%, 70% and 100% with family groups kept together. This leaves the selected preset, mirror resolution and close-up models intact. Manual presets stay pinned. Desktop and mobile pixel budgets, mirror timing and the four presets live in `src/renderTiers.js`.
 
 If the browser restores a lost WebGL context, the simulation rebuilds reflections, shadow maps and other GPU resources in the current room. It keeps the player position, graphics settings and door states. The loading overlay remains visible until the browser restores the context.
+
+Run `PROFILE_STRESS=1 PROFILE_SITE=live PROFILE_CPU=4 PROFILE_FRAMES=48 npm run profile` to compare the seated desk, the live portfolio while turning, the parking bay and a close pass beside Pearl in portrait and landscape. Omit `PROFILE_SITE` for an offline placeholder. See the [Phase 11 measurements](PERFORMANCE.md#phase-11-desk-and-garage-stress-test) for the replay setup and limitations.
 
 Run `PROFILE_GUARD=1 npm run profile` for a scripted Medium walk and three garage visits. Run `PROFILE_GUARD=1 PROFILE_QUALITY=ultra-low PROFILE_TRIP_COUNT=30 npm run profile` for the extended Safe Mode test. The performance workflow checks draw and triangle budgets and compares warmed resource counts after repeated returns. Timings are diagnostic because CI uses a software GPU.
 

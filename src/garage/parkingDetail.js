@@ -205,7 +205,7 @@ export function parkingDetail(vehicle) {
     indexRigid(o.geometry)
     packNormals(o.geometry)
   })
-  batchParkedFinishes(vehicle,boundsOfRun)
+  const trimLighting = batchParkedFinishes(vehicle,boundsOfRun)
   processed.clear()
   vehicle.traverse(o=>{
     if (!o.isMesh || o.isSkinnedMesh || o.parent.name==='Gear selector' || processed.has(o.geometry)) return
@@ -238,6 +238,7 @@ export function parkingDetail(vehicle) {
     const side = Math.abs(x)>Math.abs(z)*1.8 && Math.abs(x)>1.35 ? Math.sign(x) : 0
     const facing = low && Math.abs(x)>=.8 ? Math.sign(x) : 0
     if (distant===far && side===lastSide && facing===lastFace && lastTier===tier) return false
+    if (lastTier!==tier) trimLighting?.(ultra)
     lastTier = tier
     lastSide = side
     lastFace = facing

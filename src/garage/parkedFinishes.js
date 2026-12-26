@@ -16,6 +16,23 @@ function eligible(mesh) {
     mesh.scale.x===1 && mesh.scale.y===1 && mesh.scale.z===1
 }
 
+// Cosine-weighted RGB of the fixed 128px B1 studio at the two poles.
+// The hemisphere approximation saves the diffuse and specular PMREM
+// atlas lookups on the many overlapping trim surfaces only. Keep paint,
+// windows, chrome badges and the direct key/rim lighting unchanged.
+const studioLight = `
+  #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+    vec3 lowLight = vec3(.468, .463, .461);
+    vec3 highLight = vec3(1.473, 1.518, 1.563);
+    vec3 worldNormal = inverseTransformDirection(geometryNormal, viewMatrix);
+    vec3 ray = reflect(-geometryViewDir,geometryNormal);
+    float reflectedY = inverseTransformDirection(ray,viewMatrix).y;
+    float glossY = mix(reflectedY,worldNormal.y,material.roughness*material.roughness);
+    iblIrradiance += PI * envMapIntensity * mix(lowLight,highLight,.5+.5*worldNormal.y);
+    radiance += envMapIntensity * mix(lowLight,highLight,.5+.5*glossY);
+  #endif
+`
+
 // One byte per vertex selects exact linear PBR values. Use uniforms in
 // the vertex shader so there is no additional texture lookup per pixel.
 function trimMaterial(finishes) {
@@ -28,6 +45,9 @@ function trimMaterial(finishes) {
   material.userData.trimColors = colors
   material.customProgramCacheKey = ()=>'parked-trim-'+colors.length
   material.onBeforeCompile = shader=>{
+    if (material.defines.B1_TRIM) {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', studioLight)
+    }
     shader.uniforms.trimColor = {value:colors}
     shader.uniforms.trimSurface = {value:properties}
     const values = 'flat varying vec3 surfaceTint; flat varying vec2 surfaceRM;\n'
@@ -126,7 +146,8 @@ export function batchParkedFinishes(vehicle,boundsOfRun) {
   // Preserve the ordinary meshes if a future model exceeds the budget
   // for vertex uniforms on a minimum-spec WebGL2 device.
   if (!ids.size || ids.size>64) return
-  const write = writer(trimMaterial(ids.keys()))
+  const material = trimMaterial(ids.keys())
+  const write = writer(material)
   const bounds = new T.Box3()
   for (const [parent,meshes] of groups) {
     if (meshes.length<2) continue
@@ -156,5 +177,11 @@ export function batchParkedFinishes(vehicle,boundsOfRun) {
       parent.remove(mesh)
       mesh.geometry.dispose()
     }
+  }
+  return enabled => {
+    if (!!material.defines.B1_TRIM === enabled) return
+    if (enabled) material.defines.B1_TRIM = 1
+    else delete material.defines.B1_TRIM
+    material.needsUpdate = true
   }
 }

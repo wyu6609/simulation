@@ -1,5 +1,44 @@
 # Walking and first-use performance
 
+## Phase 11 desk and garage stress test
+
+The slowest view was a close turn beside the RAV4 in B1. A turn at the desk also cost more than looking straight ahead. Hiding the mounted website during the same turn helped in portrait, so the live screen contributes to that cost. Hiding it leaves its JavaScript running. This comparison cannot isolate every cost of the embedded page.
+
+Compared with Phase 10 (`1401bed`) on the same Chromium 158 and SwiftShader installation. CPU throttling was 4×. Safe Mode used a 390 × 844 touch viewport and its landscape rotation, with 336 × 728 and 728 × 336 drawing buffers. The portfolio was a local replay of the deployed HTML, scripts, fonts and images in the real cross-origin frame. Weather was fixed. Each view had 12 warm-up frames and 48 measured frames per run. FPS divides total measured frames by total elapsed time over two runs per revision. Triangles are mean submissions per frame across all passes.
+
+| View | Phase 10 FPS | Phase 11 FPS | Phase 10 triangles | Phase 11 triangles |
+| --- | ---: | ---: | ---: | ---: |
+| Portrait desk | 21.9 | 25.7 | 34,593 | 16,652 |
+| Portrait desk turn | 14.5 | 16.9 | 78,278 | 40,905 |
+| Portrait desk turn, monitor hidden | 17.7 | 19.7 | 77,826 | 40,453 |
+| Portrait bay | 9.5 | 9.3 | 313,770 | 305,458 |
+| Portrait bay turn | 8.9 | 10.2 | 288,590 | 275,906 |
+| Portrait close side turn | 3.9 | 5.9 | 362,997 | 272,435 |
+| Landscape desk | 16.6 | 23.2 | 94,832 | 32,848 |
+| Landscape desk turn | 17.1 | 21.7 | 98,217 | 38,877 |
+| Landscape desk turn, monitor hidden | 16.9 | 23.3 | 95,430 | 36,088 |
+| Landscape bay | 9.1 | 9.1 | 336,488 | 328,176 |
+| Landscape bay turn | 9.3 | 8.9 | 336,488 | 328,176 |
+| Landscape close side turn | 3.2 | 4.5 | 518,964 | 507,398 |
+
+The harness advances the simulation by 1/30 second per browser frame to keep input and resolution comparable. The timings include browser scheduling and graphics stalls. They exclude initial loading. These results describe this software renderer only. They cannot predict FPS on a K51 or iPhone. Small differences at the bay are within run-to-run variation.
+
+- At the exact seated eye, mobile Safe Mode uses a shorter desk index buffer. Standing, another viewpoint or a shadow pass restores the full geometry. Out-of-frame clothing is culled after posing. Nearby cats use lighter fur at the edge of vision and regain detail when viewed directly.
+- The monitor retains its 1440 × 600 document and input mapping. A shorter CSS mask follows the curved bezel. The distant waterfront refreshes at 4 Hz while seated, with immediate updates for changes in coverage or parallax. The foreground and controls still update every active frame.
+- In B1, Safe Mode reuses the panel picker's bounds to skip unseen sections of closed-car batches. Opening any panel disables this crop. Ordinary trim uses an approximation of the studio light, which can soften highlights. Paint and glass keep their reflections.
+- The mobile guard checks seated geometry in both orientations in Safe Mode and verifies the player's footwear on each floor. The test for startup failures distinguishes unavailable graphics from failures in other loading stages. Recovery from a lost WebGL context is separate from an operating system killing a tab.
+
+Run both revisions with the same profiler and dependencies installed in each checkout.
+
+```sh
+export PROFILE_STRESS=1 PROFILE_CPU=4 PROFILE_FRAMES=48
+export PROFILE_SITE=live
+node scripts/profile.mjs ../phase10
+node scripts/profile.mjs
+```
+
+For a stable replay, replace `live` with the path to a local copy of the deployed portfolio containing `index.html` and its assets. Without `PROFILE_SITE`, the test uses a blank page. The `deskPanHidden` row hides the frame only during the measurement. Each JSON row also reports frame p95 in milliseconds, intervals of 50 ms or more, CPU submission time, draw calls and the actual buffer size.
+
 ## Phase 10 CPU work and repeat visits
 
 The apartment reuses fixed transforms for the shell, lighting, displays and stationary doors. The moving desktop and cabinet update their own subtrees. B1 reuses baked transforms for the garage shell and parked neighbors. Pearl, the player and active hinges still move. The seated companion now draws each upper arm with its sleeve and chooses detail once per camera pass. A full view takes 20 draws, down from 22, with the same 57,024 full-detail triangles. The combined bounds can submit a few more triangles near a frame or doorway edge.

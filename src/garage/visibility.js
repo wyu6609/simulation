@@ -11,8 +11,9 @@ export function garageSight(vehicle, parked) {
   const bounds = parked.map(car=>new Box3().setFromObject(car))
   const detail = pearlOcclusion(vehicle)
   const eye = new Vector3()
-  let visible = true
-  function update(camera) {
+  let visible = true, crop = false
+  function update(camera,tier) {
+    crop = tier === 0
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     eye.copy(camera.position)
@@ -20,7 +21,7 @@ export function garageSight(vehicle, parked) {
   }
   function apply(panels) {
     vehicle.visible = visible
-    if (visible) detail.apply(eye,panels)
+    if (visible) detail.apply(eye,panels,crop ? frustum : null)
     for (let i=0;i<parked.length;i++) {
       parked[i].visible = frustum.intersectsBox(bounds[i]) && !behindColumn(eye,bounds[i])
     }

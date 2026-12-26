@@ -1,4 +1,5 @@
 import { Vector3 } from 'three'
+import { parkedRuns, runSize } from './parkedRuns.js'
 import { dividers } from './architecturalSurfaces.js'
 
 // Perspective projection of an interval at both depth extremes of a
@@ -50,7 +51,8 @@ function insidePearl(eye,box,z) {
 }
 
 export function pearlOcclusion(vehicle) {
-  const parts=[], blocked=[], hidden=[]
+  const parts=[], blocked=[], hidden=[], cropped=[]
+  const seen = new Map()
   const last=new Vector3(Infinity,Infinity,Infinity)
   const z=vehicle.position.z
   vehicle.updateMatrixWorld(true)
@@ -62,9 +64,55 @@ export function pearlOcclusion(vehicle) {
     // Parked hybrid motion is sub-centimetre. Pad the rest pose rather
     // than reprojecting every vertex on every frame.
     const bounds=g.boundingBox.clone().applyMatrix4(mesh.matrixWorld).expandByScalar(.025)
-    if (!bounds.isEmpty()) parts.push({mesh,bounds})
+    if (bounds.isEmpty()) return
+    const part = {mesh,bounds,needle:mesh.name.endsWith(' needle')}
+    parts.push(part)
+    if (g.userData.pieces && g.index && g.index.count>=8*runSize && !mesh.material.transparent) {
+      if (seen.has(g)) seen.get(g).world = null
+      else {
+        part.world = mesh.matrixWorld.clone()
+        part.boxes = []
+        seen.set(g,part)
+      }
+    }
   })
-  function apply(eye,panels) {
+  // A long material batch can span both sides of Pearl. Reuse the picker's
+  // local boxes at the two ends, so a cropped draw keeps the original order
+  // and GPU buffers. Only unique rigid body batches participate. Wheels
+  // share geometry across hubs, so never shorten those index buffers.
+  function outside(part,runs,i,eye,frustum) {
+    // Cache only the ends we actually reach, across stationary pans.
+    const box = part.boxes[i] ??= runs[i].clone().applyMatrix4(part.world).expandByScalar(.025)
+    return !frustum.intersectsBox(box) || insidePearl(eye,box,z)
+  }
+  function crop(eye,frustum) {
+    for (const part of parts) {
+      const {mesh,bounds,world}=part
+      if (!mesh.visible || !mesh.layers.mask || part.needle) continue
+      if (!frustum.intersectsBox(bounds)) {
+        hidden.push(mesh)
+        mesh.visible=false
+        continue
+      }
+      const g=mesh.geometry
+      if (!world || g.drawRange.start || !g.drawRange.count) continue
+      const runs=parkedRuns(g)
+      if (!runs) continue
+      const end=Math.min(g.index.count,g.drawRange.count)
+      let first=0,last=Math.ceil(end/runSize)-1
+      while (first<=last && outside(part,runs,first,eye,frustum)) first++
+      while (last>first && outside(part,runs,last,eye,frustum)) last--
+      if (first>last) {
+        hidden.push(mesh)
+        mesh.visible=false
+      } else if (first || (last+1)*runSize<end) {
+        part.count=g.drawRange.count
+        cropped.push(part)
+        g.setDrawRange(first*runSize,Math.min(end,(last+1)*runSize)-first*runSize)
+      }
+    }
+  }
+  function apply(eye,panels,frustum) {
     // The precomputed bounds describe the closed pose only. Restore
     // every part before a hinge moves, even when the viewer stands still.
     if (panels && (panels.hood || panels.hatch || panels.frontLeft || panels.frontRight ||
@@ -83,8 +131,13 @@ export function pearlOcclusion(vehicle) {
       hidden.push(mesh)
       mesh.visible=false
     }
+    if (frustum) crop(eye,frustum)
   }
   function restore() {
+    while (cropped.length) {
+      const {mesh,count}=cropped.pop()
+      mesh.geometry.setDrawRange(0,count)
+    }
     while (hidden.length) hidden.pop().visible=true
   }
   return {apply,restore}

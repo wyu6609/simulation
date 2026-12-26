@@ -1,16 +1,15 @@
 import * as T from 'three'
-import { makeWalker } from './walker.js'
+import { ankleHeight, makeWalker } from './walker.js'
 import { deskSwivel, restSpots, seatedEyeOffset, stepLength } from '../navigation.js'
 
 const { sin, cos, PI, hypot } = Math
 const { clamp, lerp, smoothstep } = T.MathUtils
 const down = new T.Vector3(0, -1, 0)
-const sole = 0.083
 
 // Pearl Garage's walker faces local -X. Convert to the camera's -Z
 // convention only at the hips, keeping every joint in the original frame.
 export function createPlayerBody(scene, prepared) {
-  const { root, spine, look, prepareHead, left, right } = makeWalker(prepared)
+  const { root, spine, look, prepareHead, left, right, setFootwear } = makeWalker(prepared)
   const limbs = [left, right]
   scene.add(root)
   const end = new T.Vector3()
@@ -50,7 +49,7 @@ export function createPlayerBody(scene, prepared) {
     const lateral = clamp(sideways * stride, 0.081 - spread, spread - 0.081)
     end.set(
       lerp((stool ? -0.31 : -0.52) + side * 0.038, -0.06 * rest - forward * stride, standing),
-      sole + lift + floor - height,
+      ankleHeight + lift + floor - height,
       lerp(side * 0.178, side * spread - lateral, standing),
     )
     const thigh = -knee.position.y
@@ -185,6 +184,7 @@ export function createPlayerBody(scene, prepared) {
   function update(camera, state, time, dt, room = scene, firstPersonOnly = false) {
     // Move the same rig between floors. A teleport is not a stride.
     if (root.parent !== room) {
+      setFootwear(room.userData.makeAirMax)
       room.add(root)
       wasWalking = false
       forward = sideways = 0

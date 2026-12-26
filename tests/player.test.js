@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import * as THREE from 'three'
 import { bed, bedside } from '../src/bedroomLayout.js'
 import { createPlayerBody } from '../src/player/body.js'
+import { deskView } from '../src/player/deskView.js'
+import { makeAirMax } from '../src/player/airMax.js'
+import { disposeRooms } from '../src/disposeRooms.js'
 import { layout } from '../src/entryLayout.js'
 import { advanceGait, deskChair, deskSwivel, restSpots, seatedEyeOffset, walkSpeed } from '../src/navigation.js'
 
@@ -172,6 +175,7 @@ test('during a stride each arm swings opposite its leg and one foot stays plante
 
 test('one player rig follows B1 door corrections, then sits back at the desk on every return', () => {
   const apartment = new THREE.Scene(), bay = new THREE.Scene()
+  bay.userData.makeAirMax = makeAirMax
   const body = createPlayerBody(apartment)
   const original = apartment.getObjectByName('Player')
   const state = { gait: { steps:0, pace:0, stride:0 }, player:{ x:-2.65, z:6.6 } }
@@ -195,14 +199,19 @@ test('one player rig follows B1 door corrections, then sits back at the desk on 
       const frustum = new THREE.Frustum().setFromProjectionMatrix(
         new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
       for (const side of ['Left','Right']) {
-        for (const part of ['sock','hand','cuff']) {
+        assert.equal(original.getObjectByName(side+' sock'),undefined)
+        for (const part of ['Air Max','hand','cuff']) {
           const mesh = original.getObjectByName(side+' '+part)
           const bounds = new THREE.Box3().setFromObject(mesh,true)
           const center = bounds.getCenter(new THREE.Vector3()).project(camera)
           assert.ok(mesh.visible && mesh.layers.test(camera.layers))
           assert.ok(frustum.intersectsBox(bounds),mesh.name)
           if (part!=='cuff') assert.ok(Math.abs(center.x)<1 && Math.abs(center.y)<1 && Math.abs(center.z)<1,mesh.name)
-          if (part==='sock') assert.ok(Math.abs(bounds.min.y)<.003)
+          if (part==='Air Max') {
+            assert.deepEqual(mesh.position.toArray(),[.055,-.083,0])
+            assert.equal(mesh.scale.z,1)
+            assert.ok(Math.abs(bounds.min.y)<1e-6)
+          }
         }
       }
     }
@@ -213,7 +222,79 @@ test('one player rig follows B1 door corrections, then sits back at the desk on 
     assert.equal(original.parent,apartment)
     assert.equal(original.visible,true)
     assert.equal(bay.children.length,0)
+    for (const side of ['Left','Right']) {
+      const sock = original.getObjectByName(side+' sock')
+      assert.equal(original.getObjectByName(side+' Air Max'),undefined)
+      assert.deepEqual(sock.position.toArray(),[0,-.083,0])
+      assert.equal(sock.scale.z,side==='Left' ? 1 : -1)
+    }
     assert.ok(Math.abs(original.position.z-deskChair.z)<1e-6)
+  }
+})
+
+test('the Air Max tread stays on the B1 floor through forward and backward strides', () => {
+  const body = createPlayerBody(new THREE.Scene())
+  const bay = new THREE.Scene()
+  bay.userData.makeAirMax = makeAirMax
+  const camera = new THREE.PerspectiveCamera(75,390/844,.018,48)
+  camera.rotation.x = -1.42
+  const state = {walking:true, garage:true, gait:{steps:0, pace:0, stride:0}, player:{x:0,z:0}}
+  const box = new THREE.Box3()
+  for (const speed of [walkSpeed,-walkSpeed]) {
+    let highest = 0
+    for (let i=0; i<60; i++) {
+      advanceGait(state.gait,Math.abs(speed)/60,1/60)
+      state.player.z -= speed/60
+      camera.position.set(0,1.62,state.player.z)
+      const avatar = body(camera,state,i/60,1/60,bay)
+      bay.updateMatrixWorld()
+      const soles = ['Left','Right'].map(side=>box.setFromObject(avatar.getObjectByName(side+' Air Max'),true).min.y)
+      assert.ok(Math.abs(Math.min(...soles))<1e-6)
+      highest = Math.max(highest,...soles)
+    }
+    assert.ok(highest>.08)
+  }
+})
+
+test('the player builds one shared B1 shoe and releases both footwear variants from either floor', () => {
+  for (const finishDownstairs of [false,true]) {
+    const apartment = new THREE.Scene()
+    const body = createPlayerBody(apartment)
+    const camera = new THREE.PerspectiveCamera(75,390/844,.018,48)
+    const state = { gait:{steps:0,pace:0,stride:0}, player:{x:0,z:0} }
+    const avatar = apartment.getObjectByName('Player')
+    const feet = label => ['Left','Right'].map(side=>avatar.getObjectByName(side+' '+label))
+    const socks = feet('sock')
+    const knit = socks[0].geometry
+    let builds = 0, shoes
+    const released = []
+    knit.addEventListener('dispose',()=>released.push('socks'))
+    for (let visit=0; visit<3; visit++) {
+      const bay = new THREE.Scene()
+      bay.userData.makeAirMax = material => {
+        builds++
+        const shoe = makeAirMax(material)
+        shoes = shoe.geometry
+        shoes.addEventListener('dispose',()=>released.push('shoes'))
+        return shoe
+      }
+      state.garage = state.walking = true
+      body(camera,state,0,1/60,bay)
+      assert.equal(builds,1)
+      assert.equal(shoes.index.count,8456*3)
+      for (const [i,foot] of feet('Air Max').entries()) {
+        assert.equal(foot,socks[i])
+        assert.equal(foot.geometry,shoes)
+        assert.equal(foot.parent.children.length,1)
+      }
+      if (finishDownstairs && visit===2) break
+      state.garage = state.walking = false
+      body(camera,state,1,1/60)
+      for (const foot of feet('sock')) assert.equal(foot.geometry,knit)
+    }
+    assert.deepEqual(released,[])
+    disposeRooms(avatar)
+    assert.deepEqual(released.sort(),['shoes','socks'])
   }
 })
 
@@ -236,4 +317,42 @@ test('a cached reflection can skip a level walking pose without losing contact o
   state.carry = {weight:.5,cat:{root:new THREE.Group()}}
   body(camera,state,.3,1/60,scene,true)
   assert.ok(avatar.visible)
+})
+
+test('desk culling keeps visible hands and restores hidden garment meshes before another camera or floor',()=>{
+  const { mesh,state,camera,frame } = setup()
+  const root=mesh('Player')
+  const mask=deskView(root)
+  const parts=root.getObjectsByProperty('isMesh',true).filter(part=>part.layers.isEnabled(0))
+  const point=new THREE.Vector3()
+  const clip=new THREE.Matrix4()
+  let omitted=0, seen=0
+  for (const aspect of [390/844,844/390]) {
+    camera.aspect=aspect
+    camera.fov=aspect<1 ? 108 : 63
+    camera.updateProjectionMatrix()
+    for (const yaw of [0,.12,-.31,1.34,-1.8]) for(const pitch of [-.14,-.9,-1.3]) {
+      const turn=deskSwivel(yaw)
+      state.player.x=deskChair.x-seatedEyeOffset*Math.sin(turn)
+      state.player.z=deskChair.z-seatedEyeOffset*Math.cos(turn)
+      camera.rotation.set(pitch,yaw,0,'YXZ')
+      frame(.35)
+      mask.apply(camera)
+      for (const part of parts) {
+        if (part.visible) {
+          if (part.name.endsWith('hand')) seen++
+          continue
+        }
+        omitted++
+        clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(part.matrixWorld)
+        for (let i=0;i<part.geometry.attributes.position.count;i++) {
+          part.getVertexPosition(i,point).applyMatrix4(clip)
+          assert.ok(Math.max(Math.abs(point.x),Math.abs(point.y),Math.abs(point.z))>1,part.name)
+        }
+      }
+      mask.restore()
+      assert.ok(parts.every(part=>part.visible))
+    }
+  }
+  assert.ok(omitted>0 && seen>0)
 })

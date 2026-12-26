@@ -114,7 +114,10 @@ export function windowCache(hudson) {
     const lead = Math.floor(width*guard/2)
     const vertical = camera.aspect<1 ? 0 : Math.floor(height*guard/2)
     const w = width + 2*lead, h = height + 2*vertical
-    const hz = native ? 20 : minimal ? 8 : 12
+    // At the Safe Mode desk the skyline is behind two monitors. Keep the
+    // room at input rate and only refresh distant traffic four times a
+    // second. The coverage and parallax checks below still win on a turn.
+    const hz = native ? 20 : minimal ? (hudson.userData.atDesk ? 4 : 8) : 12
     // If capture itself took 50-85 ms on a struggling phone, allow one
     // inexpensive frame to recover before refreshing the expensive view.
     const age = now-stamp

@@ -1,9 +1,11 @@
 import { garageSight } from './visibility.js'
+import { makeAirMax } from '../player/airMax.js'
 import { disposeRooms } from '../disposeRooms.js'
 import { halfCanvas } from '../textureBudget.js'
 import { prepareTransforms } from '../sceneTransforms.js'
 import { parkedHybrid } from './startup.js'
-import { boundsOfRun, parkingDetail } from './parkingDetail.js'
+import { parkingDetail } from './parkingDetail.js'
+import { parkedRuns, runSize } from './parkedRuns.js'
 import * as THREE from 'three'
 import { buildGarage } from './architecture.js'
 import { buildNeighbors } from './neighbors.js'
@@ -83,30 +85,12 @@ function doorStops(obstacles) {
   }
 }
 
-// One paint batch can span the entire car. Bound consecutive runs of
-// triangles in local space once so turning the camera doesn't test every
-// triangle on the car. Raycast the candidate ranges with Three's normal
-// sidedness, UV and transform logic, then restore the current render LOD.
-const runSize = 96*3
-function pickRuns(g) {
-  const index = g.index?.array
-  if (!index || index.length<8*runSize) return
-  const boxes = [], bounds = new THREE.Box3()
-  for (let start=0;start<index.length;start+=runSize) {
-    const box = boundsOfRun(g,start,Math.min(start+runSize,index.length),new THREE.Box3())
-    boxes.push(box)
-    bounds.union(box)
-  }
-  g.boundingBox = bounds
-  return boxes
-}
-
 export function panelPicker(vehicle,assembly,blockers,onChange) {
   const barriers = blockers.map(({x,z,w,d})=>new THREE.Box3().setFromCenterAndSize(
     new THREE.Vector3(x,.91,z),new THREE.Vector3(w,1.82,d)))
   const prev = new THREE.Ray(), bounds = new THREE.Box3()
   const point = new THREE.Vector3(), extent = new THREE.Vector3(4.5,5.8,7.2)
-  const meshes = [], runs = new Map()
+  const meshes = []
   const local = new THREE.Ray(), inverse = new THREE.Matrix4()
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
   // A given panel can only have two actions. Reuse them on pointer moves.
@@ -124,7 +108,7 @@ export function panelPicker(vehicle,assembly,blockers,onChange) {
   let result, valid = false
   function collect(o) {
     if (!o.isMesh || o.userData.distantTrim || !o.material.visible || (!o.userData.plate && o.material.map?.isCanvasTexture)) return
-    if (!runs.has(o.geometry)) runs.set(o.geometry,pickRuns(o.geometry))
+    parkedRuns(o.geometry)
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox()
     meshes.push(o)
   }
@@ -143,7 +127,7 @@ export function panelPicker(vehicle,assembly,blockers,onChange) {
     // The hidden high-res source remains the picking surface at every LOD.
     let hit, distanceSq = 100
     for (const mesh of meshes) {
-      const g = mesh.geometry, boxes = runs.get(g)
+      const g = mesh.geometry, boxes = parkedRuns(g)
       local.copy(ray).applyMatrix4(inverse.copy(mesh.matrixWorld).invert())
       if (!local.intersectsBox(g.boundingBox)) continue
       const pos = g.attributes.position, index = g.index?.array, side = mesh.material.side
@@ -189,6 +173,7 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
   await stage('Building the parking bay', 40)
   const scene = new THREE.Scene()
   scene.name = 'B1'
+  scene.userData.makeAirMax = makeAirMax
   scene.background = new THREE.Color(0x33383a)
   const room = buildGarage(scene)
   const floorMap = halfCanvas(room.floor.material.map)
@@ -282,7 +267,7 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
       stops(assembly.positions,player)
       camera.position.x = player.x
     }
-    sight.update(camera)
+    sight.update(camera,tier)
     if ((sight.car && detail(player,low,tier)) || moved) picker.refresh()
     const angle = Math.atan2(player.x,player.z-centerZ)
     ignition.update(dt,angle,renderer.domElement.height,sight.car,sight.exhaust)
