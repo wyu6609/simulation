@@ -158,7 +158,7 @@ async function start() {
   await effects.ready()
   await loading.stage('Rendering the apartment', 94)
   const computer = createComputer(desk.screen, camera, view, sound, portfolio)
-  const garage = createGarage(renderer,sound,loading,quality,()=>{
+  function releaseApartmentTargets() {
     // Drop private framebuffers before allocating B1. Keep the apartment
     // geometry, textures, player and state warm for the instant desk return.
     effects.dispose()
@@ -166,6 +166,9 @@ async function start() {
     probe.release()
     cabinet.release()
     mirror.release()
+  }
+  const garage = createGarage(renderer,sound,loading,quality,()=>{
+    releaseApartmentTargets()
     // Safe mode prioritizes a smaller concurrent GPU working set.
     // Keep CPU arrays and shader programs; Three reuploads visible buffers on return.
     if (touch && quality.tier===0) {
@@ -284,6 +287,14 @@ async function start() {
     budget.reset()
     quality.constrain(false)
   }
+  let backgroundRelease
+  function retireBackgroundTargets(persisted = false) {
+    if (disposed || (!persisted && !document.hidden) || context.lost || garage.busy || garage.active || !touch || quality.tier>1) return
+    // The visitor may be returning to the current camera, not the desk.
+    // Release private render targets only: geometry and textures stay warm.
+    // B1 retains its small studio target; regenerating it is costlier.
+    releaseApartmentTargets()
+  }
   function syncLoop() {
     if (disposed) return
     mirror.invalidate()
@@ -291,6 +302,9 @@ async function start() {
     const paused = document.hidden || context.lost
     if (!paused) resize()
     renderer.setAnimationLoop(paused ? null : draw)
+    clearTimeout(backgroundRelease)
+    if (document.hidden && !context.lost && !garage.active && touch && quality.tier<=1)
+      backgroundRelease = setTimeout(retireBackgroundTargets,1500)
   }
   const context = watchContext(renderer, {
     scene, outdoorScene, garage, loading,
@@ -317,6 +331,7 @@ async function start() {
     },
   })
   document.addEventListener('visibilitychange', syncLoop)
+  window.addEventListener('pageshow', event => { if (event.persisted) syncLoop() })
   resize()
   warm = warmUp(primed)
   let downstairs = garage.active, pausedSampling = false, startupPending = true
@@ -400,7 +415,14 @@ async function start() {
   if (!document.hidden && !context.lost) renderer.setAnimationLoop(draw)
   window.addEventListener('pagehide', event => {
     // A bfcache entry can be resumed with the same WebGL context.
-    if (event.persisted || disposed) return
+    if (disposed) return
+    clearTimeout(backgroundRelease)
+    if (event.persisted) {
+      renderer.setAnimationLoop(null)
+      resetClocks()
+      retireBackgroundTargets(true)
+      return
+    }
     disposed = true
     resetTimer()
     context.dispose()

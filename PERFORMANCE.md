@@ -1,5 +1,18 @@
 # Walking and first-use performance
 
+## Phase 49: Release private apartment targets on extended mobile backgrounding
+
+On touch Low/Safe, release the apartment's private framebuffers after 1.5 seconds continuously hidden (best effort: a mobile OS can suspend the timer). A persisted pagehide releases them immediately, stops the renderer and resets frame clocks, and persisted pageshow resumes the current floor even if visibilitychange ordering differs. Brief app switches cancel the timer. Keep all geometry, materials with scene state, regular textures, quality choice and player pose. Do not release active B1's studio target, since the measured rebuild cost outweighed its smaller allocation saving.
+
+Reproduce after building both checkouts with `node scripts/backgroundProfile.mjs /path/to/baseline`. The production Chromium phone profile uses 4x CPU throttling and synthetic lifecycle events, with short (250 ms), long (6500 ms) and persisted-page transitions. ABBA covered 48 transitions. In all final long and persisted apartment samples, two private framebuffers, two color textures and two depth renderbuffers were retired and recreated on resume; no such release occurred in the baseline or on short transitions. The retired nominal color and depth storage was about 1.45 MiB in Safe (330x524 and 512x85 attachments) and 2.83 MiB in Low (339x734 and 1024x171). These figures derive from requested SRGB8_ALPHA8 and DEPTH_COMPONENT24 dimensions, excluding driver padding and other memory.
+
+Measured first resumed draw plus gl.finish was 5.3-8.4 ms in Safe and 6.2-11.9 ms in Low, versus 2.2-2.8 and 2.6-3.0 ms respectively before. This intentionally trades a small resume cost for less background GPU storage; no steady-state FPS or OS process survival claim. B1 retained its attachments. The rejected all-floor version freed only 336x128 or 336x256 RGBA16F in B1 and took up to 33.7 ms to resume, so it was narrowed to the apartment. Background timers may not fire when the real OS suspends a page.
+
+A cross-engine production regression also exercises persisted pagehide/pageshow without an accompanying visibility event, regular hide/show, B1 return, camera drag, preserved quality and WebGL error checks. These are simulated lifecycle events, not a real mobile OS or BFCache eviction test.
+
+Verification: full unit suite, production build, cross-browser suite, cache and context-recovery cases, Low resource/desk-swipe guard.
+
+
 ## Phase 48: Retire hidden room and instance GPU buffers in Safe mode
 
 While a touch device uses Safe (ultra-low) and enters B1, retire geometry buffers for the hidden bedroom, bathroom, hallway and closets as well as the outdoor scene. Retain their CPU data, materials and textures for return; the desk and immediate lounge stay warm. Three's InstancedMesh dispose event also releases its separately owned matrix/color buffers without deleting the CPU arrays. Instances with a morph texture retain their state. Higher quality tiers are unchanged.
