@@ -7,7 +7,7 @@ const store = 'models'
 // for storage after setup yields, even on a slow first browser launch.
 export function readGeometry(key, revision, validate, setup = Promise.resolve()) {
   return new Promise(resolve => {
-    let db, deadline, ended = false
+    let db, deadline, ended = false, created = false
     setup.then(() => {
       if (!ended) deadline = setTimeout(miss, 80)
     }, miss)
@@ -29,26 +29,36 @@ export function readGeometry(key, revision, validate, setup = Promise.resolve())
         db.close()
       }
     }
+    function writable() {
+      ended = true
+      clearTimeout(deadline)
+      resolve({ save, close:() => db.close() })
+    }
     try {
       const open = indexedDB.open(database, 1)
-      open.onupgradeneeded = () => open.result.createObjectStore(store)
+      open.onupgradeneeded = () => {
+        open.result.createObjectStore(store)
+        created = true
+      }
       open.onblocked = open.onerror = miss
       open.onsuccess = () => {
         db = open.result
         if (ended) return db.close()
         db.onversionchange = () => db.close()
+        // The connection that just created the store knows it is empty.
+        // Skip an extra database round trip on the very first visit.
+        if (created) return writable()
         try {
           const read = db.transaction(store).objectStore(store).get(key)
           read.onerror = miss
           read.onsuccess = () => {
             if (ended) return
+            const record = read.result
+            if (record?.revision !== revision || !validate(record.data)) return writable()
             ended = true
             clearTimeout(deadline)
-            const record = read.result
-            if (record?.revision === revision && validate(record.data)) {
-              db.close()
-              resolve({ data:record.data })
-            } else resolve({ save, close:() => db.close() })
+            db.close()
+            resolve({ data:record.data })
           }
         } catch { miss() }
       }

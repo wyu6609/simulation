@@ -79,7 +79,11 @@ async function start() {
   // A hot-reloading dev server can change generators between page visits.
   const catCache = import.meta.env.PROD ? readCatCache(__CAT_REVISION__, setup) : null
   const directGarage = new URLSearchParams(location.search).get('view') === 'garage'
-  const characterCache = !directGarage && import.meta.env.PROD ? readCharacterCache(__CHARACTER_REVISION__, setup) : null
+  // Start both reads together. The character worker is optional until the
+  // first turn. Do not charge synchronous cat and desk work to its deadline.
+  let characterDeadline
+  const characterCache = !directGarage && import.meta.env.PROD ? readCharacterCache(__CHARACTER_REVISION__,
+    new Promise(resolve => { characterDeadline = resolve })) : null
   const surfaces = loadSurfaces(renderer, done => { fraction = done; report() })
   const screens = displays(clock)
   const pocket = createPocket()
@@ -121,6 +125,7 @@ async function start() {
   const deskMask = deskDepth(desk)
   exterior.add(deskMask)
   await loading.stage('Preparing the lighting', 85)
+  characterDeadline?.()
   const companion = kitchenCompanion(scene, companionGeometry)
   const visibility = createVisibility(scene, desk, exterior, pocket, pets.cats, bedroomPocket)
   const light = lightApartment(scene, renderer, touch, fixtures)

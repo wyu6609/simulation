@@ -175,3 +175,26 @@ test('unavailable, blocked and slow storage fall back and close late connections
     assert.ok(closed)
   }
 })
+
+test('a brand new model store can save without waiting for an empty read', async t => {
+  const db = storage(t)
+  let created, written, closed = false
+  const request = {result:{
+    createObjectStore(name) { created = name },
+    transaction(name, mode) {
+      assert.equal(name,created)
+      assert.equal(mode,'readwrite')
+      return {objectStore:()=>({put(record,key) { written = {record,key} }})}
+    },
+    close() { closed = true },
+  }}
+  db.open = () => request
+  const pending = readCatCache('first')
+  request.onupgradeneeded()
+  request.onsuccess()
+  const entry = await pending
+  assert.equal(created,'models')
+  entry.save({models:[]})
+  assert.deepEqual(written,{key:'cats',record:{revision:'first',data:{models:[]}}})
+  assert.ok(closed)
+})

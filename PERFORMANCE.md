@@ -2,7 +2,7 @@
 
 ## Phase 10 follow-up on repeat visits and seated CPU time
 
-The apartment looks up two independently versioned IndexedDB entries in parallel with surface loading. A complete `characters` entry restores the seated companion and the player's reflected head, including both detail levels, expression targets, skin weights and blink data. This skips creating the character worker on a hit. It costs another 2,110,316 bytes of typed arrays plus metadata. Direct B1 starts skip this lookup.
+The apartment looks up two independently versioned IndexedDB entries in parallel with surface loading. On a new database the creator skips the empty read. The cat lookup gets 80 ms once setup yields. The separate 80 ms character deadline starts when the room is ready for its companion, so a busy main thread cannot spend that budget building cats and furniture. A complete `characters` entry restores the seated companion and the player's reflected head, including both detail levels, expression targets, skin weights and blink data. This skips creating the character worker on a hit. It costs another 2,110,316 bytes of typed arrays plus metadata. Direct B1 starts skip this lookup.
 
 A slow character lookup never holds the first view. The existing local builders still win if a character comes into view first. Only an untouched pair of worker messages can replace the entry. A blocked database, quota error or damaged entry leaves the live session usable. The reload profiler reports `characters` alongside `cats.hit`.
 
