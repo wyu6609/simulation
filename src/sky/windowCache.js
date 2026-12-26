@@ -102,12 +102,14 @@ export function windowCache(hudson) {
   // from every position on that circle, independent of yaw, pitch or FOV.
   // Capture the widest possible pane direction at the closest seat Z.
   function preparePanorama(renderer, exterior, camera, now, tier) {
-    const width = tier===0 ? 768 : 1024, height = tier===0 ? 256 : 320
-    const rebuild = !panoramaTarget || panoramaTier!==tier || now<panoramaStamp ||
+    const pressure = hudson.userData.constrained
+    const width = tier===0 ? 768 : pressure ? 768 : 1024
+    const height = tier===0 ? (pressure ? 192 : 256) : pressure ? 240 : 320
+    const rebuild = !panoramaTarget || panoramaTier!==tier || panoramaTarget.width!==width || panoramaTarget.height!==height || now<panoramaStamp ||
       panoramaStamp===-Infinity || Math.abs(camera.position.y-panorama.position.y)>.025
     // Initial coverage must be complete. Subsequent refreshes update one
     // half at a time so a wide draw cannot monopolize a slow phone frame.
-    if (rebuild || nextTile || now-panoramaStamp>=(hudson.userData.constrained ? .75 : tier===0 ? .5 : .25)-.0001) {
+    if (rebuild || nextTile || now-panoramaStamp>=(pressure ? .95 : tier===0 ? .65 : .45)-.0001) {
       const index = rebuild ? -1 : nextTile
       panoramaStamp = -Infinity
       if (!panoramaTarget) {
@@ -189,7 +191,7 @@ export function windowCache(hudson) {
       // Keep it through reversals and short pauses, then return to the
       // sharp cropped view without changing room/monitor responsiveness.
       if (elapsed>0 && turn < Math.cos(Math.min(.3,Math.max(.025,.55*elapsed))/2)) lastSweep = now
-      if (now-lastSweep<.35 && now>=lastSweep) return preparePanorama(renderer,exterior,camera,now,tier)
+      if (now-lastSweep<(hudson.userData.constrained ? .7 : .35) && now>=lastSweep) return preparePanorama(renderer,exterior,camera,now,tier)
     } else releaseSeat()
     frame.material.uniforms.image.value = target.texture
     // Only Medium can switch paths without linking another set of

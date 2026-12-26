@@ -122,7 +122,7 @@ export function facadeMaterial(sky) {
             (style == 10. ? vec3(.62,.86,1.) : vec3(.09,.95,.77));
           radiance = crown * (.4*phase.x + 2.2*(phase.y + phase.z));
         } else if (style < 5. && abs(N.y) < .75 && style != 4. &&
-                   (tier < .5 || (tier < 1.5 && distanceM > 1700.))) {
+                   (tier < .5 || (tier < 1.5 && distanceM > 1000.))) {
           // At small pixel budgets retain slab bands and one room sample.
           // Keep the full curtain wall for One WTC and its crown.
           vec2 pane = grid(p,mix(vec2(.59,.57),vec2(.9,.73),glass),fw);

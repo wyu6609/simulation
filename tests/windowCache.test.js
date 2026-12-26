@@ -464,7 +464,7 @@ test('rapid seated turns use a bounded panoramic capture in portrait and landsca
     const render = renderer.render
     let capturedTower = false, panorama
     renderer.render = (scene, eye) => {
-      if (trace.target?.width === (tier===0 ? 768 : 1024)) {
+      if (trace.target?.width === (tier===0 || pressure ? 768 : 1024)) {
         capturedTower ||= tower.visible
         panorama = trace.target
       }
@@ -501,7 +501,7 @@ test('rapid seated turns use a bounded panoramic capture in portrait and landsca
     assert.ok(panorama.width*panorama.height <= (tier===0 ? 200000 : 420000))
     // Settle at the desk: restore the sharp crop at the original rate.
     pose(0)
-    draw(2.1)
+    draw(2.4)
     assert.equal(trace.image,crop)
     let released = false
     panorama.addEventListener('dispose',()=>{ released=true })
@@ -511,7 +511,7 @@ test('rapid seated turns use a bounded panoramic capture in portrait and landsca
     hudson.userData.seatedWindow = false
     hudson.userData.atDesk = false
     camera.position.set(-1.8,1.62,.4)
-    draw(2.2)
+    draw(2.5)
     assert.equal(trace.image,crop)
     pass.dispose()
   }

@@ -4,6 +4,7 @@ import { disposeRooms } from '../disposeRooms.js'
 import { halfCanvas } from '../textureBudget.js'
 import { prepareTransforms } from '../sceneTransforms.js'
 import { parkedHybrid } from './startup.js'
+import { garageRenderLod } from './renderLod.js'
 import { parkingDetail } from './parkingDetail.js'
 import { parkedRuns, runSize } from './parkedRuns.js'
 import * as THREE from 'three'
@@ -215,8 +216,11 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
   let mirrorScale = 0
   makeBodyPaint(body,mirrors.invalidate).setPaint(preset.build.paint)
   const ignition = parkedHybrid(scene,body,updateDashboard,room.floor,sound,reduced)
-  let moving = false
+  let moving = false, reducedGeometry = low
   const detail = parkingDetail(vehicle)
+  const renderLod = garageRenderLod(vehicle)
+  // Prepare under the loading overlay instead of during the first pan.
+  if (low) renderLod.prepare()
   const sight = garageSight(vehicle,neighbors.parked)
   const blockers = [...room.obstacles.filter(o=>o.d>.55),...neighbors.obstacles]
   const picker = panelPicker(vehicle,assembly,blockers,()=>{
@@ -238,6 +242,7 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
   function dispose() {
     ignition.stop()
     detail.dispose()
+    renderLod.dispose()
     releaseTargets()
     disposeRooms(...roots)
     floorMap.dispose()
@@ -250,6 +255,7 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
     moving = true
   }
   function update(camera,player,dt,low=false,tier=low ? 1 : 2,constrained=false) {
+    reducedGeometry = tier <= 1
     const scale = tier===0 ? .125 : low ? .25 : 1
     if (scale!==mirrorScale) {
       mirrorScale = scale
@@ -292,8 +298,10 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
         avatar.visible = visible
       }
       sight.apply(assembly.positions)
+      if (reducedGeometry && sight.car) renderLod.apply(assembly.positions)
       renderer.render(scene,camera)
     } finally {
+      renderLod.restore()
       sight.restore()
       renderer.setRenderTarget(null)
       renderer.toneMapping = tone
