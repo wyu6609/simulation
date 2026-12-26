@@ -18,7 +18,11 @@ const reloads = Number(process.env.PROFILE_RELOADS || 0)
 const realtime = process.env.PROFILE_REALTIME==='1'
 const walking = process.env.PROFILE_WALK==='1'
 const guard = process.env.PROFILE_GUARD==='1'
+const revisitRooms=process.env.PROFILE_REVISIT_ROOMS==='1'
+if (revisitRooms && !guard) throw Error('PROFILE_REVISIT_ROOMS requires PROFILE_GUARD')
 const trips = guard || process.env.PROFILE_TRIPS==='1'
+const trackBuffers=process.env.PROFILE_GL_BUFFERS==='1'
+if (trackBuffers && !trips) throw Error('PROFILE_GL_BUFFERS requires PROFILE_TRIPS or PROFILE_GUARD')
 const entryTiming = process.env.PROFILE_ENTRY_TIME==='1'
 const picking = process.env.PROFILE_PICKING==='1'
 const compactTiming = process.env.PROFILE_COMPACT_TRIM==='1'
@@ -209,6 +213,39 @@ try {
       isMobile: phone, hasTouch: phone, deviceScaleFactor: phone ? 3 : 1,
       viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 },
       reducedMotion: realtime ? 'no-preference' : 'reduce',
+    })
+    if(trackBuffers)await page.addInitScript(()=>{
+      const proto=WebGL2RenderingContext.prototype, states=new WeakMap()
+      const bind=proto.bindBuffer,data=proto.bufferData,remove=proto.deleteBuffer
+      function state(gl) {
+        let s=states.get(gl)
+        if(!s){s={bound:new Map(),sizes:new Map(),bytes:0,peak:0,deleted:0};states.set(gl,s)}
+        return s
+      }
+      proto.bindBuffer=function(target,buffer) {
+        const s=state(this)
+        s.bound.set(target,buffer)
+        return bind.apply(this,arguments)
+      }
+      proto.bufferData=function(target,src,usage,offset=0,length=0) {
+        const result=data.apply(this,arguments)
+        const s=state(this),buffer=target===this.ARRAY_BUFFER ? this.getParameter(this.ARRAY_BUFFER_BINDING) : target===this.ELEMENT_ARRAY_BUFFER ? this.getParameter(this.ELEMENT_ARRAY_BUFFER_BINDING) : s.bound.get(target)
+        if(buffer) {
+          const bytes=typeof src==='number' ? src : src ? length ? length*(src.BYTES_PER_ELEMENT??1) :src.byteLength-offset*(src.BYTES_PER_ELEMENT??1) :0
+          s.bytes+=bytes-(s.sizes.get(buffer)??0)
+          s.sizes.set(buffer,bytes);s.peak=Math.max(s.peak,s.bytes)
+        }
+        return result
+      }
+      proto.deleteBuffer=function(buffer) {
+        const s=state(this),bytes=s.sizes.get(buffer)??0
+        s.bytes-=bytes;s.deleted+=bytes;s.sizes.delete(buffer)
+        return remove.apply(this,arguments)
+      }
+      window.glBufferReport=gl=>{
+        const s=state(gl)
+        return {bytes:s.bytes,peak:s.peak,count:s.sizes.size,deleted:s.deleted}
+      }
     })
     if (split) await page.addInitScript(()=>{
       window.cpuSplit={data:{},add(k,ms){this.data[k]=(this.data[k]||0)+ms}}
@@ -414,14 +451,37 @@ try {
           const {render, memory, programs} = renderer.info
           return { b1:!!basement.scene, ...memory, programs:programs.length,
             calls:render.calls, triangles:render.triangles,
-            frameMs:timing ? times : undefined }
+            frameMs:timing ? times : undefined, glBuffers:window.glBufferReport?.(gl) }
         },{guard,timing:process.env.PROFILE_TRIP_TIME==='1'})
         data.downloads = downloads
         console.log(JSON.stringify({device,name,...data}))
         return data
       }
+      const visitRooms=async label=>{
+        await page.keyboard.press('f')
+        const rooms=await page.evaluate(()=>{
+          const {renderer,game,step}=window.measure,gl=renderer.getContext()
+          if(!game.state.walking)throw Error('Cannot revisit apartment rooms')
+          const poses=[['bedroom',4.25,2.9,-1.14,-.16],['vanity',6.12,5.87,-Math.PI/2,0],
+            ['hallway',3.65,9.7,.35,-.16],['kitchen',-1.4,4.35,Math.PI-.32,-.19]]
+          return poses.map(([name,x,z,yaw,pitch])=>{
+            Object.assign(game.state.player,{x,z,yaw,pitch})
+            const frameMs=[]
+            for(let i=0;i<4;i++){
+              gl.finish();const start=performance.now();step(1000/60);gl.finish();frameMs.push(performance.now()-start)
+            }
+            const {calls,triangles}=renderer.info.render
+            if(!calls || gl.getError()!==gl.NO_ERROR)throw Error('Failed room redraw: '+name)
+            return {name,calls,triangles,frameMs}
+          })
+        })
+        for(const room of rooms)console.log(JSON.stringify({quality,...room,name:label+'-'+room.name}))
+        await page.keyboard.press('e')
+        await page.evaluate(()=>window.measure.step(1000/60))
+      }
       const initial = await sample('initial')
       if (guard) await budget.inspectApartment(page, quality, initial)
+      if(revisitRooms)await visitRooms('warm')
       if (preloads.length || initial.b1) throw Error('Garage was preloaded '+preloads.join(', '))
       entered = true
       let prior, warm
@@ -462,6 +522,7 @@ try {
         } else if (prior && (back.geometries>prior.geometries || back.textures>prior.textures))
           throw Error('GPU resources accumulated across garage visits')
         prior = back
+        if(revisitRooms && i===count)await visitRooms('revisit')
       }
       if (guard) await budget.inspectDeskSwipes(page,quality)
     }

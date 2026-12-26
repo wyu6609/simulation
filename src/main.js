@@ -168,7 +168,16 @@ async function start() {
     mirror.release()
     // Safe mode prioritizes a smaller concurrent GPU working set.
     // Keep CPU arrays and shader programs; Three reuploads visible buffers on return.
-    if (touch && quality.tier===0) releaseGeometryBuffers(outdoorScene)
+    if (touch && quality.tier===0) {
+      releaseGeometryBuffers(outdoorScene)
+      // The elevator always returns to the lounge desk. Retire buffers for
+      // remote rooms, but leave its immediate room and avatar warm.
+      for (const name of ['Bedroom','Bathroom','Tub slider','Medicine cabinet',
+        'Laundry closet','Shoe closet','Litter trays','Hallway runner and landscape']) {
+        const room=scene.getObjectByName(name)
+        if (room) releaseGeometryBuffers(room)
+      }
+    }
   })
   const game = setupControls({
     garage,

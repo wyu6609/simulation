@@ -1,5 +1,18 @@
 # Walking and first-use performance
 
+## Phase 48: Retire hidden room and instance GPU buffers in Safe mode
+
+While a touch device uses Safe (ultra-low) and enters B1, retire geometry buffers for the hidden bedroom, bathroom, hallway and closets as well as the outdoor scene. Retain their CPU data, materials and textures for return; the desk and immediate lounge stay warm. Three's InstancedMesh dispose event also releases its separately owned matrix/color buffers without deleting the CPU arrays. Instances with a morph texture retain their state. Higher quality tiers are unchanged.
+
+Reproduce with `PROFILE_GL_BUFFERS=1 PROFILE_REVISIT_ROOMS=1 PROFILE_GUARD=1 PROFILE_DEVICE=phone PROFILE_QUALITY=ultra-low npm run profile`. The opt-in WebGL2 allocation probe sums requested bufferData sizes minus corresponding deleteBuffer calls; it is not total VRAM, CPU memory, or a physical GPU measurement. Before the first garage visit and after the last return, the same bedroom, vanity, hallway and kitchen poses are drawn; the existing garage and seated-pan guards remain active.
+
+In ABBA (six visits per revision), every sampled B1 frame requested 16,491,569 versus 14,516,461 live buffer bytes (-12.0%, 855 to 787 allocations), and the desk returns 12,206,585 versus 10,340,853 (-15.3%). Peak across the three visits was 25,011,703 versus 23,036,595 (-7.9%). B1 retained 201 rather than 213 geometries, with identical 73 textures, 92 programs, 103 draws and 256,974 triangles. Returned room and desk draw/triangle counts matched.
+
+A separate ABBA with `PROFILE_TRIP_TIME=1` instead of the allocation probe timed software-rendered frames with gl.finish. Initial return steps were 11/13 ms before and 3/12 ms after; subsequent returns 2-3 versus 3-4 ms. First redraws of the four prewarmed rooms were 0-2 ms in both revisions, with no WebGL errors. The first-frame garage timing is mixed. This is a memory-working-set reduction, not a steady-state FPS or real-device crash-immunity claim.
+
+Verification: instance CPU array and morph-state regression, full unit suite, build, cross-browser suite, production cache tests, repeated Safe resource and desk-swipe guard.
+
+
 ## Phase 47: Repair valid cache records with stale source layouts
 
 An index record can pass its storage-format validation while its source signature disagrees with a newly generated vehicle. Previously that caused a correct live rebuild without replacing the record, so every subsequent visit repeated the work. B1 now keeps a writable connection until the live layout check has finished; collect replacement arrays only on an actual mismatch, save once, and close as before. Ordinary hits do not build replacement records or write storage. The other geometry caches retain their existing read-only hit behavior.

@@ -52,6 +52,10 @@ export function releaseGeometryBuffers(root) {
     g.dispose()
   }
   root.traverse(node => {
+    // InstancedMesh owns its matrix/color GL buffers separately from
+    // geometry. Its dispose event retires them but retains CPU arrays.
+    // A morph texture is stateful, so keep that exceptional mesh intact.
+    if (node.isInstancedMesh && node.morphTexture===null) node.dispose()
     release(node.geometry)
     variants.get(node)?.forEach(release)
   })
