@@ -24,5 +24,31 @@ function finishSurface(geo, mat) {`)
     '    const shade = surfaceShade;')
   edit('    colors.fill(intensity, 3 * i, 3 * i + 3);',
     '    colors[3*i]=colors[3*i+1]=colors[3*i+2]=intensity;')
+  // Keep these fixed contour tables outside the very hot sampling calls.
+  // All interpolations retain the original knots and arithmetic order.
+  for (const [name,arg] of [['rear','y'],['front','y'],['belt','x'],['sill','x']]) {
+    const re = new RegExp('(const '+name+' = [^\\n]+ =>\\n  at\\('+arg+', )(\\[\\n[\\s\\S]*?\\n  \\])')
+    const match = code.match(re)
+    if (!match) throw Error('Unexpected Pearl profile: '+name)
+    edit(match[0], 'const '+name+'Profile = '+match[2].replaceAll('\n  ','\n')+';\n'+match[1]+name+'Profile')
+  }
+  // The side shoulder and crease tables belong to the static flank profile.
+  const start = code.indexOf('function side(x, y) {')
+  if (start<0) throw Error('Unexpected Pearl side profile')
+  let profiles = ''
+  for (const [name,arg] of [['shoulder','y'],['fold','dy']]) {
+    const re = new RegExp('(const '+name+' = at\\('+arg+', )(\\[\\n[\\s\\S]*?\\n  \\])')
+    const match = code.slice(start).match(re)
+    if (!match) throw Error('Unexpected Pearl profile: '+name)
+    profiles += 'const '+name+'Profile = '+match[2].replaceAll('\n  ','\n')+';\n'
+    edit(match[0],match[1]+name+'Profile')
+  }
+  edit('function side(x, y) {',profiles+'function side(x, y) {')
+  // These terms are exactly zero outside their original fade intervals.
+  edit('  const fold = at(dy, foldProfile);','  const fold = door > 0 ? at(dy, foldProfile) : 0;')
+  edit('  const facet =\n    0.005','  const facet = x <= 1.76 || x >= 2.148 || y <= 0.5 || y >= 1.12 ? 0 :\n    0.005')
+  // Every belt datum exceeds .98, so the final blend weight is zero below it.
+  edit('  return mix(z, sill(x), clamp((y - 0.98) / (belt(x) - 0.98)) ** 1.65)',
+    '  return y <= 0.98 ? z : mix(z, sill(x), clamp((y - 0.98) / (belt(x) - 0.98)) ** 1.65)')
   return code
 }

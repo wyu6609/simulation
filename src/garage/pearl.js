@@ -466,17 +466,18 @@ function createPanels(onMove = () => {}, rackState = () => 'empty') {
 }
 
 // Shared datum for the exterior skin, service panels and rear glass.
+const rearProfile = [
+  [0.25, 2.145],
+  [0.39, 2.25],
+  [0.5, 2.262],
+  [0.58, 2.23],
+  [0.67, 2.214],
+  [1.12, 2.235],
+  [1.29, 2.225],
+  [1.57, 1.8666],
+];
 const rear = (y, z) =>
-  at(y, [
-    [0.25, 2.145],
-    [0.39, 2.25],
-    [0.5, 2.262],
-    [0.58, 2.23],
-    [0.67, 2.214],
-    [1.12, 2.235],
-    [1.29, 2.225],
-    [1.57, 1.8666],
-  ]) -
+  at(y, rearProfile) -
   0.036 * (Math.abs(z) / 0.87) ** 2 -
   0.037 * (Math.abs(z) / 0.87) ** 12;
 
@@ -8147,18 +8148,19 @@ function addHeadlamps(kit) {
   }
 }
 
+const frontProfile = [
+  [0.27, -2.16],
+  [0.31, -2.199],
+  [0.405, -2.212],
+  [0.52, -2.203],
+  [0.64, -2.197],
+  [0.74, -2.191],
+  [0.86, -2.18],
+  [0.98, -2.156],
+  [1.047, -2.143],
+];
 const front = (y, z) =>
-  at(y, [
-    [0.27, -2.16],
-    [0.31, -2.199],
-    [0.405, -2.212],
-    [0.52, -2.203],
-    [0.64, -2.197],
-    [0.74, -2.191],
-    [0.86, -2.18],
-    [0.98, -2.156],
-    [1.047, -2.143],
-  ]) +
+  at(y, frontProfile) +
   0.164 * (Math.abs(z) / 0.82) ** 3.6;
 
 // The two cells beside each side of the emblem take the four marker leads.
@@ -8789,66 +8791,70 @@ function addNose(kit) {
 // An original, approximate XA50 exterior. Profiles are shared by adjacent
 // panels so that the hood, fenders and greenhouse meet along the same curves.
 const nose = front(1.047, 0.82);
+const beltProfile = [
+  [nose, 1.047],
+  [-1.63, 1.092],
+  [-0.96, 1.16],
+  [-0.4, 1.129],
+  [1.4, 1.258],
+  [2.152, 1.29],
+];
 const belt = (x) =>
-  at(x, [
-    [nose, 1.047],
-    [-1.63, 1.092],
-    [-0.96, 1.16],
-    [-0.4, 1.129],
-    [1.4, 1.258],
-    [2.152, 1.29],
-  ]);
+  at(x, beltProfile);
+const sillProfile = [
+  [nose, 0.82],
+  [-1.73, 0.83],
+  [-0.96, 0.825],
+  [-0.4, 0.826],
+  [1.4, 0.827],
+  [1.83, 0.839],
+  [2.152, 0.87],
+];
 const sill = (x) =>
-  at(x, [
-    [nose, 0.82],
-    [-1.73, 0.83],
-    [-0.96, 0.825],
-    [-0.4, 0.826],
-    [1.4, 0.827],
-    [1.83, 0.839],
-    [2.152, 0.87],
-  ]);
+  at(x, sillProfile);
 const cowl = (u) => [-1.12 + 0.16 * u * u, 1.16 + 0.021 * (1 - u * u), 0.825 * u];
 const bottom = 0.27;
 const clamp = (t) => Math.max(0, Math.min(1, t));
+const shoulderProfile = [
+  [0.27, 0.848],
+  [0.31, 0.873],
+  [0.405, 0.892],
+  [0.444, 0.89],
+  [0.535, 0.878],
+  [0.685, 0.893],
+  [0.844, 0.901],
+  [0.926, 0.906],
+  [0.98, 0.902],
+  [1.047, 0.889],
+];
+const foldProfile = [
+  [-0.11, 0],
+  [-0.047, -0.012],
+  [-0.016, -0.016],
+  [0.016, 0.003],
+  [0.072, 0.006],
+  [0.21, 0],
+];
 function side(x, y) {
   const fender = Math.exp(-(((Math.abs(x) - 1.38) / 0.47) ** 4));
-  const shoulder = at(y, [
-    [0.27, 0.848],
-    [0.31, 0.873],
-    [0.405, 0.892],
-    [0.444, 0.89],
-    [0.535, 0.878],
-    [0.685, 0.893],
-    [0.844, 0.901],
-    [0.926, 0.906],
-    [0.98, 0.902],
-    [1.047, 0.889],
-  ]);
+  const shoulder = at(y, shoulderProfile);
   const f = clamp((x - front(y, 0.82)) / 0.266),
     b = clamp((rear(y, 0.87) - x) / 0.265);
   // The lower door crease rises sharply towards the rear wheel.
   const door = clamp((0.85 - Math.abs(x)) / 0.27);
   const dy = y - (0.598 + 0.115 * x);
-  const fold = at(dy, [
-    [-0.11, 0],
-    [-0.047, -0.012],
-    [-0.016, -0.016],
-    [0.016, 0.003],
-    [0.072, 0.006],
-    [0.21, 0],
-  ]);
+  const fold = door > 0 ? at(dy, foldProfile) : 0;
   // The second fold sweeps from the heel of the red lens to the bumper.
   // Fade out before the wheel trim and the rolled corner of the liftgate.
   const foldX = 1.81 + (y - 0.52) * 0.47;
   const fade = (v) => clamp(v) ** 2 * (3 - 2 * clamp(v));
-  const facet =
+  const facet = x <= 1.76 || x >= 2.148 || y <= 0.5 || y >= 1.12 ? 0 :
     0.005 * fade((x - 1.76) / 0.12) * fade((2.148 - x) / 0.078) *
     fade((y - 0.5) / 0.16) * fade((1.12 - y) / 0.12) *
     Math.exp(-(((x - foldX) / 0.085) ** 2));
   const flank = shoulder + 0.024 * fender + (door > 0 ? door * fold : 0) - facet;
   const z = mix(0.87, mix(0.82, flank, 1 - (1 - f) ** 2), 1 - (1 - b) ** 3);
-  return mix(z, sill(x), clamp((y - 0.98) / (belt(x) - 0.98)) ** 1.65)
+  return y <= 0.98 ? z : mix(z, sill(x), clamp((y - 0.98) / (belt(x) - 0.98)) ** 1.65)
 }
 // The fixed rear skin turns towards the liftgate from this shared edge.
 // Resume the original upper shoulder behind the smoked side lens.

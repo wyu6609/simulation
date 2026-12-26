@@ -1,5 +1,15 @@
 # Walking and first-use performance
 
+## Phase 45: Reuse exact body contour profiles
+
+Six fixed rear/front/belt/sill/shoulder/fold tables now live outside the repeated contour evaluations. Skip the lower crease lookup when its door weight is zero, the second facet when any original fade is zero, and the final shoulder blend below its zero-weight threshold. All knots and nonzero arithmetic are unchanged. The pinned Pearl importer regenerates the optimized module. SHA-256 comparisons of every generated mesh attribute, index, component range and transform matched the previous Low and full-detail vehicles, closed and open.
+
+Reproduce with `node --expose-gc scripts/pearlSurfaceProfile.mjs /path/to/baseline`: two balanced Node comparisons gave body build medians 225.34 to 204.05 ms and 222.22 to 203.16 ms. After regenerating the source, another comparison gave 220.53 to 210.54 ms. In 4x CPU-throttled Chromium phone Low (entry stages, uncached, ABBA, six entries each), body mean was 842.67 to 810.67 ms (3.8% lower), cold body 1020.5 to 948.5 ms, and whole entry mean 1847 to 1818.5 ms (1.5% lower). These are modest construction improvements, not steady-state or physical mobile FPS claims.
+
+Rejected experiments: numeric fender welding matched geometry but left entire Node body timing effectively unchanged (225.50 to 225.11 and 219.25 to 219.23 ms). Applying Safe lighting simplification alone to Low gave mixed fixed 8x-throttled seated panning (portrait 28.09 to 28.71 FPS, landscape 32.19 to 30.95); not shipped. A central side body-shape shortcut also lacked consistent additional savings.
+
+Verification: full unit suite, production build, cross-browser suite, production-cache cases and Low guard preceding push.
+
 ## Phase 44: Distribute exact parked-trim hashes across the vertex tuple
 
 Mix all three packed normal components into the existing position/finish hash, then avalanche before open-addressing lookup. Exact position, normal and finish comparisons still decide equality; representative order, draw ranges and mesh/material ownership are unchanged. A collision regression covers coincident coordinates with different normals and finish IDs. SHA-256 comparisons of all generated mesh attributes, indices, component ranges and local transforms matched the previous Low and full-detail parked vehicle, both with panels closed and opened.
