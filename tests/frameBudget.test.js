@@ -116,3 +116,16 @@ test('the lowest tier can shed transient work and releases it after sustained re
   run(400,16)
   assert.ok(!sample.constrained)
 })
+
+test('pinned Safe Mode can pace background work without ever switching tiers',()=>{
+  const {sample,run,steps} = trace(0)
+  run(210,1000/30,false)
+  assert.equal(sample.constrained,false)
+  run(140,50,false)
+  assert.ok(sample.constrained)
+  run(80,16,false)
+  assert.ok(sample.constrained)
+  run(1500,16,false)
+  assert.equal(sample.constrained,false)
+  assert.deepEqual(steps,[])
+})

@@ -1,14 +1,16 @@
 // A dev-only, deterministic render workload. No telemetry or instrumentation
 // is included in the shipped app. Use the same Chromium build for both runs.
+import { instrumentWalk, walkPhone } from './realtime.mjs'
 import { chromium } from '@playwright/test'
 import { createServer } from 'vite'
 import { resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 
+const realtime = process.env.PROFILE_REALTIME==='1'
 const walking = process.env.PROFILE_WALK==='1'
 const guard = process.env.PROFILE_GUARD==='1'
 const trips = guard || process.env.PROFILE_TRIPS==='1'
-const deviceFilter = process.env.PROFILE_DEVICE || (guard ? 'phone' : '')
+const deviceFilter = process.env.PROFILE_DEVICE || (guard || realtime ? 'phone' : '')
 const quality = process.env.PROFILE_QUALITY || (guard ? 'medium' : '')
 const basement = process.env.PROFILE_GARAGE==='1'
 const portrait = process.env.PROFILE_COMPANION === '1'
@@ -27,6 +29,8 @@ const forecast = {
 
 if (guard && (deviceFilter !== 'phone' || !['medium','ultra-low'].includes(quality) || walking || basement))
   throw Error('The render guard requires a phone starting in the apartment on Medium or Safe Mode')
+if (realtime && (deviceFilter!=='phone' || walking || trips || basement))
+  throw Error('Use PROFILE_REALTIME alone on the phone starting in the apartment')
 const root = resolve(process.argv[2] || '.')
 const server = await createServer({
   root, logLevel: 'error',
@@ -42,9 +46,10 @@ const server = await createServer({
       }
       // The fixed-view profiler owns TIME_ELAPSED while it draws each pose.
       // WebGL forbids a second active timing query in the same context.
-      if (gpu && !walking && id.endsWith('/src/gpuTimer.js'))
+      if (gpu && !walking && !realtime && id.endsWith('/src/gpuTimer.js'))
         return 'export function timer() { return {start(){},stop(){},dispose(){}} }'
       if (!id.endsWith('/src/main.js')) return
+      if (realtime) return instrumentWalk(code.replace('createCats(scene, Math.random,', 'createCats(scene, () => 0.35,'),gpu)
       return code
         // Scene construction allocates UUIDs. Seed roaming independently
         // so adding a mesh cannot change which route Loki takes.
@@ -108,7 +113,7 @@ try {
     const page = await browser.newPage({
       isMobile: phone, hasTouch: phone, deviceScaleFactor: phone ? 3 : 1,
       viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 },
-      reducedMotion: 'reduce',
+      reducedMotion: realtime ? 'no-preference' : 'reduce',
     })
     const errors = []
     let downloads = 0
@@ -127,7 +132,10 @@ try {
     await page.route('https://www.yuwilliam.com/**', route => route.fulfill({
       contentType: 'text/html', body: '<!doctype html><title>Profile</title>',
     }))
-    await page.clock.setFixedTime(new Date(clock))
+    // Playwright's full fake clock also intercepts RAF and timers. Only
+    // fix the time of day for the live walk, so frame pacing stays native.
+    if (realtime) await page.addInitScript(now => { Date.now = () => now }, Date.parse(clock))
+    else await page.clock.setFixedTime(new Date(clock))
     // Wait for deferred buffer uploads before testing the memory plateau.
     // Preserve Chromium's actual scheduling and the original idle deadline.
     if (guard) await page.addInitScript(()=>{
@@ -149,13 +157,25 @@ try {
     const url = new URL(server.resolvedUrls.local[0])
     if (quality) url.searchParams.set('quality',quality)
     if (basement) url.searchParams.set('view','garage')
+    const throttle = Number(process.env.PROFILE_CPU || 1)
+    if (realtime) {
+      if (!Number.isFinite(throttle) || throttle < 1) throw Error('PROFILE_CPU must be at least 1')
+      page.setDefaultTimeout(90000)
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Emulation.setCPUThrottlingRate',{rate:throttle})
+    }
     await page.goto(url.href, { waitUntil: 'domcontentloaded' })
-    await page.waitForFunction(() => window.measure, null, { timeout: 45000 })
+    await page.waitForFunction(() => window.measure, null, { timeout: realtime ? 90000 : 45000 })
     if (basement) await page.waitForFunction(()=>window.measure.basement.active)
     // Exclude the independently timed iframe handoff from pixel comparisons.
     if (process.env.PROFILE_SHOTS) await page.addStyleTag({ content: '#monitor { visibility: hidden !important }' })
+    if (realtime) {
+      await walkPhone(page,throttle,process.argv[3])
+      if (errors.length) throw Error(errors.join('\n'))
+      await page.close()
+      continue
+    }
     if (walking) {
-      const throttle = Number(process.env.PROFILE_CPU || 1)
       const devtools = await page.context().newCDPSession(page)
       await devtools.send('Emulation.setCPUThrottlingRate',{ rate: throttle })
       await page.waitForTimeout(1100)

@@ -37,6 +37,20 @@ test('pure rain and snow submit only their own particles and retain crossfade se
   }
 })
 
+test('Safe Mode precipitation sheds load and recovers without replacing the field', () => {
+  const scene = new T.Scene()
+  scene.userData.tier = 0
+  const update = createPrecipitation(scene, true)
+  const field = scene.getObjectByName('Precipitation')
+  const geometry = field.geometry
+  for (const [on,count] of [[false,220],[true,141],[false,220]]) {
+    scene.userData.constrained = on
+    update(1,{ rain:1, snow:0, day:1, dusk:0, night:0, wind:2 })
+    assert.equal(field.geometry, geometry)
+    assert.equal(geometry.instanceCount,count)
+  }
+})
+
 test('reflection and main passes each see current poses without repeating transforms', () => {
   const scene = new T.Scene()
   const begin = prepareTransforms(scene)
@@ -62,6 +76,30 @@ test('reflection and main passes each see current poses without repeating transf
   scene.onBeforeRender()
   assert.equal(updates, 2)
   assert.equal(toe.matrixWorld.elements[12], 3.2)
+})
+
+test('a sampled pose skips only consecutive visible frames and resumes after culling', () => {
+  const scene = new T.Scene()
+  const begin = prepareTransforms(scene), rig = new T.Group()
+  scene.add(rig)
+  let updates = 0
+  rig.updateMatrixWorld = () => { updates++; rig.matrixWorldNeedsUpdate = false }
+  function step() { begin(); scene.onBeforeRender(); scene.onBeforeRender() }
+  rig.userData.reusePose = true
+  step()
+  step()
+  step()
+  assert.equal(updates,1)
+  rig.visible = false
+  step()
+  rig.visible = true
+  step()
+  assert.equal(updates,2)
+  rig.matrixWorldNeedsUpdate = true
+  step()
+  rig.userData.reusePose = false
+  step()
+  assert.equal(updates,4)
 })
 
 test('all cats reuse identical skin bindings while retaining independent coats and skeletons', () => {

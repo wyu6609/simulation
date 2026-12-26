@@ -197,6 +197,7 @@ function emblem(c) {
 
 export function addMacBook(b) {
   const p = b.group(laptop.x, laptop.y, laptop.z, Math.PI)
+  p.name = 'Laptop labels'
   const silver = 0xc9ced8
   b.shadow(p, 0, 0.001, 0, 0.5, 0.36)
   b.box(p, 0, 0.0075, 0, 0.356, 0.013, 0.236, silver, 0.006)

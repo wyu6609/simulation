@@ -1,5 +1,32 @@
 # Walking and first-use performance
 
+## Phase 7 real-time mobile route
+
+```sh
+PROFILE_REALTIME=1 PROFILE_CPU=12 PROFILE_GPU=1 PROFILE_QUALITY=ultra-low node scripts/profile.mjs . candidate
+```
+
+Run this revision of the profiler against each checkout by replacing `.` with its path. Chrome runs the original animation loop, including adaptive resolution and frame budgeting. Only the weather clock is fixed. The test throttles the CPU before loading, waits 900 ms at the desk, stands, then drives the joystick and look controls. It opens the refrigerator, checks that walking away closes it and continues past the window to the bathroom mirror. E returns to the desk for the second lap. Chrome uses the host GPU. Test on hardware before drawing conclusions about a particular phone.
+
+Each JSON record includes a lap and per-leg breakdown. Compare FPS using total frames divided by total elapsed seconds. Here `p95` measures intervals between completed draw callbacks. `cpuP95` includes render submission and any synchronous driver waits. `gpuP95` uses sparse asynchronous results that can arrive on a later leg. `readyMs` ends at animation loop setup, before the stand and walk. The real-time and fixed-step methods use different time bases, so their FPS numbers should be compared only within the same test.
+
+### Fixed camera comparison with 1869468
+
+Safe Mode, Chromium, 390 × 844 CSS viewport, 336 × 728 drawing buffer, clear weather. Run `PROFILE_DEVICE=phone PROFILE_QUALITY=ultra-low npm run profile` to repeat. The sums weight all seven views equally. They measure submitted work, independent of display rate.
+
+| View | Draw calls before | After | Triangles before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Desk | 32 | 30 | 34,397 | 33,347 |
+| Lounge | 15 | 12 | 15,952 | 14,828 |
+| Kitchen | 14 | 12 | 7,160 | 6,140 |
+| Refrigerator | 11 | 10 | 4,034 | 2,874 |
+| Window | 13 | 9 | 4,982 | 3,646 |
+| Bedroom | 7 | 7 | 12,104 | 11,516 |
+| Vanity | 24 | 22 | 21,902 | 20,723 |
+| Total | 116 | 102 | 100,531 | 93,074 |
+
+## Fixed-step walk
+
 The walking benchmark records two 433-frame laps through the kitchen, fridge doors, turn toward the glass, waterfront, vanity and medicine cabinet. Use the same script against both worktrees. Start from each checkout with its own dependencies installed. Replace the label with the revision under test.
 
 ```sh
@@ -19,7 +46,7 @@ Each step advances scene time by 1/60 second. The FPSRUN lines divide submitted 
 - Low and Safe Mode retain the cropped Hudson target through quick pans. Medium can still draw straight to its HDR target. The room, mullions and input remain live.
 - Distant phone mirrors use a smaller area of the same target and refresh less frequently. Walking past a mirror no longer requires a full body pose unless a live reflection or the first-person view needs it.
 - The kitchen, lounge and bathroom reorder opaque index blocks once. The camera clips complete blocks conservatively. Shadow bakes restore the full range.
-- Low tiers sample far resting poses and distant typing at 24 Hz. Motion, pickup, petting and near interactions retain their normal cadence.
+- Low tiers sample far resting poses and distant typing at 24 Hz, or 12 Hz when Safe Mode is under pressure. Motion, pickup, petting and near interactions retain their normal cadence.
 - WebGL shader linking and actor uploads move into setup or idle gaps. Geometry staging relies on Three r180 updating attributes before testing material visibility. Check the first walk after a Three upgrade.
 - Auto defers increases during input. Medium prepares High's post programs over several quiet ticks. Sustained pressure can still reduce quality while moving.
 

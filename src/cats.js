@@ -532,16 +532,19 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     finishPose()
     updateWorld.call(this, force)
   }
-  function update(time, dt = 0, eye, low, balanced) {
+  function update(time, dt = 0, eye, low, balanced, paced) {
+    const rate = paced ? 12 : 24
     // Stagger distant resting poses. Keep contact, travel and reactions
     // at input rate, and integrate the full elapsed time for gaze easing.
     if ((low || balanced) && eye && !move && !held && !returning && !lowering && !blend &&
         !love && !heartLift && meowAge === 1 && sincePet > 2 &&
         root.position.distanceToSquared(eye) > 3.5**2 &&
-        Math.floor(time*24 + id*.29) === Math.floor(lastPose*24 + id*.29)) {
+        Math.floor(time*rate + id*.29) === Math.floor(lastPose*rate + id*.29)) {
+      root.userData.reusePose = !pending
       skipped += dt
       return
     }
+    root.userData.reusePose = false
     pending = null
     lastPose = time
     dt += skipped
@@ -772,7 +775,8 @@ export function createCats(scene, random = Math.random, pocket, bedroomPocket) {
   return {
     cats,
     update(time, dt, eye, low, balanced) {
-      for (const cat of cats) cat.update(time, dt, eye, low, balanced)
+      const paced = scene.userData.tier === 0 && scene.userData.constrained
+      for (const cat of cats) cat.update(time, dt, eye, low, balanced, paced)
     },
   }
 }

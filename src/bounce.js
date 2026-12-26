@@ -159,6 +159,19 @@ function slingShadows(scene) {
   }
 }
 
+// Most floor and wall pixels lie outside the monitor and ceiling panel's
+// radii. Skip attenuation and the entire BRDF where Three's falloff is zero.
+// Keep the original loop, shadow/map logic and unbounded lights intact.
+const roomLights = THREE.ShaderChunk.lights_fragment_begin.replace(
+  /get(?:Point|Spot)LightInfo\( (pointLight|spotLight), geometryPosition, directLight \);[\s\S]*?RE_Direct\([^;]*\);/g,
+  (body,light) => `{
+    vec3 offset = ${light}.position - geometryPosition;
+    if (${light}.distance <= 0.0 || dot(offset,offset) < ${light}.distance * ${light}.distance) {
+      ${body}
+    }
+  }`,
+)
+
 export function installBounce(scene) {
   const atlas = bakeBounce(scene.getObjectByName('Apartment').userData.plan)
   const sunlight = new THREE.Color()
@@ -170,6 +183,7 @@ export function installBounce(scene) {
     const ground = ao.includes('floorContact')
     const cabinet = ao.includes('doors')
     attach(mesh,name,shader=>{
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',roomLights)
       shader.uniforms.bounceMap = { value: atlas }
       shader.uniforms.bounceSky = { value: sunlight }
       shader.uniforms.bouncePower = { value: artificial }

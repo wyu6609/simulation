@@ -496,10 +496,30 @@ test('unchanged eyes reuse only static shore tests and recheck projection change
   assert.equal(reads, 4)
 })
 
+test('static print panes skip gaps between individual panels and reappear after a turn or bake', () => {
+  const { scene, camera, apply } = room()
+  const prints = scene.getObjectByName('Framed print glazing')
+  camera.position.set(-2.65, 1.62, 5.53)
+  camera.rotation.set(-.15, Math.PI, 0, 'YXZ')
+  const frustum = apply(camera)
+  assert.equal(frustum.intersectsObject(prints), true, 'the batch sphere alone is too loose')
+  assert.equal(prints.visible, false)
+  apply(camera, true)
+  assert.equal(prints.visible, true)
+  apply(camera)
+  assert.equal(prints.visible, false)
+  camera.position.set(-2, 1.62, 1.845)
+  camera.rotation.y = Math.PI / 2
+  apply(camera)
+  assert.equal(prints.visible, true)
+})
+
 test('narrow room draws keep every triangle touching the frustum and reset fully for a shadow bake',()=>{
   const {scene,camera,apply} = room()
   const corner = new T.Vector3(), bounds = new T.Box3()
   for (const [name,x,z,yaw] of [
+    ['Walnut floor',-2.65,5.53,Math.PI], ['Granite counters',-2.65,5.53,Math.PI],
+    ['Light fixtures',-2.65,5.53,Math.PI], ['Contact shadows',-2.65,5.53,Math.PI],
     ['Kitchen',-2.65,5.53,Math.PI], ['Lounge',.76,2.02,1.63], ['Bathroom',6.45,5.89,-1.51],
   ]) {
     const mesh = scene.getObjectByName(name)

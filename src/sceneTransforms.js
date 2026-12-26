@@ -12,8 +12,11 @@ export function prepareTransforms(scene) {
       // A baked leaf has no moving descendants. A manual updateMatrix()
       // marks it dirty again, for example when a desk changes height.
       if (!root.matrixAutoUpdate && !root.children.length && !root.matrixWorldNeedsUpdate && updated.has(root)) continue
-      if (updated.get(root) === frame) continue
-      root.updateMatrixWorld()
+      // Only an unchanged sampled pose can reuse bone matrices. Never
+      // skip its first visible pass or a dirty parent after an interaction.
+      const last = updated.get(root)
+      if (last === frame) continue
+      if (last !== frame-1 || !root.userData.reusePose || root.matrixWorldNeedsUpdate) root.updateMatrixWorld()
       updated.set(root, frame)
     }
   }

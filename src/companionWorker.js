@@ -1,0 +1,57 @@
+import { BufferAttribute, BufferGeometry, Float16BufferAttribute } from 'three'
+
+function restore(packet) {
+  const surfaces = {}
+  for (const [finish, { attributes, index, full, morphs, relative }] of Object.entries(packet)) {
+    const geo = new BufferGeometry()
+    for (const [key, [data, size, normalized, half]] of Object.entries(attributes)) {
+      const Attribute = half ? Float16BufferAttribute : BufferAttribute
+      geo.setAttribute(key, new Attribute(data, size, normalized))
+    }
+    geo.setIndex(new BufferAttribute(index, 1))
+    geo.setDrawRange(0, full)
+    geo.morphTargetsRelative = relative
+    if (morphs) geo.morphAttributes.position = morphs.map(data => new BufferAttribute(data, 3))
+    surfaces[finish] = geo
+  }
+  return surfaces
+}
+
+// Never block the first sighting waiting for a download or worker. An
+// early turn, unsupported browser or blocked worker uses the local sculpt.
+export function prepareCompanionGeometry() {
+  if (typeof Worker === 'undefined') return null
+  let worker, packet
+  function stop() {
+    if (!worker) return
+    worker.onmessage = worker.onerror = worker.onmessageerror = null
+    worker.terminate()
+    worker = null
+  }
+  try {
+    worker = new Worker(new URL('./companionBake.worker.js', import.meta.url), { type: 'module' })
+  } catch {
+    return null
+  }
+  worker.onmessage = event => {
+    packet = event.data
+    stop()
+  }
+  worker.onerror = event => {
+    event.preventDefault()
+    stop()
+  }
+  worker.onmessageerror = stop
+  function dispose() {
+    stop()
+    packet = null
+  }
+  return {
+    take() {
+      const result = packet
+      dispose()
+      return result && { head:restore(result.head), body:restore(result.body) }
+    },
+    dispose,
+  }
+}

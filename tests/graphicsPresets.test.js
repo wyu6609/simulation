@@ -33,7 +33,7 @@ test('crowd presets retain complete families and restore every original instance
   const crowd = createPromenadeCrowd({},-120.4,meshes)
   const full = meshes.map(m=>m.geometry.instanceCount)
   const resize = crowdQuality(crowd)
-  for (const {crowd:factor} of Object.values(presets)) {
+  for (const {crowd:factor} of [{crowd:.10},...Object.values(presets)]) {
     resize(factor)
     meshes.forEach(({geometry:g},i)=>{
       const {path,style} = g.attributes

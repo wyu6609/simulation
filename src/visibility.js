@@ -177,20 +177,52 @@ const orderByRoom = new Map([
   ['Window frame', box => box.min.x + box.max.x],
 ])
 
+// The print panes span multiple rooms in one instanced draw. Their union
+// sphere covers most of the apartment. Test the fixed instances separately
+// but leave their index order and transparent sorting unchanged.
+function printBounds(mesh) {
+  if (!mesh) return []
+  const matrix = new THREE.Matrix4()
+  const bounds = []
+  mesh.updateWorldMatrix(true, false)
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.getMatrixAt(i, matrix)
+    matrix.premultiply(mesh.matrixWorld)
+    bounds.push(mesh.geometry.boundingBox.clone().applyMatrix4(matrix).expandByScalar(.0001))
+  }
+  return bounds
+}
+
 export function createVisibility(scene, desk, exterior, pocket, cats = [], bedroomPocket) {
   const structure = scene.getObjectByName('Apartment')
   const groups = [...structure.children, ...desk.solids, ...(desk.lights ?? [])]
   // These batches span all rooms. The shell is also a parent, so it must
   // remain visible when only a child intersects the camera.
-  const shared = [structure, scene.getObjectByName('Light fixtures'), scene.getObjectByName('Contact shadows')]
-    .filter(mesh => mesh?.geometry?.attributes?.position)
-    .map(mesh => ({ mesh, trim: staticRanges(mesh.geometry) }))
+  // The floor runs in strips from one side of the apartment to the other.
+  // Each desk contact patch is two triangles. The distant laptop patch
+  // should not keep the entire desk in the kitchen view.
+  const shared = [
+    [structure], [scene.getObjectByName('Light fixtures'), 24], [scene.getObjectByName('Contact shadows'), 24],
+    [scene.getObjectByName('Walnut floor'), 12], [scene.getObjectByName('Desk shadows'), 2],
+  ].filter(([mesh]) => mesh?.geometry?.attributes?.position)
+    .map(([mesh, span]) => ({ mesh, trim: staticRanges(mesh.geometry, undefined, span) }))
+  const prints = scene.getObjectByName('Framed print glazing')
+  const panels = printBounds(prints)
+  const blinds = scene.getObjectByName('Gathered window blinds')
+  const blindBounds = blinds && new THREE.Box3().setFromObject(blinds).expandByScalar(.0001)
+  const laptop = scene.getObjectByName('Laptop labels')
+  const laptopBounds = laptop && new THREE.Box3().setFromObject(laptop).expandByScalar(.0001)
   // These batches are baked in world coordinates, including the light
   // strips in the PC. Never trim articulated props or the shadow bake.
   const ranges = new Map()
   for (const mesh of groups) {
     const g = mesh.geometry
-    if ((g.index?.count ?? g.attributes?.position.count) > 3000) {
+    // Keep the island top and the counters either side of the stove in
+    // one draw without submitting a clearcoat shader for the gaps.
+    if (mesh.name === 'Granite counters') {
+      ranges.set(mesh, staticRanges(g, undefined, 12))
+    } else if ((g.index?.count ?? g.attributes?.position.count) > 3000) {
       ranges.set(mesh, staticRanges(g, orderByRoom.get(mesh.name)))
     }
   }
@@ -297,6 +329,9 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
       staticView.copy(vp)
       staticEye.copy(eye)
       staticFlags = flags
+      if (prints) prints.visible = baking || panels.some(inView)
+      if (blinds) blinds.visible = baking || inView(blindBounds)
+      if (laptop) laptop.visible = baking || (lounge && loungeView(laptopBounds))
     }
     if (changed) for (const { mesh, trim } of shared) {
       if (baking) mesh.geometry.setDrawRange(0, Infinity)

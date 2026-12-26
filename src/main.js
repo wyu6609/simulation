@@ -17,6 +17,7 @@ import { lightApartment } from './lighting.js'
 import { createInterior } from './interior.js'
 import { createStationFlow } from './catStation.js'
 import { createCats } from './cats.js'
+import { prepareCompanionGeometry } from './companionWorker.js'
 import { kitchenCompanion } from './companion.js'
 import { createComputer, loadPortfolio } from './computer.js'
 import { createDesk } from './desk.js'
@@ -75,6 +76,7 @@ async function start() {
   const pets = createCats(scene, Math.random, pocket, bedroomPocket)
   const player = createPlayerBody(scene)
   const directGarage = new URLSearchParams(location.search).get('view') === 'garage'
+  const companionGeometry = directGarage ? null : prepareCompanionGeometry()
   const refrigerator = createRefrigerator(scene)
   built = 10
   report()
@@ -107,7 +109,7 @@ async function start() {
   const deskMask = deskDepth(desk)
   exterior.add(deskMask)
   await loading.stage('Preparing the lighting', 85)
-  const companion = kitchenCompanion(scene)
+  const companion = kitchenCompanion(scene, companionGeometry)
   const visibility = createVisibility(scene, desk, exterior, pocket, pets.cats, bedroomPocket)
   const light = lightApartment(scene, renderer, touch, fixtures)
   const laptop = scene.getObjectByName('Laptop screen')
@@ -294,9 +296,9 @@ async function start() {
     const dt = Math.min(0.085, elapsed)
     stats?.begin()
     // Measure all scene passes together. Use the same timer for telemetry
-    // and Auto so simultaneous TIME_ELAPSED queries can never overlap.
+    // and adaptive settings so simultaneous TIME_ELAPSED queries can never overlap.
     let gpuMs
-    if ((stats || (touch && quality.automatic && !paused)) && now >= nextSample) {
+    if ((stats || (touch && (quality.automatic || quality.tier === 0) && !paused)) && now >= nextSample) {
       gpu ??= timer(renderer.getContext())
       gpuMs = gpu.start()
       nextSample = now + 145
@@ -342,6 +344,7 @@ async function start() {
     disposed = true
     resetTimer()
     context.dispose()
+    companionGeometry?.dispose()
     warm.dispose()
     renderer.setAnimationLoop(null)
     observer.disconnect()

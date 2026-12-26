@@ -125,6 +125,9 @@ test('idle actor uploads share geometry, never draw, and leave live visibility, 
     root.name = name
     room.add(root)
   }
+  const shelves = new BoxGeometry()
+  unique.add(shelves)
+  room.getObjectByName('Refrigerator').add(new Mesh(shelves))
   renderer.info = {autoReset:true}
   renderer.shadowMap = {needsUpdate:true}
   renderer.render=stage=>{
@@ -144,12 +147,12 @@ test('idle actor uploads share geometry, never draw, and leave live visibility, 
     next=null
     job({timeRemaining:()=>0})
   }
-  assert.equal(uploads,2)
+  assert.equal(uploads,3)
   const head = calls.indexOf('head')
   assert.deepEqual(calls.slice(0,head),[
-    'stock',['Apartment',false],['Refrigerator',false],['Loki',false],['Vanity mirror',false],
+    'stock',['Apartment',false],['Refrigerator',false],['Loki',false],['Vanity mirror',false],['Companion',false],
   ])
-  assert.ok(head > 0 && head < calls.findIndex(c=>c[0]==='Companion'))
+  assert.ok(head > 0 && head < calls.findIndex(c=>c[0]==='Companion' && c[1]))
   assert.equal(calls.filter(c=>c[0]==='Companion').length,2)
   assert.ok(!calls.some(c=>c[0]==='Bay'))
   assert.equal(unique.size,0)

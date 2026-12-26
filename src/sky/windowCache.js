@@ -3,8 +3,9 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { waterfrontVisible } from '../visibility.js'
 
 // The nearest outdoor structures are over 100 m away. Reproject a padded
-// view for small head turns, never the room or window frames. The maximum
-// 19 cm between captures limits parallax to roughly one or two phone pixels.
+// view for small head turns, never the room or window frames. Limit drift
+// to 19 cm (up to 28 cm on small constrained buffers) to keep parallax
+// within roughly one or two rendered phone pixels.
 // Refresh distant water, boats and pedestrians at 8, 12 or 20 Hz.
 export function windowCache(hudson) {
   const target = new THREE.WebGLRenderTarget(1,1)
@@ -13,7 +14,8 @@ export function windowCache(hudson) {
   const mapping = new THREE.Matrix4()
   const rotation = new THREE.Matrix4()
   const corner = new THREE.Vector4()
-  const previous = new THREE.Quaternion()
+  const previous = new THREE.Quaternion(), delta = new THREE.Quaternion()
+  const uvProjection = new THREE.Matrix4()
   const mask = hudson.getObjectByName('Desk depth mask')
   // A batch excluded by the apartment's tighter frustum can enter the
   // padded region during a turn. Never reuse a capture missing that batch.
@@ -44,11 +46,11 @@ export function windowCache(hudson) {
         #include <colorspace_fragment>
       }`,
   }))
-  let stamp = -Infinity, previousTier, hasEye = false, reused = false
+  let priorTime, stamp = -Infinity, previousTier, hasEye = false, reused = false
   function project(camera, size, rect) {
     // A camera ray has no translation. Keep the perspective divide until
     // after interpolation to preserve straight lines during rotation.
-    mapping.multiplyMatrices(source.projectionMatrix,rotation.extractRotation(source.matrixWorldInverse))
+    mapping.multiplyMatrices(uvProjection,rotation.extractRotation(source.matrixWorldInverse))
       .multiply(rotation.extractRotation(camera.matrixWorld))
       .multiply(camera.projectionMatrixInverse)
     // Only these four rays bound the blit. Leave a texel inside each
@@ -65,24 +67,29 @@ export function windowCache(hudson) {
     }
     return true
   }
-  function cropCapture(rect,size,native) {
+  function cropCapture(rect,size,native,width) {
     // Preserve the padded camera and texture allocation. Scissor off
     // hidden walls in addition to the final blit, keeping the camera's
     // overscan and a small guard on each side for the next step.
-    const w = target.width, h = target.height
-    const sx = native ? 1 : w*source.zoom/size.x
+    const w = target.viewport.z, h = target.height
+    const sx = native ? 1 : width*source.zoom/size.x
     const sy = native ? 1 : h*source.zoom/size.y
-    const x = Math.max(0,Math.floor(rect.x*sx-.04*w-2))
+    const x = Math.max(0,Math.floor(rect.x*sx-.04*width-2))
     const y = Math.max(0,Math.floor(rect.y*sy-.04*h-2))
-    const right = Math.max(0,Math.floor((size.x-rect.x-rect.z)*sx-.04*w-2))
+    const right = Math.max(0,Math.floor((size.x-rect.x-rect.z)*sx-.04*width-2))
     const top = Math.max(0,Math.floor((size.y-rect.y-rect.w)*sy-.04*h-2))
-    target.scissor.set(x,y,w-x-right,h-y-top)
-    target.scissorTest = !!(x || y || right || top)
+    target.scissor.set(target.viewport.x+x,y,w-x-right,h-y-top)
+    target.scissorTest = !!(target.viewport.x || x || y || right || top)
   }
   function prepare(renderer, exterior, camera, size, rect) {
     const { skyTime:now, tier } = hudson.userData
     const native = tier === 2, minimal = tier === 0
-    const turn = hasEye ? Math.abs(previous.dot(camera.quaternion)) : 1
+    const alignment = hasEye ? previous.dot(camera.quaternion) : 1
+    const turn = Math.abs(alignment)
+    // Account for equivalent quaternions with opposite signs at a yaw wrap.
+    const yaw = minimal && hasEye ? delta.copy(previous).invert().multiply(camera.quaternion).y * Math.sign(alignment) : 0
+    const elapsed = now-priorTime
+    priorTime = now
     hasEye = true
     previous.copy(camera.quaternion)
     // Only Medium can switch paths without linking another set of
@@ -97,7 +104,12 @@ export function windowCache(hudson) {
     // A stationary camera maps every display pixel to a texel centre.
     const pad = native ? Math.ceil(.035*size.y) : 0
     const scale = native ? 1 : Math.min(minimal ? .72 : .87,Math.sqrt((minimal ? 200000 : 420000)/(size.x*size.y)))
-    const w = Math.round(size.x*scale)+2*pad, h = Math.round(size.y*scale)+2*pad
+    const width = Math.round(size.x*scale)+2*pad, h = Math.round(size.y*scale)+2*pad
+    // Portrait turns quickly exhaust the narrow horizontal guard. Reserve
+    // spare texels once, under the same 200k ceiling, to avoid resizes
+    // when swipes start and stop. Use the original viewport at rest.
+    const lead = minimal && camera.aspect<1 ? Math.max(0, Math.floor(Math.min(width*.15, (200000/h-width)/2))) : 0
+    const w = width + 2*lead
     const hz = native ? 20 : minimal ? 8 : 12
     // If capture itself took 50-85 ms on a struggling phone, allow one
     // inexpensive frame to recover before refreshing the expensive view.
@@ -105,7 +117,8 @@ export function windowCache(hudson) {
     const fresh = age < 1/hz-.0001 || (!reused && age <= .0851)
     // At 2.15 m/s one slow (50-85 ms) frame can traverse the entire
     // normal tolerance. Allow one walking step, never a teleport.
-    const drift = Math.max(native ? .1 : .14, Math.min(.19,2.2*age+.003))
+    const limit = minimal && hudson.userData.constrained ? Math.min(.28, Math.max(.19, 170/Math.max(size.x,size.y))) : .19
+    const drift = Math.max(native ? .1 : .14, Math.min(limit,2.2*age+.003))
     if (previousTier===tier && age>=0 && fresh &&
         target.width===w && target.height===h &&
         source.position.distanceToSquared(camera.position) < drift*drift && project(camera,size,rect)) {
@@ -116,7 +129,11 @@ export function windowCache(hudson) {
         return true
       }
     }
-    hudson.userData.prepareOutdoor?.(w,h)
+    // The delta quaternion stores the sine of the half-angle. Lead
+    // sustained swipes above ~0.5 rad/s, skipping single-frame jumps.
+    const sweeping = lead>0 && elapsed>0 && turn>.98 && Math.abs(yaw)>.25*elapsed
+    const captureWidth = sweeping ? w : width
+    hudson.userData.prepareOutdoor?.(captureWidth,h)
     // As the eye approaches the glass, the sill exposes successive strips
     // of the plaza. Anticipate at most 14 cm of travel within this frame's
     // overscan. A reversal still invalidates missing batches as usual.
@@ -128,8 +145,17 @@ export function windowCache(hudson) {
     source.quaternion.copy(camera.quaternion)
     source.fov = camera.fov
     source.zoom = native ? size.y/h : 1/1.18
-    source.aspect = native ? camera.aspect*w/size.x*source.zoom : camera.aspect
-    source.updateProjectionMatrix()
+    if (sweeping) {
+      // Put both margins on the leading edge at unchanged pixel density.
+      // Keep the exact camera aspect even for rounded target dimensions.
+      const height = width/camera.aspect
+      source.setViewOffset(width,height,yaw>0 ? -2*lead : 0,0,w,height)
+    } else {
+      source.aspect = native ? camera.aspect*w/size.x*source.zoom : camera.aspect
+      source.clearViewOffset()
+    }
+    // A centred viewport at rest occupies only part of the texture.
+    uvProjection.makeScale(captureWidth/w,1,1).multiply(source.projectionMatrix)
     source.updateMatrixWorld()
     const prior = renderer.getRenderTarget()
     const masked = mask?.visible
@@ -138,9 +164,11 @@ export function windowCache(hudson) {
       // The desk silhouette must never be baked into a moving background.
       if (mask) mask.visible = false
       if (target.width!==w || target.height!==h) target.setSize(w,h)
-      cropCapture(rect,size,native)
+      target.viewport.set(sweeping ? 0 : lead,0,captureWidth,h)
+      cropCapture(rect,size,native,width)
       renderer.setRenderTarget(target)
-      if (moving) {
+      if (moving || sweeping) {
+        if (!moving) forecast.copy(camera.position)
         margin.setFromProjectionMatrix(mapping.multiplyMatrices(source.projectionMatrix,source.matrixWorldInverse))
         for (const batch of batches) {
           const box = batch.userData.shoreBounds ?? batch.boundingBox

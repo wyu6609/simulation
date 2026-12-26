@@ -3,11 +3,12 @@ import * as THREE from 'three'
 // Keep a single draw for each static batch. Group the selected opaque batches
 // spatially once, before upload. The original order is kept for transparency.
 // At render time only the two ends of the draw range can change.
-export function staticRanges(geometry, order) {
+export function staticRanges(geometry, order, triangles = order ? 24 : 96) {
   const positions = geometry.attributes.position
   const index = geometry.index
   const count = index?.count ?? positions.count
-  const span = (order ? 24 : 96) * 3
+  if (!Number.isInteger(triangles) || triangles < 1) throw new RangeError('Expected a positive triangle block size')
+  const span = triangles * 3
   const blocks = []
   const point = new THREE.Vector3()
   for (let start = 0; start < count; start += span) {

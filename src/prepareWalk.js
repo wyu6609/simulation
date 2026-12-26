@@ -51,15 +51,25 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
     }
     // A first sighting can finish an actor between slices. Its iterator
     // then exits without submitting the same geometry a second time.
-    for (const build of [options.prepareHead,options.prepareFace,options.prepareCompanion]) {
+    for (const build of [options.prepareFace,options.prepareCompanion]) {
       if (build?.idle) yield* build.idle()
       else if (build) yield build
     }
-    const actors = ['Companion','Player','Snowball']
-    for (const name of ['Companion','Player head']) {
-      const root = room.getObjectByName(name)
-      if (root) yield () => compile(root, room, offscreen)
+    // Submit the kitchen programs before the reflection-only head. Upload
+    // the first walk's geometry while those programs finish linking.
+    const companion = room.getObjectByName('Companion')
+    if (companion) yield () => compile(companion, room, offscreen)
+    if (!offscreen) {
+      for (const name of ['Companion','Refrigerator','Apartment']) {
+        const root = room.getObjectByName(name)
+        if (root) yield* buffers(root)
+      }
     }
+    if (options.prepareHead?.idle) yield* options.prepareHead.idle()
+    else if (options.prepareHead) yield options.prepareHead
+    const head = room.getObjectByName('Player head')
+    if (head) yield () => compile(head, room, offscreen)
+    const actors = ['Companion','Player','Snowball']
     if (!options.primed) {
       for (const root of river.getObjectByName('Hudson').children) yield () => compile(root, river, true)
     }
@@ -74,6 +84,7 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
       }
     }
     for (const name of actors) {
+      if (!offscreen && name === 'Companion') continue
       const root = room.getObjectByName(name)
       if (root) yield* buffers(root)
     }
@@ -146,7 +157,10 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
     if (done || !available()) return
     const start = performance.now()
     do {
-      if (linked.size) prepareBindings()
+      if (linked.size) {
+        prepareBindings()
+        if (performance.now()-start >= 3) break
+      }
       const job = queue.next()
       if (job.done) return dispose()
       job.value()

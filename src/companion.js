@@ -3,7 +3,7 @@
 // passengerHead.js, passengerBody.js and passenger.js.
 import * as T from 'three'
 import { stagedBuild } from './stagedBuild.js'
-import { addHair } from './companionHair.js'
+import { addHair, createHairGeometry } from './companionHair.js'
 import { companionMaterial, joinRings } from './companionSurface.js'
 import { wrapDiffuse } from './characterLight.js'
 import { attachDetail, distantGrid, finishSurface } from './companionLod.js'
@@ -34,7 +34,7 @@ const camel = 0xbc8150
 
 // Body sections in millimetres, one indexed mesh per joint. The origin of
 // each moving part is its anatomical hinge, not the centre of its geometry.
-function shape(material, draw, fit) {
+function shape(mapped, draw, fit) {
   const vertices = [],
     colors = [],
     indices = [],
@@ -92,13 +92,13 @@ function shape(material, draw, fit) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   fit?.(geometry.attributes.position)
-  if (material.normalMap) {
+  if (mapped) {
     geometry.setAttribute('uv', new T.Float32BufferAttribute(uv,2))
     geometry.setAttribute('skinMask', new T.Uint8BufferAttribute(tissue,1,true))
   }
   finishSurface(geometry, indices, distant)
   joinRings(geometry, rings)
-  return new T.Mesh(geometry, material)
+  return geometry
 }
 
 // Taper the shoulders at the neckline and follow the shirt through the waist.
@@ -411,9 +411,9 @@ function trouserLeg(loft, patch) {
   )
 }
 
-function handShape(material) {
+function handShape(mapped) {
   const digits = []
-  const hand = shape(material, (loft, patch) => {
+  const hand = shape(mapped, (loft, patch) => {
     // Wrist, heel of the palm and a slightly cupped metacarpal fan.
     loft([
       [20, 8, 9], [14, 14, 18], [6, 15.5, 20], [0, 16, 21], [-14, 15, 26],
@@ -456,9 +456,9 @@ function handShape(material) {
   })
   // Local +X presses the key. Curl from the proximal joint, drawing the
   // pad back toward the palm as it lands. Nails use the same deformation.
-  const pos = hand.geometry.attributes.position
-  hand.geometry.morphTargetsRelative = true
-  hand.geometry.morphAttributes.position = digits.map(({ start, end, tip }) => {
+  const pos = hand.attributes.position
+  hand.morphTargetsRelative = true
+  hand.morphAttributes.position = digits.map(({ start, end, tip }) => {
     const delta = new T.BufferAttribute(new Float32Array(pos.count * 3), 3)
     for (let i = start; i < end; i++) {
       const bend = smoothstep(-pos.getY(i), .076, tip - .005)
@@ -466,15 +466,12 @@ function handShape(material) {
     }
     return delta
   })
-  hand.name = 'Companion hand'
-  hand.updateMorphTargets()
   return hand
 }
 
 function bracelet() {
   // A single draw for a fine gold bangle, bezel and pearl cabochon.
-  const gold = new T.MeshStandardMaterial({ vertexColors:true, metalness:.68, roughness:.32, side:T.DoubleSide })
-  return shape(gold, (loft, patch, piping) => {
+  return shape(false, (loft, patch, piping) => {
     piping(0xe4bb71, Array.from({ length: 13 }, (_, j) => {
       const a = j * PI / 6
       return [18 * cos(a), 7 + 1.5 * sin(a), 22 * sin(a)]
@@ -528,16 +525,10 @@ function joint(parent, x, y, z) {
   return pivot
 }
 
-function* makePassengerBody(face, matte) {
-  const root = new T.Group()
-  const spine = joint(root, 0, 0, 0)
-  spine.scale.setScalar(upperScale)
-  const neck = joint(spine, 0, neckHeight, 0)
-  face.position.set(-0.076, 0.086, 0)
-  neck.add(face)
-  spine.add(shape(matte, crewNeck, fitTorso))
+export function* sculptBody(mapped = true) {
+  const torso = shape(mapped, crewNeck, fitTorso)
   yield
-  const arm = shape(matte, (loft) =>
+  const arm = shape(mapped, (loft) =>
     loft([
       [38, 0, 0],
       [36, 14, 12],
@@ -561,7 +552,7 @@ function* makePassengerBody(face, matte) {
       [-311, 0, 0],
     ]),
   )
-  const lower = shape(matte, (loft) =>
+  const lower = shape(mapped, (loft) =>
     loft([
       [24, 0, 0],
       [20, 13, 13],
@@ -582,16 +573,28 @@ function* makePassengerBody(face, matte) {
     ]),
   )
   yield
-  const palm = handShape(matte)
+  const palm = handShape(mapped)
   yield
-  const thigh = shape(matte, trouserThigh)
-  const leg = shape(matte, trouserLeg)
+  const thigh = shape(mapped, trouserThigh)
+  const leg = shape(mapped, trouserLeg)
   yield
-  const foot = shape(matte, bareFoot)
-  foot.name = 'Companion foot'
+  const foot = shape(mapped, bareFoot)
   yield
-  const sleeves = shape(matte, sleeve)
-  root.add(shape(matte, waistband))
+  const sleeves = shape(mapped, sleeve)
+  const waist = shape(mapped, waistband)
+  return { torso, arm, lower, palm, thigh, leg, foot, sleeves, waist, bangle: bracelet() }
+}
+
+function makePassengerBody(face, matte, body) {
+  const root = new T.Group()
+  const spine = joint(root, 0, 0, 0)
+  spine.scale.setScalar(upperScale)
+  const neck = joint(spine, 0, neckHeight, 0)
+  face.position.set(-0.076, 0.086, 0)
+  neck.add(face)
+  spine.add(new T.Mesh(body.torso, matte))
+  root.add(new T.Mesh(body.waist, matte))
+  const gold = new T.MeshStandardMaterial({ vertexColors:true, metalness:.68, roughness:.32, side:T.DoubleSide })
   function side(s) {
     const hip = joint(root, 0, 0, 0.083 * s)
     const knee = joint(hip, 0, -thighLength, 0)
@@ -599,18 +602,19 @@ function* makePassengerBody(face, matte) {
     const shoulder = joint(spine, ...torsoSection(-0.006, 0.475, 0.17 * s))
     const elbow = joint(shoulder, 0, -0.286, 0)
     const wrist = joint(elbow, 0, -0.25, 0)
-    const segment = (pivot, mesh) => {
-      const part = mesh.clone()
+    const segment = (pivot, geometry, name = '') => {
+      const part = new T.Mesh(geometry, matte)
+      part.name = name
       part.scale.z = s
       pivot.add(part)
       return part
     }
-    if (s === 1) wrist.add(bracelet())
-    segment(shoulder, arm)
-    segment(elbow, lower)
-    segment(shoulder, sleeves)
-    segment(hip, thigh)
-    segment(ankle, foot)
+    if (s === 1) wrist.add(new T.Mesh(body.bangle, gold))
+    segment(shoulder, body.arm)
+    segment(elbow, body.lower)
+    segment(shoulder, body.sleeves)
+    segment(hip, body.thigh)
+    segment(ankle, body.foot, 'Companion foot')
     return {
       hip,
       knee,
@@ -618,8 +622,8 @@ function* makePassengerBody(face, matte) {
       shoulder,
       elbow,
       wrist,
-      hand: segment(wrist, palm),
-      shin: segment(knee, leg),
+      hand: segment(wrist, body.palm, 'Companion hand'),
+      shin: segment(knee, body.leg),
     }
   }
   const left = side(1),
@@ -629,9 +633,7 @@ function* makePassengerBody(face, matte) {
 
 // Sculpt in millimetres relative to the bridge of the nose. The meshes
 // share a vertex colour palette so even tiny details batch by finish.
-function* makePassengerHead(matte) {
-  const head = new T.Group()
-  head.name = 'passenger-face'
+export function* sculptFace() {
   const { sin, cos, PI, abs, exp } = Math
   const mix = T.MathUtils.lerp
   const soft = T.MathUtils.smoothstep
@@ -928,14 +930,9 @@ function* makePassengerHead(matte) {
   )
 
   yield
-  addHair(head)
+  const surfaces = { hair: createHairGeometry() }
   yield
 
-  const properties = {
-    eyes: { roughness: 0.39 },
-    expression: { roughness: 0.73 },
-    gold: { roughness: 0.26, metalness: 0.68 },
-  }
   for (const [finish, { points, colors, ids, distant, rings }] of batches) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(points, 3))
@@ -952,6 +949,34 @@ function* makePassengerHead(matte) {
       geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
       geo.setAttribute('skinMask',new T.Uint8BufferAttribute(mask,1,true))
     }
+    if (finish === 'eyes') {
+      // Send two weights per frame instead of uploading all the eye vertices.
+      const delta = geo.attributes.position.array.map((p, i) => closed[i] * 0.001 - p)
+      geo.morphTargetsRelative = true
+      geo.morphAttributes.position = [new T.BufferAttribute(delta, 3), new T.Float32BufferAttribute(gaze, 3)]
+    }
+    if (finish === 'expression') {
+      geo.morphAttributes.position = expressions.map(({ points }) => new T.Float32BufferAttribute(points, 3))
+    }
+    surfaces[finish] = geo
+  }
+  return surfaces
+}
+
+// Materials, animation callbacks and the skeleton stay local to the active
+// scene. The worker only provides the immutable geometry for this one rig.
+function* makePassengerHead(matte, prepared) {
+  const surfaces = prepared ?? (yield* sculptFace())
+  const head = new T.Group()
+  head.name = 'passenger-face'
+  addHair(head, surfaces.hair)
+  const properties = {
+    eyes: { roughness: 0.39 },
+    expression: { roughness: 0.73 },
+    gold: { roughness: 0.26, metalness: 0.68 },
+  }
+  for (const [finish, geo] of Object.entries(surfaces)) {
+    if (finish === 'hair') continue
     const mat = finish === 'matte' ? matte : new T.MeshStandardMaterial({
       vertexColors: true,
       side: T.DoubleSide,
@@ -961,19 +986,12 @@ function* makePassengerHead(matte) {
     const mesh = new T.Mesh(geo, mat)
     mesh.name = 'Companion ' + finish
     if (finish === 'eyes') {
-      // Send two weights per frame instead of uploading all the eye vertices.
-      const delta = geo.attributes.position.array.map((p, i) => closed[i] * 0.001 - p)
-      geo.morphTargetsRelative = true
-      geo.morphAttributes.position = [new T.BufferAttribute(delta, 3), new T.Float32BufferAttribute(gaze, 3)]
-      mesh.updateMorphTargets()
       head.userData.blink = (amount, look) => {
         mesh.morphTargetInfluences[0] = amount
         mesh.morphTargetInfluences[1] = (1 - amount) * look
       }
     }
     if (finish === 'expression') {
-      geo.morphAttributes.position = expressions.map(({ points }) => new T.Float32BufferAttribute(points, 3))
-      mesh.updateMorphTargets()
       head.userData.speak = (wide, round, grin = 0, annoyed = 0) => {
         mesh.morphTargetInfluences[0] = wide
         mesh.morphTargetInfluences[1] = round
@@ -1022,9 +1040,10 @@ export function createCompanion(scene, matte = companionMaterial(), face) {
   return stagedBuild(() => buildCompanion(scene, matte, face))()
 }
 
-function* buildCompanion(scene, matte, face) {
+function* buildCompanion(scene, matte, face, prepared) {
   if (!face) face = yield* makePassengerHead(matte)
-  const { root, spine, neck, left, right } = yield* makePassengerBody(face, matte)
+  const body = prepared ?? (yield* sculptBody(!!matte.normalMap))
+  const { root, spine, neck, left, right } = makePassengerBody(face, matte, body)
   root.name = 'Companion'
   root.position.copy(islandSeat)
   root.rotation.y = islandSeat.yaw
@@ -1141,26 +1160,38 @@ function* buildCompanion(scene, matte, face) {
 }
 
 // Build once in the idle queue, or on first sight if the player turns early. Animation still requires a visible island or reflection.
-export function kitchenCompanion(scene) {
+export function kitchenCompanion(scene, prepared) {
   const anchor = new T.Group()
   anchor.name = 'Companion'
   scene.add(anchor)
-  let animate, matte, lastPose = -Infinity
+  let animate, matte, body, lastPose = -Infinity
   const prepareFace = stagedBuild(function* () {
     matte = companionMaterial()
-    return yield* makePassengerHead(matte)
+    const surfaces = prepared?.take()
+    body = surfaces?.body
+    return yield* makePassengerHead(matte, surfaces?.head)
   })
   const prepare = stagedBuild(function* () {
     const face = prepareFace()
-    animate = yield* buildCompanion(anchor, matte, face)
+    animate = yield* buildCompanion(anchor, matte, face, body)
+    body = null
     anchor.children[0].name = 'Seated typist'
   })
   function update(time, dt, reflection, eye) {
-    if (!anchor.visible && !reflection) return false
+    anchor.userData.reusePose = false
+    if (!anchor.visible && !reflection) {
+      lastPose = -Infinity
+      return false
+    }
     // Distant typing and breathing sample absolute time. The nearby
     // keyboard and every first frame after being hidden stay responsive.
-    if (eye && animate && (eye.x-islandSeat.x)**2 + (eye.z-islandSeat.z)**2 > 16 &&
-        Math.floor(time*24) === Math.floor(lastPose*24)) return true
+    if (eye && animate && (eye.x-islandSeat.x)**2 + (eye.z-islandSeat.z)**2 > 16) {
+      const hz = scene.userData.tier === 0 && scene.userData.constrained ? 12 : 24
+      if (Math.floor(time*hz) === Math.floor(lastPose*hz)) {
+        anchor.userData.reusePose = true
+        return true
+      }
+    }
     lastPose = time
     prepare()
     animate(time, dt)

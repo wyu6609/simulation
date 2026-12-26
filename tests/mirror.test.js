@@ -402,3 +402,27 @@ test('only the static edge-on medicine cabinet slows down in the hallway', () =>
   eye.x = 5.2
   assert.ok(reserve(275))
 })
+
+test('overloaded Safe Mode shares recovery across mirrors without delaying changes', () => {
+  const { scene, mirror, eye, draw, lights } = fixture(true)
+  Object.assign(scene.userData,{tier:0,constrained:true})
+  const small = now => mirror.reserveCabinetPass(now,false,false,eye)
+  assert.ok(small(0))
+  assert.ok(draw(0))
+  assert.ok(!small(110))
+  assert.ok(!draw(110))
+  assert.ok(draw(130))
+  assert.ok(!small(140))
+  lights.revision++
+  assert.ok(draw(141))
+  assert.ok(small(233))
+  assert.ok(!draw(233))
+  assert.ok(draw(390))
+  assert.ok(!draw(510))
+  scene.userData.constrained = false
+  assert.ok(draw(511))
+  scene.userData.constrained = true
+  mirror.invalidate()
+  assert.ok(small(512))
+  assert.ok(draw(512))
+})

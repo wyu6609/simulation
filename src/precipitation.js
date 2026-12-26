@@ -154,7 +154,7 @@ export function createPrecipitation(scene, compact) {
     // Preserve wind displacement while the room hides both windows.
     field.visible = true
     if (!scene.visible) return
-    const budget = Math.round(count * population[scene.userData.tier ?? 3])
+    const budget = Math.round(count * (scene.userData.constrained ? .16 : population[scene.userData.tier ?? 3]))
     uniforms.rankScale.value = count / budget
     uniforms.time.value = time
     uniforms.wind.value = breeze

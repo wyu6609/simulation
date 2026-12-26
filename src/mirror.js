@@ -127,7 +127,9 @@ export function createMirror(scene, touch, pocket, fixtures) {
   const lastEye = new THREE.Vector3()
   const lastRotation = new THREE.Quaternion()
   let lastPass = -Infinity, lastCabinet = -Infinity, edge, revision, slide
+  let lastFrame
   function invalidate() {
+    lastFrame = undefined
     lastPass = lastCabinet = -Infinity
   }
   function covered() {
@@ -143,6 +145,13 @@ export function createMirror(scene, touch, pocket, fixtures) {
   // The cabinet is visited first. On phones let the larger mirror win a
   // tie, then let the older texture go first so neither can starve at low
   // frame rates. A new face needs an image immediately, even on a tie.
+  // At low frame rates a slow reflection can itself exhaust the refresh
+  // interval. Give the eye a frame off after either mirror, with a maximum
+  // age for each cached image. New glass and state changes bypass this.
+  function recovering() {
+    return touch && scene.userData.tier === 0 && scene.userData.constrained &&
+      (lastFrame === lastPass || lastFrame === lastCabinet)
+  }
   function reserveCabinetPass(now, newFace, swinging, eye) {
     const { share, moving: movingInterval, idle } = mirrorBudget(scene.userData.tier, touch, scene.userData.constrained)
     if (!newFace && now >= lastCabinet && lastCabinet !== -Infinity) {
@@ -150,6 +159,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
       // refreshes with the vanity, but keep a swinging door responsive.
       let interval = activeInterval
       if (share && !swinging) {
+        if (recovering() && now - lastCabinet < 225) return false
         interval = idle
         if (eye.x < 3.45) interval *= 4
         else if (eye.x < bathroomDoorX && touch && scene.userData.tier <= 2) interval *= 2
@@ -162,6 +172,8 @@ export function createMirror(scene, touch, pocket, fixtures) {
     return true
   }
   function render(renderer, eye, inView, prepare, now, orientation) {
+    const recover = recovering()
+    lastFrame = now
     if (!inView) {
       surface.visible = false
       return false
@@ -175,6 +187,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
         !renderer.shadowMap?.needsUpdate) {
       const moving = lastEye.distanceToSquared(eye) >= 1e-10 || (orientation && !lastRotation.equals(orientation))
       if (share) {
+        if (recover && now - lastPass < 150) return false
         let interval = moving ? movingInterval : idle
         // In the hall the reflected head is at least 4.5 m away. A
         // straight approach moves the image very little. Reuse it for an

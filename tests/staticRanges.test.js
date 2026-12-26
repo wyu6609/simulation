@@ -110,3 +110,43 @@ test('preordered coastline draws can reject long runs of off-screen batches with
   assert.ok(checks < 30)
   assert.equal(g.index.version,0)
 })
+
+test('a custom block must contain a positive whole number of triangles', () => {
+  for (const count of [0, -1, .5]) assert.throws(() => staticRanges(strip(), undefined, count), RangeError)
+})
+
+test('separate desk contact patches preserve transparency order and restore for a shadow bake', () => {
+  const scene = new T.Scene()
+  const shell = new T.Group()
+  shell.name = 'Apartment'
+  const labels = new T.Group()
+  labels.name = 'Laptop labels'
+  labels.position.set(0, 1, 4)
+  labels.add(new T.Mesh(new T.PlaneGeometry(.3, .2)))
+  const blinds = new T.InstancedMesh(new T.BoxGeometry(6, .1, .1), new T.MeshBasicMaterial(), 1)
+  blinds.name = 'Gathered window blinds'
+  blinds.setMatrixAt(0, new T.Matrix4().makeTranslation(0, 2.7, 0))
+  const geometry = new T.BufferGeometry()
+  const positions = []
+  for (const z of [0, 4]) positions.push(-.1, 0, z, .1, 0, z, .1, 0, z+.1, -.1, 0, z+.1)
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7])
+  const masks = new T.Mesh(geometry)
+  masks.name = 'Desk shadows'
+  scene.add(shell, labels, blinds, masks)
+  const camera = new T.PerspectiveCamera(72, .5, .018, 48)
+  camera.position.set(0, 1, 2)
+  const { apply } = createVisibility(scene, { solids: [] }, new T.Group())
+  camera.rotation.y = Math.PI
+  apply(camera)
+  assert.ok(labels.visible && !blinds.visible)
+  assert.deepEqual(geometry.drawRange, { start: 6, count: 6 })
+  camera.rotation.y = 0
+  apply(camera)
+  assert.ok(!labels.visible && !blinds.visible)
+  assert.deepEqual(geometry.drawRange, { start: 0, count: 6 })
+  apply(camera, true)
+  assert.ok(labels.visible && blinds.visible)
+  assert.deepEqual(geometry.drawRange, { start: 0, count: Infinity })
+  assert.equal(geometry.index.version, 0)
+})

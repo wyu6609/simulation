@@ -52,7 +52,8 @@ export function frameBudget() {
     sorted.sort()
     average = sum/count
     p95 = sorted[Math.ceil(.95*count)-1]
-    if (!auto || cooldown > 0) return 0
+    // Pinned Safe Mode can reduce background work, never change tier.
+    if ((!auto && tier !== 0) || cooldown > 0) return 0
     // A steady OS-imposed 30 Hz cadence is not evidence of GPU overload.
     const capped = sorted[0] >= 30 && p95 <= 35.5
     const over = !capped && (average > 21 || p95 > 32)
@@ -61,6 +62,7 @@ export function frameBudget() {
     // through short recoveries so a borderline device won't flicker.
     if (pressure >= 1) relief = 4
     else if (!over) relief = Math.max(0,relief-interval)
+    if (!auto) return 0
     const spare = average < 17.4 && p95 < 19 && scale >= .99
     headroom = spare && !recovery ? headroom+interval : 0
     if (pressure >= 2.5 && tier > 0) {

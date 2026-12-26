@@ -68,17 +68,24 @@ export function qualityMenu(renderer,scene,touch,configure,exterior) {
   let tier
   function constrain(on) {
     if (scene.userData.constrained === on) return
-    scene.userData.constrained = on
+    exterior.userData.constrained = scene.userData.constrained = on
     // Leave shadow targets, resolution, close-up actors and shaders intact.
     const reduced = on ? Math.max(0,tier-1) : tier
-    if (weather) weather.userData.tier = reduced
-    crowd(presets[levels[reduced]].crowd)
+    if (weather) {
+      weather.userData.tier = reduced
+      weather.userData.constrained = on && tier === 0
+    }
+    crowd(on && tier === 0 ? .10 : presets[levels[reduced]].crowd)
   }
   function apply(next) {
     tier = next
     const preset = presets[levels[tier]]
     exterior.userData.tier = scene.userData.tier = tier
-    scene.userData.constrained = false
+    exterior.userData.constrained = scene.userData.constrained = false
+    if (weather) {
+      weather.userData.tier = tier
+      weather.userData.constrained = false
+    }
     exterior.userData.lowPower = scene.userData.lowPower = tier <= 1
     renderer.shadowMap.type = tier <= 1 ? BasicShadowMap : PCFSoftShadowMap
     const chosen = select.querySelector('[value="'+levels[tier]+'"]')

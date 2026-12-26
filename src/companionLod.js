@@ -42,7 +42,7 @@ function cornerNormal(position, normal, i) {
 
 // Pack after smoothing seams and building the rig. The GPU decodes both
 // formats during vertex fetch. FP16 retains the knit highlights above 1.
-function packSurface(geometry) {
+export function packSurface(geometry) {
   const { normal, position, color } = geometry.attributes
   if (normal.array instanceof Float32Array) {
     const data = new Int16Array(normal.array.length)

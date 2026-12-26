@@ -167,17 +167,8 @@ function hairGeometry() {
   return geo
 }
 
-export function addHair(head) {
+export function createHairGeometry() {
   const geo = hairGeometry()
-  // U runs across each ribbon. Stretch the specular lobe across the
-  // fibres and leave the fine vertical colour streaks in the albedo.
-  const material = new T.MeshPhysicalMaterial({
-    ...surfaceMaps('hair',createHairMaps), vertexColors:true,
-    side:T.DoubleSide, alphaTest:.46, roughness:.59, anisotropy:.64,
-    specularColor:0xf8dcc7, specularIntensity:.43,
-  })
-  const hair = new T.SkinnedMesh(geo,material)
-  hair.name = 'Companion hair'
   const p = geo.attributes.position
   const bones = new T.BufferAttribute(new Uint8Array(p.count*4),4)
   const weights = new T.BufferAttribute(new Uint8Array(p.count*4),4,true)
@@ -195,7 +186,19 @@ export function addHair(head) {
   geo.setAttribute('skinWeight',weights)
   geo.morphTargetsRelative = true
   geo.morphAttributes.position = [sway,rest]
-  hair.updateMorphTargets()
+  return geo
+}
+
+export function addHair(head, geo) {
+  // U runs across each ribbon. Stretch the specular lobe across the
+  // fibres and leave the fine vertical colour streaks in the albedo.
+  const material = new T.MeshPhysicalMaterial({
+    ...surfaceMaps('hair',createHairMaps), vertexColors:true,
+    side:T.DoubleSide, alphaTest:.46, roughness:.59, anisotropy:.64,
+    specularColor:0xf8dcc7, specularIntensity:.43,
+  })
+  const hair = new T.SkinnedMesh(geo,material)
+  hair.name = 'Companion hair'
   head.add(hair)
   head.userData.bindHair = (neck, spine) => hair.bind(new T.Skeleton([neck,spine]),hair.matrixWorld)
   head.userData.motion = (wave,seat) => {
