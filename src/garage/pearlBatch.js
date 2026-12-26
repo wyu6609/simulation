@@ -1,4 +1,5 @@
 import { BoxGeometry, BufferGeometry, BufferAttribute, Curve, Vector3 } from 'three'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Pearl's two-segment fillets share one template. Low builds a second
 // single-segment template for millimetre-scale untextured trim.
@@ -112,4 +113,55 @@ export class ParkedLinePath extends Curve {
     if(u===1)return target.set(b[0],b[1],b[2]);
     return target.set((b[0]-a[0])*u+a[0],(b[1]-a[1])*u+a[1],(b[2]-a[2])*u+a[2])
   }
+}
+
+// Fender sheets contain indexed Float32 positions and normalized RGB bytes.
+// Cache each source vertex's first welded index: repeated triangle corners
+// never need another attribute hash. Keep Three's 1e-5 position bins and
+// first-occurrence order. Color bytes map one-to-one to its quantized bins.
+export function weldFenderSheets(geometry) {
+  const {position:p,color:c}=geometry.attributes
+  const index=geometry.index
+  if (!index?.isBufferAttribute || index.normalized || index.itemSize!==1 ||
+      !(index.array instanceof Uint16Array || index.array instanceof Uint32Array) ||
+      Object.keys(geometry.attributes).join(',')!=='position,color' ||
+      !p?.isBufferAttribute || p.normalized || p.itemSize!==3 ||
+      !(p.array instanceof Float32Array) || p.count>65535 ||
+      !c?.isBufferAttribute || !c.normalized || c.itemSize!==3 ||
+      !(c.array instanceof Uint8Array) || c.count!==p.count ||
+      Object.keys(geometry.morphAttributes).length || geometry.morphTargetsRelative || geometry.groups.length ||
+      Object.keys(geometry.userData).length || geometry.name ||
+      geometry.boundingBox || geometry.boundingSphere ||
+      geometry.drawRange.start!==0 || geometry.drawRange.count!==Infinity) {
+    return mergeVertices(geometry,1e-5)
+  }
+  const xyz=p.array,rgb=c.array
+  const remap=new Uint16Array(p.count),ids=new Uint16Array(index.count)
+  const outPositions=new Float32Array(xyz.length),outColors=new Uint8Array(rgb.length)
+  const lookup=new Map()
+  // The same scale/additive that mergeVertices derives for tolerance 1e-5.
+  const scale=Math.pow(10,Math.log10(1/1e-5)),add=.5e-5*scale
+  let count=0
+  for(let i=0;i<index.count;i++){
+    const original=index.array[i],cached=remap[original]
+    if(original>=p.count)return mergeVertices(geometry,1e-5)
+    if(cached){ids[i]=cached-1;continue}
+    const offset=3*original
+    const key=(~~(xyz[offset]*scale+add))+','+(~~(xyz[offset+1]*scale+add))+','+(~~(xyz[offset+2]*scale+add))+','+
+      ((rgb[offset]<<16)|(rgb[offset+1]<<8)|rgb[offset+2])
+    let next=lookup.get(key)
+    if(next===undefined){
+      next=count++
+      lookup.set(key,next)
+      const out=3*next
+      outPositions[out]=xyz[offset];outPositions[out+1]=xyz[offset+1];outPositions[out+2]=xyz[offset+2]
+      outColors[out]=rgb[offset];outColors[out+1]=rgb[offset+1];outColors[out+2]=rgb[offset+2]
+    }
+    remap[original]=next+1
+    ids[i]=next
+  }
+  return new BufferGeometry()
+    .setAttribute('position',new BufferAttribute(outPositions.slice(0,count*3),3))
+    .setAttribute('color',new BufferAttribute(outColors.slice(0,count*3),3,true))
+    .setIndex(new BufferAttribute(ids,1))
 }

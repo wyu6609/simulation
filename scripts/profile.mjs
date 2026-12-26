@@ -19,6 +19,8 @@ const realtime = process.env.PROFILE_REALTIME==='1'
 const walking = process.env.PROFILE_WALK==='1'
 const guard = process.env.PROFILE_GUARD==='1'
 const trips = guard || process.env.PROFILE_TRIPS==='1'
+const entryTiming = process.env.PROFILE_ENTRY_TIME==='1'
+if (entryTiming && !trips) throw Error('PROFILE_ENTRY_TIME requires PROFILE_TRIPS or PROFILE_GUARD')
 const deviceFilter = process.env.PROFILE_DEVICE || (guard || realtime || stress ? 'phone' : '')
 const quality = process.env.PROFILE_QUALITY || (guard ? 'medium' : stress ? 'ultra-low' : '')
 const basement = process.env.PROFILE_GARAGE==='1'
@@ -60,7 +62,13 @@ const server = await createServer({
         code=cpuSplit(code,id)
         if (id.endsWith('/src/apartmentFrame.js')) return code
       }
+      if (entryTiming && id.endsWith('/src/garage/level.js')) {
+        const marker='  const {body,updateDashboard} = makePearl(low)'
+        if (!code.includes(marker)) throw Error('Missing body preparation marker')
+        code=code.replace(marker,'  const bodyStart=performance.now();\n'+marker+';\n  window.measure.entryBodyMs=performance.now()-bodyStart')
+      }
       if (b1Mirrors && id.endsWith('/src/garage/level.js')) return code.replace('const mirrors = createMirrors(body,scene,renderer)', 'const mirrors = createMirrors(body,scene,renderer); window.invalidateB1Mirrors = mirrors.invalidate')
+      if (entryTiming && id.endsWith('/src/garage/level.js')) return code
       if ((trips || stress) && id.endsWith('/src/controls.js')) {
         return code.replace('async function enterGarage()', 'window.enterB1 = enterGarage; async function enterGarage()')
       }
@@ -212,7 +220,7 @@ try {
     if (quality) url.searchParams.set('quality',quality)
     if (basement) url.searchParams.set('view','garage')
     const throttle = Number(process.env.PROFILE_CPU || 1)
-    if (realtime || stress) {
+    if (realtime || stress || entryTiming) {
       if (!Number.isFinite(throttle) || throttle < 1) throw Error('PROFILE_CPU must be at least 1')
       page.setDefaultTimeout(90000)
       const cdp = await page.context().newCDPSession(page)
@@ -377,7 +385,17 @@ try {
       entered = true
       let prior, warm
       for (let i=1;i<=count;i++) {
-        await page.evaluate(()=>window.enterB1())
+        if (entryTiming) {
+          const timing=await page.evaluate(async()=>{
+            const start=performance.now()
+            await window.enterB1()
+            if (!window.measure.basement.active) throw Error('B1 entry failed')
+            const entryMs=performance.now()-start,bodyMs=window.measure.entryBodyMs
+            if (!Number.isFinite(bodyMs)) throw Error('Missing body preparation timing')
+            return {entryMs,bodyMs}
+          })
+          console.log(JSON.stringify({device,name:'garageEntry'+i,...timing,throttle}))
+        } else await page.evaluate(()=>window.enterB1())
         await page.waitForFunction(()=>window.measure.basement.active)
         const bay = await sample('garage'+i)
         if (!bay.b1 || !bay.calls) throw Error('Empty garage')

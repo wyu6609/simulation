@@ -74,7 +74,7 @@ function parkedBatches(code) {
     if (code.split(from).length !== 2) throw Error('Unexpected Pearl batch source: '+from)
     code = code.replace(from,to)
   }
-  edit("import * as T from 'three';","import * as T from 'three';\nimport { trimBox, joinFinish, ParkedLinePath } from './pearlBatch.js';")
+  edit("import * as T from 'three';","import * as T from 'three';\nimport { trimBox, joinFinish, ParkedLinePath, weldFenderSheets } from './pearlBatch.js';")
   edit("geo.computeVertexNormals();\n    return add(geo, mat)","if (mat.map) geo.computeVertexNormals();\n    return add(geo, mat)")
   edit("new RoundedBoxGeometry(...dims, 2, bevel)","(mat.map ? new RoundedBoxGeometry(...dims, 2, bevel) : trimBox(dims,bevel))")
   edit("function studioMap() {\n  const w = 512,\n    h = w / 2;", "function studioMap(w = 512) {\n  const h = w / 2;")
@@ -91,6 +91,7 @@ function parkedBatches(code) {
   edit("new T.SphereGeometry(1, 32, 16)", "new T.SphereGeometry(1, low ? 16 : 32, low ? 10 : 16)")
   edit("curve.getLength() / 0.013", "curve.getLength() / (low ? 0.023 : 0.013)")
   edit('const geo = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry;', 'const geo = obj.geometry;')
+  edit('const joined = mergeVertices(sheets, 1e-5);','const joined = weldFenderSheets(sheets);')
   edit('const sheet = joined.toNonIndexed();', 'const sheet = joined;')
   edit('    joined.dispose();\n','')
   edit('const finalGeometry = mergeGeometries(batch);','const finalGeometry = joinFinish(batch);')

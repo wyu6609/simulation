@@ -1,5 +1,17 @@
 # Walking and first-use performance
 
+## Phase 34: indexed fender welding without repeated attribute hashes
+
+The parked Pearl's indexed fender sheets have 8,674 position/color vertices referenced by 47,676 triangle corners. Memoize each source vertex's first welded index, retaining Three's position quantization, RGB8 equality and first-occurrence index order. Unexpected attribute layouts and geometry metadata use the original generic weld. Exact Low and full-detail closed/open mesh hashes and pinned importer output match the previous source. The unit regression covers all 256 normalized color bins, position bin boundaries, repeated indices and metadata fallback.
+
+Windows Node 22.23.5 paired Low body builds (seven samples each, reverse order for the second run) gave median 286.71 to 240.87 ms (16.0% lower), and 303.82 to 242.81 ms (20.1% lower). All 14 candidate runs were faster. Repeat using `node --expose-gc scripts/pearlSurfaceProfile.mjs /path/to/baseline`.
+
+In a 4x CPU-throttled Chromium software-WebGL Low phone round-trip ABBA comparison, mean cold entry handler time was 2696.5 to 2372 ms, and the body preparation stage was 1189.5 to 1122.5 ms. Mean warm entry handler time was 1859.75 to 2005.75 ms and body stage 950 to 985.75 ms. A preceding ABBA without the stage timer gave cold 2633 to 2684 ms and warm 2018.75 to 2002.25 ms. Thus the isolated generator improvement is reliable; whole-browser entry latency improvement is not established. The handler timer excludes the first draw. These are not mobile FPS measurements. Use `PROFILE_TRIPS=1 PROFILE_ENTRY_TIME=1 PROFILE_CPU=4 PROFILE_DEVICE=phone PROFILE_QUALITY=low` with the profiler.
+
+Rejected desk trials: conditional furniture fibre texture reads at 8x fixed Low software-WebGL gave portrait mean FPS 38.76 to 39.12 but landscape 39.82 to 42.67 with higher portrait p95 (49.85 to 52.25 ms). Reusing panel projection intermediates matched 1,024 poses and improved isolated projection math by about 22-23%, but the actual monitor CPU stage rose from 0.50 to 0.53 ms portrait and 0.50 to 0.66 ms landscape. Neither mixed result justified changing the shipped desk path.
+
+Local verification: 470 unit tests, production build, four targeted Chromium interaction/recovery tests and Low budget guard with three B1 round trips and both desk-swipe orientations passed.
+
 ## Phase 33: exact immutable tube-path preparation
 
 Pearl's parked tubes never modify their path after construction. Use an immutable polyline with the same 200-sample segment-length arithmetic as Three's LineCurve3, retaining the original cumulative-length interpolation including duplicate points and endpoints. This avoids allocating hundreds of temporary vectors and per-segment tables, and uses binary search over cumulative distances. The importer generates the new path automatically. Unit coverage compares length, points, arc-length mapping, complete TubeGeometry attributes and triangle indices against Three's CurvePath.
