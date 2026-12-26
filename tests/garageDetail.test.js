@@ -234,3 +234,37 @@ test('batched trim retains identical positions with different packed normals or 
   assert.deepEqual(Array.from(g.attributes.normal.array.slice(9,18)),[0,0,32767,0,0,32767,0,0,32767])
   detail.dispose()
 })
+
+test('Safe distant trim preserves cell order and exact output when a larger mesh uses the Map fallback',()=>{
+  function exercise(count) {
+    const vehicle=new T.Group(),wheels=new T.Group(),hinge=new T.Group()
+    wheels.name='18-inch SE wheels'
+    vehicle.add(wheels,hinge)
+    const xyz=new Float32Array(count*3),normal=new Float32Array(count*3)
+    // Distinct nearby vertices in the same 2 cm cell, negative cells,
+    // and indexed triangles whose first encounter order is nonsequential.
+    xyz.set([-.1,0,0, -.09,.001,0, .4,0,0, .4,.4,0, -.1,.4,0])
+    for(let i=2;i<normal.length;i+=3)normal[i]=1
+    const g=new T.BufferGeometry()
+    g.setAttribute('position',new T.BufferAttribute(xyz,3))
+    g.setAttribute('normal',new T.BufferAttribute(normal,3))
+    g.setIndex([1,2,3,0,3,4,0,1,2])
+    g.userData.pieces=[{end:9,assembly:'doorCard'}]
+    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({color:0x89735d}))
+    hinge.add(mesh)
+    const detail=parkingDetail(vehicle)
+    detail({x:0,z:7},true,0)
+    const proxy=hinge.children.find(o=>o.userData.distantTrim)
+    assert.ok(proxy)
+    const {position,color,normal:n}=proxy.geometry.attributes
+    const result={xyz:[...position.array],rgb:[...color.array],normal:[...n.array],index:[...proxy.geometry.index.array]}
+    detail.dispose()
+    assert.equal(mesh.layers.mask,1)
+    return result
+  }
+  const small=exercise(5),large=exercise(65537)
+  assert.deepEqual(small,large)
+  assert.equal(small.xyz.length,12)
+  assert.equal(small.index.length,6)
+  assert.equal(small.xyz[0],Math.fround(-.09))
+})

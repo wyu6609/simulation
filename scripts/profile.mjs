@@ -21,12 +21,14 @@ const guard = process.env.PROFILE_GUARD==='1'
 const trips = guard || process.env.PROFILE_TRIPS==='1'
 const entryTiming = process.env.PROFILE_ENTRY_TIME==='1'
 const picking = process.env.PROFILE_PICKING==='1'
+const compactTiming = process.env.PROFILE_COMPACT_TRIM==='1'
 if (picking && !trips) throw Error('PROFILE_PICKING requires PROFILE_TRIPS or PROFILE_GUARD')
 const lodCacheTiming = process.env.PROFILE_LOD_CACHE==='1'
 if (lodCacheTiming && !entryTiming) throw Error('PROFILE_LOD_CACHE requires PROFILE_ENTRY_TIME')
 if (entryTiming && !trips) throw Error('PROFILE_ENTRY_TIME requires PROFILE_TRIPS or PROFILE_GUARD')
 const deviceFilter = process.env.PROFILE_DEVICE || (guard || realtime || stress ? 'phone' : '')
 const quality = process.env.PROFILE_QUALITY || (guard ? 'medium' : stress ? 'ultra-low' : '')
+if (compactTiming && (!trips || quality!=='ultra-low')) throw Error('PROFILE_COMPACT_TRIM requires Safe Mode and PROFILE_TRIPS or PROFILE_GUARD')
 const zones = process.env.PROFILE_ZONES==='1'
 if (zones && (!adaptive || quality!=='low')) throw Error('Zone profile requires adaptive Low stress')
 const basement = process.env.PROFILE_GARAGE==='1'
@@ -64,6 +66,12 @@ const server = await createServer({
   plugins: [{
     name: 'render-workload',
     transform(code, id) {
+      if(compactTiming && id.endsWith('/src/garage/parkingDetail.js')) {
+        const begin='function compactTrim(vehicle) {', end='return {display,dispose}'
+        if (!code.includes(begin) || !code.includes(end)) throw Error('Missing distant trim timing markers')
+        return code.replace(begin,begin+' const _compactStart=performance.now();')
+          .replace(end,'window.measure.compactMs=performance.now()-_compactStart; '+end)
+      }
       if (split && (id.endsWith('/src/main.js') || id.endsWith('/src/apartmentFrame.js'))) {
         code=cpuSplit(code,id)
         if (id.endsWith('/src/apartmentFrame.js')) return code
@@ -418,6 +426,7 @@ try {
       entered = true
       let prior, warm
       for (let i=1;i<=count;i++) {
+        if(compactTiming)await page.evaluate(()=>{window.measure.compactMs=undefined})
         if (entryTiming) {
           const timing=await page.evaluate(async()=>{
             window.measure.entryLodMs=undefined; window.measure.entryLodCache=false
@@ -433,6 +442,11 @@ try {
         await page.waitForFunction(()=>window.measure.basement.active)
         const bay = await sample('garage'+i)
         if (!bay.b1 || !bay.calls) throw Error('Empty garage')
+        if(compactTiming) {
+          const compactMs=await page.evaluate(()=>window.measure.compactMs)
+          if (!Number.isFinite(compactMs)) throw Error('Missing Safe distant trim preparation timing')
+          console.log(JSON.stringify({device,name:'compactTrim'+i,compactMs,throttle}))
+        }
         if (picking && i===1) {
           const {profilePicking} = await import('./pickingProfile.mjs')
           console.log(JSON.stringify({device,name:'garagePicking',throttle,...await profilePicking(page)}))

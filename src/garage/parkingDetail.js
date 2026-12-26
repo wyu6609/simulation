@@ -126,6 +126,9 @@ function compactTrim(vehicle) {
     batches.get(mesh.parent).push(mesh)
   })
   const material = new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})
+  // Reuse one numeric cell table for this synchronous build. At most
+  // 1.5 MiB of scratch; unusually large meshes retain Map semantics.
+  let keys, values, mask
   for (const [parent,meshes] of batches) {
     let maxVertices=0, maxElements=0
     for (const {geometry:g} of meshes) {
@@ -134,13 +137,20 @@ function compactTrim(vehicle) {
     }
     const xyz = new Float32Array(3*maxVertices), normals = new Int16Array(3*maxVertices)
     const colors = new Uint8Array(3*maxVertices), indices = new Uint32Array(maxElements)
-    const remap = new Uint32Array(maxVertices), cells = new Map()
+    const remap = new Uint32Array(maxVertices)
     let vertices = 0, cursor = 0
     for (const mesh of meshes) {
       const g = mesh.geometry, pos = g.attributes.position, n = g.attributes.normal
       const palette = mesh.material.userData.trimColors, ids = g.attributes.finish?.array
       const index = g.index.array, end = Math.min(g.drawRange.count,index.length)
-      cells.clear()
+      const packedCells = pos.count<=65536
+      let fallback
+      if (packedCells) {
+        const capacity = 2**Math.ceil(Math.log2(Math.max(16,pos.count*2)))
+        if (!keys || keys.length < capacity) {
+          keys=new Float64Array(capacity); values=new Uint32Array(capacity); mask=capacity-1
+        } else values.fill(0)
+      }
       remap.fill(0,0,pos.count)
       for (let i=0;i<end;i++) {
         const src = index[i]
@@ -150,10 +160,23 @@ function compactTrim(vehicle) {
         // across the aisle. Use the source vertex, never a grid centre.
         const id = ids ? ids[src] : 0
         const cell = id*1073741824+Math.round(x*50)*1048576+Math.round(y*50)*1024+Math.round(z*50)
-        let target = cells.get(cell)
-        if (target===undefined) {
-          target = vertices++
-          cells.set(cell,target)
+        let target, slot=-1
+        if (packedCells && Number.isSafeInteger(cell)) {
+          let hash=(cell|0)^Math.floor(cell/4294967296)
+          hash=Math.imul(hash^(hash>>>16),0x7feb352d)
+          hash=Math.imul(hash^(hash>>>15),0x846ca68b)
+          slot=(hash^(hash>>>16))&mask
+          // Compare the original numeric cell, not its 32-bit hash.
+          while(values[slot] && keys[slot]!==cell) slot=(slot+1)&mask
+          target=values[slot]-1
+        } else {
+          fallback??=new Map()
+          target=fallback.get(cell)??-1
+        }
+        if(target<0){
+          target=vertices++
+          if(slot>=0){keys[slot]=cell; values[slot]=target+1}
+          else fallback.set(cell,target)
           const k = 3*target
           xyz[k]=x; xyz[k+1]=y; xyz[k+2]=z
           normals[k]=n.array[3*src]; normals[k+1]=n.array[3*src+1]; normals[k+2]=n.array[3*src+2]

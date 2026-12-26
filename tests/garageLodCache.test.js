@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import {garageRenderLod} from '../src/garage/renderLod.js'
-import {validGarageLodRecord} from '../src/garage/lodCache.js'
+import {validGarageLodRecord,readGarageLodCache} from '../src/garage/lodCache.js'
 
 function vehicle() {
   const car=new T.Group(),g=new T.PlaneGeometry(.8,.8,100,100)
@@ -55,4 +55,44 @@ test('invalid cache records and changed source layouts regenerate the original L
   assert.equal(lod.cacheHit,false)
   lod.apply({});assert.deepEqual(b.mesh.geometry.index.array,record[0].indices)
   lod.dispose()
+})
+
+test('B1 storage timeout starts only when the scene actually needs the cache, and stalled reads still fall back',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const old=Object.getOwnPropertyDescriptor(globalThis,'indexedDB')
+  t.after(()=>old ? Object.defineProperty(globalThis,'indexedDB',old) : delete globalThis.indexedDB)
+  const storage={}
+  Object.defineProperty(globalThis,'indexedDB',{configurable:true,value:storage})
+  for(const stall of [false,true]) {
+    let ready,closed=false,written,settled=false
+    const setup=new Promise(resolve=>{ready=resolve})
+    const read={result:{revision:'current',data:null}}
+    const request={result:{
+      transaction:()=>({objectStore:()=>({get:()=>read,put(record,key){written={record,key}}})}),
+      close(){closed=true},
+    }}
+    storage.open=()=>request
+    const pending=readGarageLodCache('current',setup).then(result=>{settled=true;return result})
+    request.onsuccess()
+    await Promise.resolve()
+    t.mock.timers.tick(240)
+    await Promise.resolve()
+    assert.equal(settled,false)
+    assert.equal(closed,false)
+    if(!stall)read.onsuccess()
+    ready()
+    await setup
+    t.mock.timers.tick(80)
+    const result=await pending
+    if(stall) {
+      assert.equal(result,null)
+      assert.equal(closed,true)
+    } else {
+      assert.ok(result.save)
+      assert.equal(closed,false)
+      result.save([])
+      assert.deepEqual(written,{record:{revision:'current',data:[]},key:'garage-low-lod'})
+      assert.equal(closed,true)
+    }
+  }
 })

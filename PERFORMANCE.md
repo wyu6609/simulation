@@ -1,5 +1,21 @@
 # Walking and first-use performance
 
+## Phase 46: Bound Safe-mode trim preparation and repair delayed cache reads
+
+The existing coarse parked trim now uses one reusable numeric cell table per synchronous build, with full numeric-key comparison after hashing. Identical cell representatives, triangle order, colors, normals, and source masks are retained. The table is capped at 1.5 MiB of transient scratch; larger meshes and exceptional numeric keys use the original Map path. Nothing persists after construction. A regression compares exact proxy attributes and indices on both paths, including negative cells, duplicate cells, degenerate triangles and restoration of the source layer.
+
+`node --expose-gc scripts/compactTrimProfile.mjs /path/to/baseline` compares all proxy attributes and indices across 20 builds. The 9 proxy meshes (70,440 vertices and 105,541 triangles) matched exactly. Isolated numeric lookup medians without the final fallback were 44.38 to 40.79 and 45.44 to 39.50 ms; the capped version's isolated rerun was noisier, 43.61 to 54.54 ms. The browser measurement is the primary acceptance evidence.
+
+`PROFILE_COMPACT_TRIM=1 PROFILE_TRIPS=1 PROFILE_ENTRY_TIME=1 PROFILE_QUALITY=ultra-low PROFILE_DEVICE=phone PROFILE_CPU=4 npm run profile` records only the synchronous trim creation in the first garage frame. In a final ABBA run (six visits per revision), mean fell from 97.83 to 83.83 ms (14.3%); four warm visits fell from 91.75 to 63.25 ms (31.1%). Cold means were 110 to 125 ms; whole entry time was roughly flat. This is a repeat-visit preparation improvement, not a steady-state FPS or physical-device measurement. The direct packed-attribute/color shortcut was rejected because its isolated timing regressed.
+
+### Slow-storage cache repair
+
+Phase 45's Linux deployment regression failed because a corrupted garage index record could remain invalid after reload. The generic geometry-cache helper already supports a deferred wait budget, but B1 started its 80 ms timer immediately rather than at its first actual cache await. B1 now overlaps the read with scene construction and starts the 80 ms deadline only when LOD preparation requires the result. Cancellation or failure settles the deadline and closes any outstanding connection. No change to the cache format, record limit or validation.
+
+The production cache regression now delays the first garage read callback by 140 ms while holding the construction loading stage for 240 ms. The previous code reproducibly failed to repair the invalid record; the candidate repaired it and returned upstairs without errors. A mock-timer regression also verifies that a 240 ms setup interval does not consume the storage budget and that an actually stalled read still falls back after 80 ms. Normal unforced 4x CPU-throttled Low browser ABBA with PROFILE_LOD_CACHE=1 retained all four warm cache hits in each revision; warm LOD mean was 64.5 to 57.75 ms. This is a correctness and repeat-visit reliability fix, not a device FPS claim.
+
+Verification: unit suite, build, cross-browser, cache and Safe resource/desk-swipe guard preceding push.
+
 ## Phase 45: Reuse exact body contour profiles
 
 Six fixed rear/front/belt/sill/shoulder/fold tables now live outside the repeated contour evaluations. Skip the lower crease lookup when its door weight is zero, the second facet when any original fade is zero, and the final shoulder blend below its zero-weight threshold. All knots and nonzero arithmetic are unchanged. The pinned Pearl importer regenerates the optimized module. SHA-256 comparisons of every generated mesh attribute, index, component range and transform matched the previous Low and full-detail vehicles, closed and open.

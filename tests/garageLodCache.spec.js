@@ -40,6 +40,31 @@ test('Low B1 stores compact render-only indices across reload and repairs invali
   test.setTimeout(240000)
   const errors=[];page.on('pageerror',e=>errors.push(e.message))
   await page.addInitScript(()=>{
+    // Force the B1 cache read to complete after the original 80 ms deadline
+    // but before the scene needs it. Only delay the game's first read.
+    if(sessionStorage.getItem('test:delayGarageCache')) {
+      let held=false, delayed=false
+      const raf=window.requestAnimationFrame
+      window.requestAnimationFrame=function(cb) {
+        if(!held && document.querySelector('#loadingStage')?.textContent==='Building the parking bay') {
+          held=true
+          return raf.call(this,t=>setTimeout(()=>cb(t),240))
+        }
+        return raf.call(this,cb)
+      }
+      const get=IDBObjectStore.prototype.get
+      const event=Object.getOwnPropertyDescriptor(IDBRequest.prototype,'onsuccess')
+      IDBObjectStore.prototype.get=function(key) {
+        const request=get.call(this,key)
+        if(key==='garage-low-lod' && !delayed) {
+          delayed=true
+          Object.defineProperty(request,'onsuccess',{set(fn) {
+            event.set.call(this,e=>setTimeout(()=>fn.call(this,e),140))
+          }})
+        }
+        return request
+      }
+    }
     window.garageWrites=0
     const put=IDBObjectStore.prototype.put
     IDBObjectStore.prototype.put=function(value,key){
@@ -57,8 +82,8 @@ test('Low B1 stores compact render-only indices across reload and repairs invali
   expect(await page.evaluate(()=>window.garageWrites)).toBe(0)
   expect(await record(page)).toEqual(before)
   expect((await record(page,true)).valid).toBe(false)
+  await page.evaluate(()=>sessionStorage.setItem('test:delayGarageCache','1'))
   await enter(page)
-  if(!(await record(page))?.valid)await enter(page)
   await expect.poll(()=>record(page),{timeout:10000}).toEqual(before)
   await page.locator('#pose').tap()
   await expect(page.locator('#floor')).toHaveText('Floor 38',ready)

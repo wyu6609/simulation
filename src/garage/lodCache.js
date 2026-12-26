@@ -30,6 +30,6 @@ export function validGarageLodRecord(entries) {
   }
   return true
 }
-export function readGarageLodCache(revision) {
-  return readGeometry('garage-low-lod',revision,validGarageLodRecord)
+export function readGarageLodCache(revision,setup) {
+  return readGeometry('garage-low-lod',revision,validGarageLodRecord,setup)
 }

@@ -202,12 +202,20 @@ export function panelPicker(vehicle,assembly,blockers,onChange) {
 }
 
 export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2) {
-  const cacheRead=low && import.meta.env.PROD ? readGarageLodCache(__GARAGE_LOD_REVISION__) : null
-  try { return await buildCachedLevel(renderer,sound,stage,low,tier,cacheRead) }
-  finally { cacheRead?.then(cache=>cache?.close?.()) }
+  // Overlap storage with the expensive scene build. Only budget time
+  // actually spent waiting for the cache, rather than loading-stage yields.
+  let startCacheDeadline
+  const cacheSetup = new Promise(resolve=>{startCacheDeadline=resolve})
+  const cacheRead=low && import.meta.env.PROD ? readGarageLodCache(__GARAGE_LOD_REVISION__,cacheSetup) : null
+  try { return await buildCachedLevel(renderer,sound,stage,low,tier,cacheRead,startCacheDeadline) }
+  finally {
+    // A cancelled or failed build must also settle the storage deadline.
+    startCacheDeadline()
+    cacheRead?.then(cache=>cache?.close?.())
+  }
 }
 
-async function buildCachedLevel(renderer,sound,stage,low,tier,cacheRead) {
+async function buildCachedLevel(renderer,sound,stage,low,tier,cacheRead,startCacheDeadline) {
   await stage('Building the parking bay', 40)
   const scene = new THREE.Scene()
   scene.name = 'B1'
@@ -258,6 +266,7 @@ async function buildCachedLevel(renderer,sound,stage,low,tier,cacheRead) {
   const renderLod = garageRenderLod(vehicle)
   // Prepare under the loading overlay instead of during the first pan.
   if (low) {
+    startCacheDeadline()
     const cache=await cacheRead
     const entries=renderLod.prepare(cache?.data,!!cache?.save)
     if(cache?.save && validGarageLodRecord(entries))cache.save(entries)
