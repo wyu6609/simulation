@@ -158,7 +158,7 @@ async function start() {
   const primed = !directGarage && primeWaterfront(renderer,camera,outdoorScene)
   await effects.ready()
   await loading.stage('Rendering the apartment', 94)
-  const computer = createComputer(desk.screen, camera, view, sound, portfolio)
+  const computer = createComputer(desk.screen, camera, view, sound, portfolio, player.phoneScreen)
   function releaseApartmentTargets() {
     // Drop private framebuffers before allocating B1. Keep the apartment
     // geometry, textures, player and state warm for the instant desk return.
@@ -185,7 +185,7 @@ async function start() {
   })
   const game = setupControls({
     garage,
-    view, camera, desk, lift, pets, computer, sound, blockers: visibility.blockers,
+    view, camera, desk, lift, pets, companion, computer, sound, blockers: visibility.blockers,
     tub: scene.getObjectByName('Tub slider'),
     cabinet,
     closet, laundry, refrigerator,
@@ -346,10 +346,12 @@ async function start() {
     } else if (!game.state.transition && resolution.enterRoom(resolutionZone(),quality.value)) {
       bufferPending = true
     }
-    const covered = !downstairs && computer.zoomed && compactReader.matches
+    const covered = computer.zoomed && compactReader.matches
     // A controls modal is deliberate reading time, not graphics overload.
     // Older mobile presets also spend fewer frames on a motionless scene.
-    const reading = computer.zoomed || menu.open
+    // The in-hand website scrolls at browser speed. Once the hand settles,
+    // only the 3D backdrop needs the visible reader's 15 Hz cadence.
+    const reading = computer.zoomed || menu.open || (touch && game.readingPhone && !game.interacting)
     const idleHz = touch ? (quality.tier===0 || (quality.tier===1 && budget.constrained) ? 20 : 30) : 60
     const elapsed = frames.step(now, reading, covered, game.interacting,idleHz,touch && quality.tier <= 1 && !quality.automatic)
     if (elapsed === null) return
@@ -362,7 +364,7 @@ async function start() {
     if (covered) {
       // Freeze scene time and physics. Use wall time for the audio mixer so
       // it can follow weather changes while the visitor reads.
-      sound.update(game.state, environment(time, elapsed, true), now * 0.001, time)
+      sound.update(game.state, downstairs ? null : environment(time, elapsed, true), now * 0.001, time)
       return
     }
     const dt = Math.min(0.085, elapsed)
@@ -401,8 +403,8 @@ async function start() {
       time += dt
       apartmentFrame(now, dt, time)
       warm.schedule()
-      computer.project(width, height, touch && (quality.tier === 0 || (low && quality.constrained)))
     }
+    computer.project(width, height, touch && (quality.tier === 0 || (low && quality.constrained)))
     const gpuTime = gpu?.stop()
     stats?.end(now, gpuTime)
     if (startupPending && !context.lost && !renderer.getContext().isContextLost()) {

@@ -134,7 +134,7 @@ export async function inspectApartment(page,quality,initial) {
   assert.equal(views.fridge.rivers+views.open.rivers+views.vanity.rivers,0,'Hidden landscape rendered')
 
   // Use real key bindings and let the lift finish, then face a clear landing.
-  for (const key of ['e','f','r']) await page.keyboard.press(key)
+  for (const key of ['g','f','r']) await page.keyboard.press(key)
   await page.evaluate(()=>window.measure.step(1000/60))
   await page.keyboard.press('f')
   const belly = await page.evaluate(()=>{
@@ -154,7 +154,7 @@ export async function inspectApartment(page,quality,initial) {
     for (let n=0;n<14;n++) window.measure.step(80)
     if (window.measure.game.state.carry.cat) throw Error('Ninja still held')
   })
-  await page.keyboard.press('e')
+  await page.keyboard.press('g')
 }
 
 export async function inspectPearl(page,quality,bay) {

@@ -80,7 +80,7 @@ export async function compare(page,quality,throttle) {
     await sample('bay')
     await sample('bayPan',rapid?.85:.32)
     await sample('sidePan',rapid?.85:.32,[-1.94,-1.42,-1.57,-.3])
-    await page.keyboard.press('e')
+    await page.keyboard.press('g')
     await page.waitForFunction(()=>!window.measure.basement.active)
   }
 }

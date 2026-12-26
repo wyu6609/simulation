@@ -33,10 +33,11 @@ const restIcons = {
 }
 
 export function setupControls({
-  view, camera, desk, lift, pets, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet, closet, laundry, refrigerator, garage = {},
+  view, camera, desk, lift, pets, companion, computer, sound, obstacles, blockers, tub, doors: panels, fixtures, cabinet, closet, laundry, refrigerator, garage = {},
 }) {
   const controls = byId('controls'),
     pose = byId('pose'),
+    phoneButton = byId('phone'),
     putDown = byId('putDown'),
     restButton = byId('rest'),
     doorExit = byId('doorExit'),
@@ -61,6 +62,7 @@ export function setupControls({
   const gait = { steps: 0, pace: 0, stride: 0 }
   let walking = false,
     resting = null,
+    phoneOpen = false, phoneAmount = 0,
     prompt = null,
     returnPoint = null,
     restMotion = null,
@@ -73,6 +75,7 @@ export function setupControls({
   let inspectingPC = false
   const state = {
     get garage() { return !!garage.active },
+    get phoneAmount() { return phoneAmount },
     get inspectingPC() { return inspectingPC },
     player,
     carry,
@@ -177,7 +180,7 @@ export function setupControls({
   const apartmentLabel = view.getAttribute('aria-label')
   function canExit() {
     return !garage.active && !garage.busy && !manual.open && walking && !transition &&
-      !restMotion && !resting && !carry.cat && !inspectingPC && !pose.disabled
+      !restMotion && !resting && !carry.cat && !inspectingPC && !phoneOpen && !phoneAmount && !pose.disabled
   }
   // A tap may land off the crosshair. Project the tap onto exactly the
   // same panel and apply the same height and reach tests as the F prompt.
@@ -195,7 +198,7 @@ export function setupControls({
     byId('floor').textContent = inGarage ? 'B1' : 'Floor 38'
     controls.classList.toggle('garage', inGarage)
     view.setAttribute('aria-label', inGarage
-      ? 'B1 garage. Drag to look. Press F to use a car panel, E to return to the apartment desk or ? for controls.'
+      ? 'B1 garage. Drag to look. Press F to use a car panel, E for portfolio, G to return to the apartment desk or ? for controls.'
       : apartmentLabel)
   }
   async function enterGarage() {
@@ -228,13 +231,42 @@ export function setupControls({
   })
   function updatePoseButton() {
     const onFoot = walking && !resting && !inspectingPC
-    const key = onFoot ? 'E' : 'F'
+    const key = onFoot ? 'G' : 'F'
     pose.setAttribute('aria-keyshortcuts', key)
     pose.querySelector('kbd').textContent = key
     pose.querySelector('span').textContent = garage.active ? 'Return to Apartment Desk'
       : inspectingPC ? 'Back' : onFoot ? 'Desk View' : resting === restSpots.bed ? 'Get up' : 'Stand up'
-    byId('move').hidden = joy.hidden = !onFoot
+    byId('move').hidden = joy.hidden = !onFoot || phoneOpen || !!phoneAmount
+    phoneButton.hidden = inspectingPC || !!carry.cat || resting === restSpots.bed
   }
+  function refreshPhone() {
+    const active = phoneOpen || phoneAmount > 0
+    controls.classList.toggle('phone-active',active)
+    phoneButton.setAttribute('aria-pressed',String(phoneOpen))
+    phoneButton.querySelector('span').textContent = phoneOpen ? 'Put away' : 'Phone View'
+    phoneButton.title = phoneOpen ? 'Put phone away (E)' : 'View portfolio on phone (E)'
+    updatePoseButton()
+  }
+  function finishPhone() {
+    if (!walking) computer.sit()
+    refreshPhone()
+  }
+  function togglePhone() {
+    if (prompt === deskPrompt && !restButton.hidden) return
+    if (manual.open || inspectingPC || garage.busy || carry.cat || carry.busy || transition || restMotion || resting === restSpots.bed) return
+    clear()
+    remark.cancel()
+    prompt = null
+    restButton.hidden = doorExit.hidden = true
+    phoneOpen = !phoneOpen
+    if (phoneOpen) computer.showPhone()
+    else computer.stand()
+    if (reduced.matches) phoneAmount = Number(phoneOpen)
+    if (!phoneOpen && !phoneAmount) finishPhone()
+    else refreshPhone()
+    view.focus({ preventScroll: true })
+  }
+  phoneButton.addEventListener('click',togglePhone)
   function togglePC() {
     clear()
     inspectingPC = !inspectingPC
@@ -248,7 +280,7 @@ export function setupControls({
     view.focus({ preventScroll: true })
   }
   function changeRest() {
-    if (manual.open || carry.cat || (!resting && (!prompt || restButton.hidden))) return
+    if (manual.open || carry.cat || phoneOpen || phoneAmount || (!resting && (!prompt || restButton.hidden))) return
     clear()
     restButton.hidden = true
     // Match the desk stand-up. Intentional seat changes animate unless
@@ -284,6 +316,7 @@ export function setupControls({
       if (!carry.pickUp(player, prompt)) return
       clear()
       pose.hidden = true
+      phoneButton.hidden = true
       putDown.disabled = true
       landingLabel.textContent = 'Put down'
       putDown.hidden = false
@@ -319,7 +352,7 @@ export function setupControls({
     view.focus({ preventScroll: true })
   })
   function changePose() {
-    if (manual.open || carry.cat || pose.disabled) return
+    if (manual.open || carry.cat || pose.disabled || phoneOpen || phoneAmount) return
     if (inspectingPC) return togglePC()
     if (resting) return changeRest()
     const returning = garage.active
@@ -378,6 +411,23 @@ export function setupControls({
   })
   setupFullscreen()
 
+  function exitDisplay() {
+    if (manual.open || byId('intro')?.open || garage.busy || inspectingPC) return false
+    if (phoneOpen) togglePhone()
+    else if (!walking && !phoneAmount) changePose()
+    else return false
+    return true
+  }
+  computer.onExit(exitDisplay)
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented ||
+        event.altKey || event.ctrlKey || event.metaKey || document.fullscreenElement || document.webkitFullscreenElement) return
+    if (exitDisplay()) {
+      event.stopPropagation()
+      event.preventDefault()
+    }
+  }, true)
+
   const handled = [
     'KeyW',
     'KeyA',
@@ -388,6 +438,7 @@ export function setupControls({
     'ArrowDown',
     'ArrowUp',
     'KeyE',
+    'KeyG',
     'KeyF',
     'KeyZ',
     'KeyR',
@@ -403,6 +454,11 @@ export function setupControls({
     if (manual.open || garage.busy || carry.busy || !handled.includes(e.code)) return
     if (inspectingPC && !e.code.startsWith('Arrow')) return
     e.preventDefault()
+    if (e.code === 'KeyE' && !e.repeat) return togglePhone()
+    if (phoneOpen || phoneAmount) {
+      if (phoneOpen && !e.repeat && e.code === 'KeyZ') computer.toggleZoom()
+      return
+    }
     if (e.code === 'KeyF' && !e.repeat && !computer.zoomed) {
       if (!walking || resting) return changePose()
       if (carry.cat) return putDown.click()
@@ -413,7 +469,7 @@ export function setupControls({
       if (prompt?.id === 'cat' || prompt?.id === 'lamp' || prompt?.id === 'lift') return restButton.click()
       return usePrompt()
     }
-    if (e.code === 'KeyE' && !e.repeat && walking && !resting) return changePose()
+    if (e.code === 'KeyG' && !e.repeat && walking && !resting) return changePose()
     if (!walking && !e.repeat && (e.code === 'KeyZ' || (e.code === 'KeyR' && computer.zoomed)))
       computer.toggleZoom()
     if (e.code === 'KeyR') {
@@ -470,11 +526,22 @@ export function setupControls({
     checkPanel = false
     if (target?.label !== prompt?.label) showPrompt(target ? { id: 'car', label: target.label } : null)
   }
-  function hit(x, y) {
-    if (garage.busy || transition || restMotion || carry.busy || inspectingPC) return null
+  function setRay(x, y) {
     cursor.set((x / viewWidth) * 2 - 1, 1 - (y / viewHeight) * 2)
     ray.setFromCamera(cursor, camera)
     ray.far = Infinity
+  }
+  function hitsPhone(e) {
+    // The glass, metal rim and camera cutout all belong to the handset.
+    // Check the actual projected model only for a possible outside tap.
+    setRay(e.clientX, e.clientY)
+    const onPhone = ray.intersectObject(computer.phoneModel, true, hits).length > 0
+    hits.length = 0
+    return onPhone
+  }
+  function hit(x, y) {
+    if (garage.busy || transition || restMotion || carry.busy || inspectingPC || phoneOpen || phoneAmount) return null
+    setRay(x, y)
     if (garage.active) return garage.hit(ray)
     if (walking && !resting) {
       const action = !carry.cat && (closetAction(ray.ray) ?? refrigerator.nearby(player, ray.ray) ?? cabinet.nearby(player, ray.ray) ?? lift.nearby(player, ray.ray))
@@ -486,10 +553,12 @@ export function setupControls({
     ray.far = 3.75
     const found = ray.intersectObjects(hitTargets, true, hits)[0]
     hits.length = 0
-    if (!found) return null
+    const companionDistance = companion.pick(ray.ray)
+    const typist = companionDistance <= ray.far && (!found || companionDistance < found.distance)
+    if (!typist && !found) return null
     // Block interaction through walls, the chair or other opaque furnishings.
-    ray.far = found.distance - 0.005
-    if (walking || found.object === desk.glass) {
+    ray.far = (typist ? companionDistance : found.distance) - 0.005
+    if (typist || walking || found.object === desk.glass) {
       for (const mesh of blockers) {
         if (mesh.visible && mesh.parent.visible && blocksRay(mesh, ray, hits)) {
           hits.length = 0
@@ -497,6 +566,7 @@ export function setupControls({
         }
       }
     }
+    if (typist) return companion
     if (found.object === desk.glass) return !carry.cat && !resting && found.distance < 2.2 ? desk.glass : null
     if (found.object === desk.screen) return resting || carry.cat ? null : desk.screen
     let obj = found.object
@@ -512,17 +582,21 @@ export function setupControls({
     hover = null
     view.classList.remove('action')
   })
-  view.addEventListener('pointerdown', (e) => {
-    if (drag || e.button !== 0 || computer.zoomed || carry.busy || garage.busy) return
+  const game = byId('game')
+  game.addEventListener('pointerdown', (e) => {
+    // The enlarged reader makes the canvas inert. Only its exposed
+    // backdrop belongs to the game, never the iframe or HUD controls.
+    if (e.target !== (computer.zoomed ? game : view) || drag || e.button !== 0 ||
+        manual.open || carry.busy || garage.busy || (phoneAmount && !phoneOpen)) return
+    if (phoneOpen && !computer.zoomed && hitsPhone(e)) return
     hover = null
-    view.focus({ preventScroll: true })
-    view.setPointerCapture(e.pointerId)
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
+    if (!computer.zoomed) view.focus({ preventScroll: true })
+    e.target.setPointerCapture(e.pointerId)
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, phone: phoneOpen, zoom: computer.zoomed }
   })
-  view.addEventListener('pointermove', (e) => {
-    if (computer.zoomed) return
+  game.addEventListener('pointermove', (e) => {
     if (!drag) {
-      if (e.pointerType === 'mouse') hover = e
+      if (e.target === view && e.pointerType === 'mouse' && !phoneOpen && !phoneAmount && !computer.zoomed) hover = e
       return
     }
     if (e.pointerId !== drag.id) return
@@ -533,17 +607,30 @@ export function setupControls({
       drag.moved = true
       view.classList.remove('action')
     }
+    if (drag.phone || drag.zoom) return
     look(dx * lookScale, dy * lookScale)
     drag.x = e.clientX
     drag.y = e.clientY
   })
-  view.addEventListener('pointerup', (e) => {
+  game.addEventListener('pointerup', (e) => {
     if (e.pointerId !== drag?.id) return
-    const target = !computer.zoomed && !drag.moved && hit(e.clientX, e.clientY)
+    const press = drag
     drag = null
+    if (press.moved || Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 5 ||
+        press.phone !== phoneOpen || press.zoom !== computer.zoomed || manual.open) return
+    if (phoneOpen) {
+      if (computer.zoomed || !hitsPhone(e)) exitDisplay()
+      return
+    }
+    if (computer.zoomed) return exitDisplay()
+    const target = hit(e.clientX, e.clientY)
     if (garage.active) return usePanel(target)
+    // Keep existing interactions with the cats, companion and PC case.
+    // A tap on the surrounding apartment leaves the desk just like F.
+    if (!target && !walking && !inspectingPC) return exitDisplay()
     if (target === doorExit) return enterGarage()
-    if (target?.pet) target.pet()
+    if (target === companion) companion.react(camera.position)
+    else if (target?.pet) target.pet()
     else if (target?.id === 'closet') target.activate()
     else if (target?.id === 'fridge') refrigerator.activate(player, obstacles)
     else if (target?.id === 'cabinet') cabinet.toggle()
@@ -559,7 +646,7 @@ export function setupControls({
     }
   })
   for (const type of ['lostpointercapture', 'pointercancel']) {
-    view.addEventListener(type, (e) => {
+    game.addEventListener(type, (e) => {
       if (e.pointerId === drag?.id) drag = null
     })
   }
@@ -574,7 +661,7 @@ export function setupControls({
   // and steering, but cancel native gesture recognition on the stick alone.
   joy.addEventListener('touchstart', e => e.preventDefault(), { passive: false })
   joy.addEventListener('pointerdown', (e) => {
-    if (garage.busy || stick.id !== null || e.button !== 0) return
+    if (garage.busy || stick.id !== null || e.button !== 0 || phoneOpen || phoneAmount) return
     const rect = joy.getBoundingClientRect()
     stick.cx = rect.x + rect.width / 2
     stick.cy = rect.y + rect.height / 2
@@ -604,7 +691,7 @@ export function setupControls({
     }
   }
   function updateApartmentPrompt(dt) {
-    const busy = !walking || !!transition || !!restMotion || manual.open || !!resting || !!carry.cat || pose.disabled
+    const busy = !walking || !!transition || !!restMotion || manual.open || !!resting || !!carry.cat || pose.disabled || phoneOpen || !!phoneAmount
     let door = null
     for (const { pocket, panel, open, close } of doors) {
       pocket.update(dt, player, catPositions, reduced.matches)
@@ -635,6 +722,10 @@ export function setupControls({
   }
   function update(dt) {
     if (garage.busy) return
+    if (phoneAmount !== Number(phoneOpen)) {
+      phoneAmount = reduced.matches ? Number(phoneOpen) : clamp(phoneAmount + dt * (phoneOpen ? 2.65 : -3.3),0,1)
+      if (!phoneOpen && !phoneAmount) finishPhone()
+    }
     // Input may arrive much faster than the display. Publish only the
     // final thumb position, once per frame, without quantizing steering.
     if (stick.dirty) {
@@ -653,7 +744,7 @@ export function setupControls({
       view.classList.toggle('action', Boolean(hit(hover.clientX, hover.clientY)))
       hover = null
     }
-    if (!manual.open && !computer.zoomed && !carry.busy) {
+    if (!manual.open && !computer.zoomed && !carry.busy && !phoneOpen && !phoneAmount) {
       if (keys.size) look(axis('ArrowRight', 'ArrowLeft') * dt * 1.9, axis('ArrowDown', 'ArrowUp') * dt * 1.4)
       if (walking && !resting && !restMotion && !transition) {
         const forward = (keys.size ? axis('KeyW', 'KeyS') : 0) - stick.y
@@ -704,6 +795,7 @@ export function setupControls({
         if (!carry.cat) {
           putDown.hidden = true
           pose.hidden = false
+          phoneButton.hidden = false
           // A second tap at the same spot must not sit the player at the desk.
           pose.disabled = true
           window.setTimeout(() => { pose.disabled = false }, 400)
@@ -713,22 +805,30 @@ export function setupControls({
           if (putDown.disabled === canPlace) putDown.disabled = !canPlace
         }
       }
+      // Frame the held screen consistently, including the unusually wide
+      // portrait desk lens. Keep room for the HUD on short displays.
+      if (phoneAmount) {
+        const heldFov = viewHeight < 480 ? 58 : 46
+        fov = lerp(fov, heldFov, smoothstep(phoneAmount, 0, 1))
+      }
       if (camera.fov !== fov) {
         camera.fov = fov
         camera.updateProjectionMatrix()
       }
     }
-    if (garage.active) updateGaragePrompt(dt)
+    if (garage.active && !phoneOpen && !phoneAmount) updateGaragePrompt(dt)
   }
   resize(viewWidth / viewHeight)
   const initial = new URLSearchParams(location.search).get('view')
   if (initial === 'pc') togglePC()
   else if (initial === 'garage') enterGarage()
   else computer.sit()
+  updatePoseButton()
   return {
     resize, update, state,
+    get readingPhone() { return phoneOpen && phoneAmount === 1 },
     get interacting() {
-      return !!(keys.size || stick.id !== null || drag || transition || restMotion || carry.busy || garage.moving || garage.busy)
+      return !!(keys.size || stick.id !== null || drag || transition || restMotion || carry.busy || garage.moving || garage.busy || phoneAmount !== Number(phoneOpen))
     },
   }
 }

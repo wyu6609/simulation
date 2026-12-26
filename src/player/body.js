@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { ankleHeight, makeWalker } from './walker.js'
+import { createSmartphone } from './smartphone.js'
 import { deskSwivel, restSpots, seatedEyeOffset, stepLength } from '../navigation.js'
 
 const { sin, cos, PI, hypot } = Math
@@ -12,6 +13,14 @@ export function createPlayerBody(scene, prepared) {
   const { root, spine, look, prepareHead, left, right, setFootwear } = makeWalker(prepared)
   const limbs = [left, right]
   scene.add(root)
+  const phone = createSmartphone()
+  root.add(phone.group)
+  // The local hand axes match the palm's existing grip morph. The wrist
+  // approaches from the right and the fingers curl behind the glass.
+  const grip = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(
+    new T.Vector3(0,0,1), new T.Vector3(.45,-.893,0).normalize(), new T.Vector3(.893,.45,0).normalize()))
+  const phoneTilt = new T.Quaternion()
+  const phoneAngles = new T.Euler(0,0,0,'YXZ')
   const end = new T.Vector3()
   const joint = new T.Vector3()
   const direction = new T.Vector3()
@@ -145,6 +154,34 @@ export function createPlayerBody(scene, prepared) {
     articulate(shoulder, elbow, wrist, idle)
   }
 
+  // Reuse the right arm's existing two-bone solver and palm mesh. The
+  // phone is fixed to the hand target in the camera-facing hold.
+  function holdPhone(camera, amount) {
+    const { shoulder, elbow, wrist, upper, lower, hand } = right
+    const weight = smoothstep(amount,0,1)
+    const p = phone.group
+    p.position.set(lerp(.23,0,weight),lerp(-.51,-.003,weight),lerp(-.22,-.27,weight))
+      .applyQuaternion(camera.quaternion).add(camera.position).sub(root.position).applyQuaternion(inverse)
+    phoneTilt.setFromEuler(phoneAngles.set(lerp(.27,0,weight),0,lerp(-.26,0,weight)))
+    p.quaternion.copy(inverse).multiply(camera.quaternion).multiply(phoneTilt)
+    end.set(.047,-.098,-.039).applyQuaternion(p.quaternion).add(p.position).applyQuaternion(pose)
+    orientation.copy(p.quaternion).multiply(grip).premultiply(pose)
+    elbow.position.y = -.315
+    wrist.position.y = -.265
+    upper.scale.y = lower.scale.y = 1
+    direction.subVectors(end,shoulder.position)
+    const length = clamp(direction.length(),.05001,.57999)
+    direction.normalize()
+    const along = (.315**2 - .265**2 + length**2) / (2*length)
+    joint.set(0,-1,-.52)
+    joint.addScaledVector(direction,-joint.dot(direction)).normalize()
+    joint.multiplyScalar(Math.sqrt(Math.max(0,.315**2-along**2))).addScaledVector(direction,along)
+    direction.multiplyScalar(length).sub(joint)
+    hand.morphTargetInfluences[0] = .76
+    hand.morphTargetInfluences[1] = 0
+    articulate(shoulder,elbow,wrist)
+  }
+
   // Rotate the skeleton onto its back. Local +Y now runs along the
   // mattress toward the pillow, and the chest faces the ceiling.
   function recline(camera, time, facing, amount) {
@@ -192,6 +229,8 @@ export function createPlayerBody(scene, prepared) {
       wasWalking = false
       forward = sideways = 0
     }
+    const phoneAmount = state.phoneAmount || 0
+    phone.group.visible = phoneAmount > 0
     root.visible = !state.inspectingPC
     if (!root.visible) return root
     const { player, walking, gait, transition, restMotion } = state
@@ -226,7 +265,7 @@ export function createPlayerBody(scene, prepared) {
     // radians below eye level. Between mirror renders skip IK
     // when the whole rig is below the view. Keep tracking travel above
     // so the first visible pose already has the correct stride direction.
-    if ((state.garage || (firstPersonOnly && free && !state.carry?.weight)) && camera.rotation.x - camera.fov * PI / 360 > -0.98) {
+    if (!phoneAmount && (state.garage || (firstPersonOnly && free && !state.carry?.weight)) && camera.rotation.x - camera.fov * PI / 360 > -0.98) {
       root.visible = false
       return root
     }
@@ -272,8 +311,10 @@ export function createPlayerBody(scene, prepared) {
       }
       arm(limb, side, step * 2 * PI, release, reach, time, state.carry)
     }
+    if (phoneAmount) holdPhone(camera,phoneAmount)
     return root
   }
+  update.phoneScreen = phone.screen
   update.prepareHead = prepareHead
   return update
 }

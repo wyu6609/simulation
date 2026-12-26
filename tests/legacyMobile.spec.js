@@ -44,7 +44,7 @@ test('older mobile without optional graphics APIs can load, rotate and walk in A
   await expect(page.locator('#joy')).toBeVisible(ready)
   await page.setViewportSize({width:360,height:740})
   await expect.poll(()=>view.evaluate(c=>c.width/c.height),ready).toBeLessThan(.5)
-  await page.keyboard.press('e')
+  await page.keyboard.press('g')
   await expect(page.locator('#monitor.online')).toBeVisible(ready)
   expect(await view.evaluate(c=>c.getContext('webgl2').getError())).toBe(0)
   expect(errors).toEqual([])

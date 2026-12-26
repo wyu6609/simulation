@@ -148,6 +148,7 @@ test('the monitor browses projects and keeps its page through zoom and walking',
   const site = await (await frame.elementHandle()).contentFrame()
   await expect(site.getByRole('heading', { name: /William Yu/ })).toBeVisible(ready)
   expect(site.url()).toBe(destination)
+  await expect(frame).toHaveCSS('pointer-events', 'auto')
   const { x, y } = await projectsPoint(page)
   await page.mouse.click(x, y)
   await expect.poll(() => new URL(site.url()).pathname, ready).toMatch(/^\/projects\/?$/)
@@ -238,14 +239,14 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   expect(framing).toBeTruthy()
   expect(home[3]).toBe(255)
   const pose = page.locator('#pose')
-  await page.keyboard.press('e')
+  await page.keyboard.press('g')
   await expect(pose).toHaveAccessibleName('Stand up')
   await expect(pose).toHaveAttribute('aria-keyshortcuts', 'F')
   await expect(pose.locator('kbd')).toHaveText('F')
   await page.keyboard.press('f')
   await expect(page.locator('#move')).toBeVisible()
-  await expect(pose).toHaveAttribute('aria-keyshortcuts', 'E')
-  await expect(pose.locator('kbd')).toHaveText('E')
+  await expect(pose).toHaveAttribute('aria-keyshortcuts', 'G')
+  await expect(pose.locator('kbd')).toHaveText('G')
   expect(await patch(page, true)).not.toEqual(home)
   const stand = await patch(page)
   await page.keyboard.down('w')
@@ -260,7 +261,7 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   await page.mouse.move(815, 415, { steps: 5 })
   await page.mouse.up()
   expect(await patch(page)).not.toEqual(walk)
-  await page.keyboard.press('e')
+  await page.keyboard.press('g')
   await expect(page.locator('#move')).toBeHidden()
   await expect(pose).toHaveAttribute('aria-keyshortcuts', 'F')
   // Adaptive resolution can change subpixel texture samples by a shade.
@@ -344,16 +345,16 @@ async function useFurniture(page, mobile, action, yaw) {
   await expect(page.locator('#monitor')).toBeHidden()
   if (mobile) await page.setViewportSize({ width: height, height: width })
   await expect(page.locator('#remark')).toBeVisible(ready)
-  await page.keyboard.press('e')
+  await page.keyboard.press('g')
   await expect(pose).toHaveAttribute('aria-keyshortcuts', 'F')
   await expect(move).toBeHidden()
   await press(pose, 'f')
   await expect(move).toBeVisible()
   await expect(page.locator('#remark')).toBeVisible()
   await expect(pose).toContainText('Desk View')
-  await expect(pose).toHaveAttribute('aria-keyshortcuts', 'E')
+  await expect(pose).toHaveAttribute('aria-keyshortcuts', 'G')
   expect(await page.evaluate(() => window.seatClicks)).toBe(mobile ? 3 : 0)
-  await press(pose, 'e')
+  await press(pose, 'g')
   await waitForMonitor(page)
 }
 
@@ -376,6 +377,9 @@ async function useDeskChair(page, mobile) {
   await page.mouse.up()
   await expect(chair).toBeInViewport(ready)
   await expect(chair).toHaveAttribute('aria-keyshortcuts','F')
+  await expect(page.locator('#phone')).toBeHidden()
+  await page.keyboard.press('e')
+  await expect(page.locator('#phone')).toHaveAttribute('aria-pressed','false')
   await expect(pose).toBeHidden()
   await expect(move).toBeVisible()
   if (mobile) await expect(page.locator('#fullscreen')).toBeInViewport()
@@ -385,6 +389,7 @@ async function useDeskChair(page, mobile) {
     try {
       await expect(key === 's' ? pose : chair).toBeVisible(ready)
       await expect(key === 's' ? chair : pose).toBeHidden()
+      await expect(page.locator('#phone')).toBeVisible({visible:key === 's'})
     } finally {
       await page.keyboard.up(key)
     }
@@ -401,7 +406,7 @@ async function useDeskChair(page, mobile) {
   await expect(move).toBeVisible()
   await expect(caption).toBeHidden({ timeout: 1000 })
   await expect(caption).toHaveText('')
-  await page.keyboard.press('e')
+  await page.keyboard.press('g')
   await expect(caption).toBeVisible()
   await waitForMonitor(page)
 }
@@ -410,7 +415,7 @@ test('the desk chair replaces Desk View nearby and F opens the monitor', async (
   await useDeskChair(page, false)
 })
 
-test('F sits on the couch and stands back up, E returns to the desk', async ({ page }) => {
+test('F sits on the couch and stands back up, G returns to the desk', async ({ page }) => {
   await useFurniture(page, false, 'Sit on couch', Math.PI / 2)
 })
 
@@ -697,8 +702,8 @@ async function carryNinja(page, mobile) {
   await expect(pickup).toBeHidden()
   await expect(pose).toBeHidden()
   await expect(drop).toBeEnabled(ready)
-  // Test E after the lift completes, when camera controls are active.
-  await page.keyboard.press('e')
+  // Test G after the lift completes, when camera controls are active.
+  await page.keyboard.press('g')
   await expect(pose).toBeHidden()
   await expect(monitor).toBeHidden()
 
@@ -787,6 +792,7 @@ test.describe('high-density touch layouts', () => {
               '.identity',
               '#portfolio',
               '#pose',
+              '#phone',
               '#fullscreen',
               '#help',
               ...(walking ? ['#joy'] : ['#zoom', '#monitor']),
@@ -845,7 +851,7 @@ test.describe('high-density touch layouts', () => {
   })
 })
 
-test('B1 opens from the apartment door and E restores the seated projection', async ({ page }) => {
+test('B1 opens from the apartment door and G restores the seated projection', async ({ page }) => {
   await page.emulateMedia({ reducedMotion:'reduce' })
   await page.setViewportSize({width:720, height:450})
   await waitForMonitor(page)
@@ -891,7 +897,7 @@ test('B1 opens from the apartment door and E restores the seated projection', as
   await expect(page.locator('#doorExit')).toBeHidden()
   await expect(page.locator('#zoom')).toBeHidden()
   await expect(page.locator('#putDown')).toBeHidden()
-  await page.keyboard.press('e')
+  await page.keyboard.press('g')
   await expect(page.locator('#floor')).toHaveText('Floor 38')
   await expect(page.locator('#pose')).toContainText('Stand up')
   await expect(page.locator('#zoom')).toBeVisible()

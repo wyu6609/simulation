@@ -63,7 +63,7 @@ test('phone recovers WebGL in B1 and at the desk without losing the active room 
     await expect(stats).toContainText(/\b[1-9]\d* draws/)
     await expect(page.locator('#floor')).toHaveText(floor)
     expect(await view.evaluate(canvas => canvas.getContext('webgl2').getError())).toBe(0)
-    if (floor==='B1') await page.keyboard.press('e')
+    if (floor==='B1') await page.keyboard.press('g')
   }
   await expect(page.locator('#monitor')).toBeVisible(ready)
   expect(errors).toEqual([])

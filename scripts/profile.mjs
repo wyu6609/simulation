@@ -476,7 +476,7 @@ try {
           })
         })
         for(const room of rooms)console.log(JSON.stringify({quality,...room,name:label+'-'+room.name}))
-        await page.keyboard.press('e')
+        await page.keyboard.press('g')
         await page.evaluate(()=>window.measure.step(1000/60))
       }
       const initial = await sample('initial')
@@ -512,7 +512,7 @@ try {
           console.log(JSON.stringify({device,name:'garagePicking',throttle,...await profilePicking(page)}))
         }
         if (guard && i===1) await budget.inspectPearl(page, quality, bay)
-        await page.keyboard.press('e')
+        await page.keyboard.press('g')
         await page.waitForFunction(()=>!window.measure.basement.active)
         const back = await sample('desk'+i)
         if (back.b1 || !back.calls || back.downloads !== 1) throw Error('Garage lifetime mismatch')

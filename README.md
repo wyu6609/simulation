@@ -6,13 +6,15 @@ Explore my Jersey City apartment in first person. Browse my live portfolio on th
 
 Built with Three.js. Characters from [Pearl Garage](https://github.com/wyu6609/pearl-garage) · Weather adapted from [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
-## Desk chair
+## Phone and desk
 
-Walk up to the swivel chair or face it from the aisle. **Sit at desk** replaces **Desk View** while the chair is in reach. Press **F** or tap the prompt to sit down and resume the monitor session. Walk away to restore **Desk View**.
+Use **E** or **Phone View** to raise the phone. Browse the portfolio directly on its screen, or choose **Enlarge** for a larger reader. Tap outside the phone or choose **Put away** to return to your previous view. Click or tap the background outside the desk monitor to stand up. On desktop, **Esc** also exits the current display. Dragging still turns the camera. The desk and phone share the same page throughout your session. While walking, **G** returns you to the desk.
+
+Walk up to the swivel chair or face it from the aisle. **Sit at desk** replaces **Desk View** and **Phone View** while the chair is in reach. Press **F** or tap the prompt to sit down and resume the monitor session. Walk away to restore both shortcuts.
 
 ## Basement garage
 
-Stand up with **F**, walk to the apartment's front door, then face it and press **F** or tap **Enter B1 garage**. You can also [start in B1](https://wyu6609.github.io/simulation/?view=garage). Walk with WASD or the joystick. Look down to see the same fleece and jeans on both floors. The player wears socks in the apartment and the original Nike Air Max from Pearl Garage in B1. Drag to look, then click or tap any of the RAV4's four doors, the hood or the liftgate. Press **E** or tap **Return to Apartment Desk** from anywhere in the garage.
+Stand up with **F**, walk to the apartment's front door, then face it and press **F** or tap **Enter B1 garage**. You can also [start in B1](https://wyu6609.github.io/simulation/?view=garage). Walk with WASD or the joystick. Look down to see the same fleece and jeans on both floors. The player wears socks in the apartment and the original Nike Air Max from Pearl Garage in B1. Drag to look, then click or tap any of the RAV4's four doors, the hood or the liftgate. Press **G** or tap **Return to Apartment Desk** from anywhere in the garage.
 
 B1 loads on demand. Every arrival starts the hybrid in Park, including the running lights and instrument cluster. Sound requires browser audio permission after a user gesture. The parked RAV4 uses the Original Pearl preset with a generic New Jersey plate, an upright second row and an empty cargo area. The garage does not read saved builds from Pearl Garage. To regenerate the vehicle module, run `node scripts/import-pearl.mjs ../pearl-garage` against [the pinned Pearl Garage revision](https://github.com/wyu6609/pearl-garage/tree/afc98a1ac2d6388fe8bbbede7240026dcc99cf29). Make the parked-car adaptations in the import script so they survive regeneration.
 

@@ -983,3 +983,93 @@ dialog:not([open]) { display: none; }
   max-height: 92vh;
   overflow: auto;
 }
+
+/* Keep taps on the camera cutout and loading surface inside the display. */
+#monitor.phone-mode, #monitor.zoomed { pointer-events: auto; }
+#monitor.phone-mode:not(.zoomed) {
+  --phone-inset: 48px;
+  width: 390px;
+  height: 844px;
+  background: #fff;
+}
+#monitor.phone-mode:not(.zoomed)::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - 54px);
+  top: 9px;
+  width: 108px;
+  height: 30px;
+  border-radius: 18px;
+  background: #0b0b10;
+  pointer-events: none;
+}
+#monitor.phone-mode:not(.zoomed) #desktopSite {
+  top: var(--phone-inset);
+  bottom: auto;
+  height: calc(100% - var(--phone-inset));
+}
+#monitor.phone-mode:not(.zoomed) .opening { font-size: 20px; }
+#pose:not([aria-keyshortcuts="G"]) svg { display: none; }
+#pose svg, #phone svg { flex-shrink: 0; }
+#pose[aria-keyshortcuts="G"], #phone {
+  color: var(--sun);
+  min-width: 44px;
+  justify-content: center;
+}
+#phone:hover, #phone[aria-pressed='true'] { color: #fff3c4; }
+#phone span { font-weight: 700; white-space: nowrap; }
+#phone[aria-pressed='true'] svg { color: var(--sun); }
+@media (min-width: 521px) and (max-width: 780px) {
+  #controls nav > .drag { display: none; }
+  #controls nav > * { padding-inline: 9px; }
+}
+@media (max-width: 395px) {
+  #controls.walking:not(.phone-active) #phone { padding-inline: 4px; gap: 5px; }
+  #controls:not(.walking):not(.phone-active) #phone { padding-inline: 6px; gap: 4px; }
+}
+@media (max-width: 350px) {
+  #controls:not(.phone-active) nav { font-size: 11px; padding-inline: 1px; }
+  #controls:not(.phone-active) nav #pose { padding-inline: 4px; gap: 4px; }
+  #controls:not(.phone-active) nav #phone { padding-inline: 3px; gap: 4px; }
+}
+#controls.phone-active #pose, #controls.phone-active #move, #controls.phone-active .drag,
+#controls.phone-active #joy, #controls.phone-active #phone::before,
+#rest.desk:not([hidden]) ~ #controls #phone { display: none; }
+#game:not(.reading) #controls.phone-active { justify-content: center; padding-right: 0; }
+#game:not(.reading) #controls.phone-active #fullscreen { left: 0; right: auto; }
+.reading #phone, .reading #move, .reading #joy { display: none !important; }
+#game.phone-reading { --edge: max(0px, calc((100vw - 470px)/2)); }
+#game.phone-reading #controls { justify-content: flex-start; padding-right: 0; }
+@media (any-pointer: coarse), (max-width: 520px) {
+  #phone kbd { display: none; }
+}
+@media (max-width: 520px) {
+  #phone { padding-inline: 9px; }
+  #controls #pose kbd, #controls #move { display: none; }
+  #controls:not(.phone-active) #pose { padding-inline: 8px; }
+}
+@media (max-width: 430px) {
+  #game:not(.reading) #controls:not(.phone-active) #zoom .enlarge { display: block; }
+  #game:not(.reading) #controls:not(.phone-active) #zoom span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #game:not(.reading) #controls:not(.phone-active) #zoom { min-width: 42px; justify-content: center; }
+}
+/* Leave the joystick corner free on the narrowest phones. */
+@media (any-pointer: coarse) and (max-width: 470px) {
+  #controls.walking:not(.phone-active) nav {
+    flex-direction: column;
+    min-width: 84px;
+  }
+  #controls.walking:not(.phone-active) #pose { width: 100%; justify-content: center; }
+  #controls.walking:not(.phone-active) #phone {
+    width: 100%;
+    height: 44px;
+    border-top: 1px solid #fff2d23d;
+  }
+  #controls.walking:not(.phone-active) #phone::before { display: none; }
+}

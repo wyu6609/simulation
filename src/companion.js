@@ -3,6 +3,7 @@
 // passengerHead.js, passengerBody.js and passenger.js.
 import * as T from 'three'
 import { stagedBuild } from './stagedBuild.js'
+import { makeCompanionHeart, companionPicker } from './companionReaction.js'
 import { addHair, createHairGeometry } from './companionHair.js'
 import { companionMaterial, joinRings } from './companionSurface.js'
 import { wrapDiffuse } from './characterLight.js'
@@ -1071,10 +1072,15 @@ function* buildCompanion(scene, matte, face, prepared) {
     return smoothstep(t, -.064, 0) - smoothstep(t, .032, .145)
   }
 
+  let reactionTime = -Infinity, lastTime = 0, heart
+  const visitor = vec()
   function update(time) {
+    lastTime = time
+    const age = time-reactionTime
+    const greeting = smoothstep(age,0,.23)*(1-smoothstep(age,1.2,1.85))
     const glance = islandGlance(time)
     const pause = typingPause(time)
-    const typing = typingActivity(time, pause)
+    const typing = typingActivity(time, pause)*(1-greeting)
     // Reuse the original two idle oscillators: a relaxed breath and a slower
     // seated weight transfer. The shirt and hair already follow these joints.
     const breath = sin(time * 1.43 + .24 * sin(.61 * time))
@@ -1090,11 +1096,17 @@ function* buildCompanion(scene, matte, face, prepared) {
     // Solve the gaze in spine space, allowing for the height of the eyes
     // above the neck joint. Glance at the cat between bursts of typing.
     target.copy(screen).lerp(tabby, glance).applyQuaternion(inverse).addScaledVector(neck.position, -upperScale)
-    const yaw = Math.atan2(target.z, -target.x)
-    const pitch =
+    let yaw = Math.atan2(target.z, -target.x)
+    let pitch =
       Math.atan2(-target.y, Math.hypot(target.x, target.z)) + Math.asin((0.086 * upperScale) / target.length())
+    if (greeting) {
+      target.copy(visitor).applyQuaternion(inverse).addScaledVector(neck.position,-upperScale)
+      const greetYaw = clamp(Math.atan2(target.z,-target.x),-1.28,1.28)
+      yaw = lerp(yaw,greetYaw,greeting)
+      pitch = lerp(pitch,clamp(Math.atan2(-target.y,Math.hypot(target.x,target.z)),-.34,.25)+.10*sin(age*5),greeting)
+    }
     neck.rotation.set(
-      0.022 * shift + 0.07 * glance,
+      0.022 * shift + 0.07 * glance + .055*greeting,
       yaw + 0.015 * sin(time * 1.24),
       pitch + 0.009 * breath,
       'YZX',
@@ -1104,14 +1116,29 @@ function* buildCompanion(scene, matte, face, prepared) {
     const blink = lid(t, 2.13) + lid(t, 5.39) + lid(t, 7.67) + lid(t, 11.58) + .72 * lid(t, 11.91)
     // Lead the turn slightly with the eyes, then settle as the head catches up.
     const lead = islandGlance(time + 0.16) - glance
-    face.userData.blink(blink, 0.12 * sin(time * 2.7) * (1 - glance) + 0.9 * lead)
-    face.userData.speak(0, 0, 0.13 + 0.27 * glance + 0.035 * shift)
+    face.userData.blink(Math.max(blink,.32*greeting), (0.12 * sin(time * 2.7) * (1 - glance) + 0.9 * lead)*(1-greeting))
+    face.userData.speak(0, 0, clamp(0.13 + 0.27 * glance + 0.035 * shift + .62*greeting,0,1))
     face.userData.motion(.055 * shift + .018 * breath - .065 * lead, .12)
 
     const beat = 2.46 * time + 0.18 * sin(3.52 * time) + 0.1 * sin(1.32 * time)
     type(left, 1, time, beat, typing)
     type(right, -1, time, beat + 3.5 + .14 * sin(2.8 * time), typing)
+    if (heart) {
+      heart.visible = greeting > .001
+      if (heart.visible) {
+        heart.position.set(-.11,.78+Math.min(.14,age*.075),-.025)
+        heart.rotation.y = Math.atan2(visitor.x-heart.position.x,visitor.z-heart.position.z)
+        heart.scale.setScalar(greeting*(1+.08*sin(age*11)))
+      }
+    }
   }
+  update.react = eye => {
+    if (!heart) { heart=makeCompanionHeart(); root.add(heart) }
+    root.updateWorldMatrix(true,false)
+    visitor.copy(eye); root.worldToLocal(visitor)
+    reactionTime=lastTime
+  }
+  update.reacting = () => lastTime-reactionTime < 1.85
   root.updateMatrixWorld(true)
   face.userData.bindHair(neck, spine)
   update(0)
@@ -1124,6 +1151,7 @@ export function kitchenCompanion(scene, prepared) {
   anchor.name = 'Companion'
   scene.add(anchor)
   let animate, matte, body, lastPose = -Infinity
+  const pick = companionPicker()
   const prepareFace = stagedBuild(function* () {
     matte = companionMaterial()
     const surfaces = prepared?.take()
@@ -1144,7 +1172,7 @@ export function kitchenCompanion(scene, prepared) {
     }
     // Distant typing and breathing sample absolute time. The nearby
     // keyboard and every first frame after being hidden stay responsive.
-    if (eye && animate && (eye.x-islandSeat.x)**2 + (eye.z-islandSeat.z)**2 > 16) {
+    if (eye && animate && !animate.reacting() && (eye.x-islandSeat.x)**2 + (eye.z-islandSeat.z)**2 > 16) {
       const hz = scene.userData.tier === 0 && scene.userData.constrained ? 12 : 24
       if (Math.floor(time*hz) === Math.floor(lastPose*hz)) {
         anchor.userData.reusePose = true
@@ -1156,6 +1184,8 @@ export function kitchenCompanion(scene, prepared) {
     animate(time, dt)
     return true
   }
+  update.pick = ray => anchor.visible ? pick(ray) : Infinity
+  update.react = eye => { if (anchor.visible) { prepare(); animate.react(eye) } }
   update.prepareFace = prepareFace
   update.prepare = prepare
   return update

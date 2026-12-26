@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { optionalAnimation, setLeafInert } from './uiCompat.js'
+import { phoneDisplay } from './player/smartphone.js'
 
 const WIDTH = 1440
 const HEIGHT = 600
@@ -86,7 +87,7 @@ export function panelProjection(geometry, eye, cache, compact = false) {
 export function loadPortfolio(touch) {
   const frame = document.getElementById('desktopSite')
   const outer = document.getElementById('portfolio')
-  const preview = import.meta.env.DEV && import.meta.env.VITE_DESK_SITE
+  const preview = (import.meta.env.DEV || location.hostname === '127.0.0.1') && import.meta.env.VITE_DESK_SITE
   const siteOrigin = new URL(preview || outer.href).origin
   setLeafInert(frame,true)
   if (preview) frame.allow = 'fullscreen; geolocation ' + siteOrigin
@@ -101,18 +102,23 @@ export function loadPortfolio(touch) {
   return { frame, siteOrigin, loaded, navigate }
 }
 
-export function createComputer(screen, camera, view, sound, { frame, siteOrigin, loaded, navigate }) {
+export function createComputer(screen, camera, view, sound, { frame, siteOrigin, loaded, navigate }, phoneScreen) {
   const monitor = document.getElementById('monitor')
   const cursor = document.getElementById('screenCursor')
   const zoom = document.getElementById('zoom')
   const game = document.getElementById('game')
-  // The live portfolio is cross-origin. Accept clicks only from this display.
+  // Only the visible portfolio frame can signal interactions. Exit requests
+  // also require focus, so a stale message cannot close another view.
+  let requestExit
   window.addEventListener('message', (event) => {
-    if (event.origin !== siteOrigin || event.source !== frame.contentWindow || event.data !== 'simulation:click') return
-    if (!monitor.hidden && !frame.hasAttribute('inert')) sound.click()
+    if (event.origin !== siteOrigin || event.source !== frame.contentWindow ||
+        monitor.hidden || frame.hasAttribute('inert')) return
+    if (event.data === 'simulation:click') sound.click()
+    if (event.data === 'simulation:escape' && document.activeElement === frame) requestExit?.()
   })
   const perspective = supportsPerspective()
   let seated = false,
+    phone = false,
     zoomed = false,
     opened = false,
     ready = false,
@@ -131,13 +137,25 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
   const frustum = new THREE.Frustum()
   const vp = new THREE.Matrix4()
   const lastView = new THREE.Matrix4()
+  const lastPhone = new THREE.Matrix4()
+  const mobilePlane = new THREE.Matrix4().set(
+    phoneDisplay.width/phoneDisplay.pixelsX,0,0,-phoneDisplay.width/2,
+    0,-phoneDisplay.height/phoneDisplay.pixelsY,0,phoneDisplay.height/2,
+    0,0,1,0,0,0,0,1)
+  const mobileProjection = {width:phoneDisplay.pixelsX,height:phoneDisplay.pixelsY}
   let projected = false
+  const active = () => seated || phone
+  function frameInput() {
+    const enabled = ready && active() && opened
+    setLeafInert(frame,!enabled)
+    frame.tabIndex = enabled ? 0 : -1
+  }
 
   // The native page is never reconstructed or duplicated during navigation.
   // Hiding this exact iframe while standing preserves its current URL and scroll.
   loaded.then(() => {
     ready = true
-    if (seated && opened) reveal()
+    if (active() && opened) reveal()
   })
   function reveal() {
     clearTimeout(delayed)
@@ -145,11 +163,10 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     monitor.classList.remove('waiting', 'slow')
     monitor.classList.add('online')
     cursor.hidden = true
-    setLeafInert(frame,false)
-    frame.tabIndex = 0
+    frameInput()
   }
   function open() {
-    if (!seated || opened) return
+    if (!active() || opened) return
     opened = true
     cancelAnimationFrame(introFrame)
     animation?.cancel?.()
@@ -166,20 +183,24 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
   function stand() {
     // Hiding an iframe doesn't suspend its nested YouTube player. Leave
     // the portfolio mounted and let it pause the active player itself.
-    if (ready) frame.contentWindow?.postMessage('simulation:stand', siteOrigin)
-    seated = false
+    if (ready && active()) frame.contentWindow?.postMessage('simulation:stand', siteOrigin)
+    seated = phone = false
     projected = false
     cancelAnimationFrame(introFrame)
     clearTimeout(delayed)
     animation?.cancel?.()
     cursor.hidden = true
     setZoom(false)
+    monitor.classList.remove('phone-mode')
     monitor.hidden = true
     zoom.hidden = true
     setLeafInert(frame,true)
     frame.tabIndex = -1
   }
   function sit() {
+    phone = false
+    projection = undefined
+    monitor.classList.remove('phone-mode')
     seated = true
     if (!frame.hasAttribute('src')) requestAnimationFrame(() => { if (seated) navigate() })
     zoom.hidden = false
@@ -197,6 +218,20 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     // Let the first WebGL draw finish compiling shaders before starting
     // the cursor. Startup time must not consume the click animation.
     introFrame = requestAnimationFrame(playIntro)
+  }
+  function showPhone() {
+    stand()
+    phone = true
+    opened = false
+    projected = false
+    monitor.style.clipPath = 'inset(0 round 28px)'
+    monitor.classList.add('phone-mode')
+    monitor.classList.remove('online','waiting','slow')
+    monitor.querySelector('.opening').textContent = 'Opening portfolio…'
+    zoom.hidden = false
+    zoom.querySelector('span').textContent = 'Enlarge'
+    navigate()
+    open()
   }
   function playIntro() {
     cursor.hidden = false
@@ -223,8 +258,9 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     zoomed = on
     monitor.classList.toggle('zoomed', on)
     game.classList.toggle('reading', on)
+    game.classList.toggle('phone-reading', on && phone)
     zoom.setAttribute('aria-pressed', String(on))
-    zoom.querySelector('span').textContent = on ? 'Back to desk' : 'Read portfolio'
+    zoom.querySelector('span').textContent = on ? (phone ? 'Back to phone' : 'Back to desk') : (phone ? 'Enlarge' : 'Read portfolio')
     if (on) monitor.hidden = false
     if (on) {
       zoom.focus({ preventScroll: true })
@@ -235,19 +271,41 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     }
   }
   function toggleZoom() {
-    if (seated) setZoom(!zoomed)
+    if (active()) setZoom(!zoomed)
   }
   zoom.addEventListener('click', toggleZoom)
-  // Close the reader before the document handles the fullscreen shortcut.
-  window.addEventListener('keydown', (event) => {
-    if (!zoomed || event.key !== 'Escape' || event.repeat || document.getElementById('manual').open) return
-    event.stopPropagation()
-    event.preventDefault()
-    setZoom(false)
-  }, true)
 
   function project(width, height, compact = false) {
-    if (!seated || zoomed) return
+    if (!active() || zoomed) return
+    if (phone) {
+      // The hand and glass move together. Project the same iframe at a
+      // genuine mobile viewport, without a texture capture or second site.
+      if (!phoneScreen?.parent.visible || !phoneScreen.parent.parent.visible) {
+        monitor.hidden = true
+        return
+      }
+      vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+      const w = width/2, h = height/2
+      if (projected && lastView.equals(vp) && lastPhone.equals(phoneScreen.matrixWorld) &&
+        viewport.elements[0]===w && viewport.elements[5]===-h) return
+      projected = true
+      lastView.copy(vp)
+      lastPhone.copy(phoneScreen.matrixWorld)
+      viewport.set(w,0,0,w,0,-h,0,h,0,0,1,0,0,0,0,1)
+      frustum.setFromProjectionMatrix(vp)
+      monitor.hidden = !frustum.intersectsObject(phoneScreen)
+      if (monitor.hidden) return
+      css.multiplyMatrices(viewport,vp).multiply(phoneScreen.matrixWorld).multiply(mobilePlane)
+      const m = css.elements
+      m[2]=m[6]=0
+      m[8]=m[9]=m[11]=m[14]=0
+      m[10]=1
+      if (!last.equals(css)) {
+        last.copy(css)
+        monitor.style.transform = perspective ? 'matrix3d('+m.join(',')+')' : flatten(m,mobileProjection)
+      }
+      return
+    }
     vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     // The monitor is stationary. Reuse its last CSS projection while the
     // user browses, without forcing layout reads on every animation frame.
@@ -281,6 +339,9 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
   return {
     sit,
     stand,
+    showPhone,
+    phoneModel: phoneScreen?.parent,
+    onExit(handler) { requestExit = handler },
     open,
     toggleZoom,
     project,

@@ -48,7 +48,7 @@
       <canvas
         id="view"
         tabindex="0"
-        aria-label="Apartment. Drag to look. Press F to interact, E for Desk View or ? for controls."
+        aria-label="Apartment. Drag to look. Press F to interact, E for phone portfolio, G for Desk View or ? for controls."
       ></canvas>
       <div id="monitor" hidden>
         <iframe
@@ -114,7 +114,20 @@
         </button>
         <nav aria-label="Simulation controls">
           <div id="move" hidden><kbd>WASD</kbd> Move</div>
-          <button type="button" id="pose" aria-keyshortcuts="F"><kbd aria-hidden="true">F</kbd><span>Stand up</span></button>
+          <button type="button" id="pose" aria-keyshortcuts="F">
+            <kbd aria-hidden="true">F</kbd>
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+              <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/>
+            </svg>
+            <span>Stand up</span>
+          </button>
+          <button id="phone" type="button" title="View portfolio on phone (E)" aria-controls="desktopSite" aria-keyshortcuts="E" aria-pressed="false" hidden>
+            <kbd aria-hidden="true">E</kbd>
+            <svg viewBox="0 0 16 24" width="14" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+              <rect x="1.5" y="1.5" width="13" height="21" rx="3"/><path d="M6.5 4h3M6 19.5h4"/>
+            </svg>
+            <span>Phone View</span>
+          </button>
           <button type="button" id="putDown" aria-keyshortcuts="F" hidden disabled><kbd aria-hidden="true">F</kbd><span>Put down</span></button>
           <button id="zoom" type="button" aria-pressed="false" aria-controls="desktopSite" aria-keyshortcuts="z">
             <svg class="enlarge" viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -175,8 +188,10 @@
             <dd><kbd>WASD</kbd><span class="touch">Joystick</span></dd>
             <dt class="keys">Stand up</dt>
             <dd class="keys"><kbd>F</kbd></dd>
+            <dt>View portfolio on phone</dt>
+            <dd><span class="keys"><kbd>E</kbd></span><span class="touch">Tap Phone View</span></dd>
             <dt class="keys">Desk View</dt>
-            <dd class="keys"><kbd>E</kbd></dd>
+            <dd class="keys"><kbd>G</kbd></dd>
             <dt>B1 garage</dt>
             <dd><span class="keys">Face front door <kbd>F</kbd></span><span class="touch">Tap the front door</span></dd>
             <dt>Car doors, hood &amp; hatch</dt>
@@ -189,11 +204,13 @@
             <dd><span class="keys">Click or press <kbd>F</kbd></span><span class="touch">Tap up close</span></dd>
             <dt>Shower &amp; cabinet</dt>
             <dd><span class="keys">Click</span><span class="touch">Tap</span> the glass</dd>
-            <dt>Pet a cat</dt>
-            <dd><span class="keys">Click</span><span class="touch">Tap</span> the cat</dd>
+            <dt>Greet companion / pet a cat</dt>
+            <dd><span class="keys">Click</span><span class="touch">Tap</span> to greet</dd>
             <dt>Carry a cat</dt>
             <dd><span class="keys">Pick up or drop <kbd>F</kbd></span><span class="touch">Pick up, aim, drop</span></dd>
-            <dt>Use monitor</dt>
+            <dt>Exit monitor or phone</dt>
+            <dd><span class="keys">Click outside or press <kbd>Esc</kbd></span><span class="touch">Tap outside</span></dd>
+            <dt>Use monitor or phone</dt>
             <dd><span class="keys">Click</span><span class="touch">Tap</span> or scroll</dd>
             <dt class="keys">Read portfolio</dt>
             <dd class="keys"><kbd>Z</kbd></dd>

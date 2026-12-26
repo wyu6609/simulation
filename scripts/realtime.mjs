@@ -26,7 +26,7 @@ export async function walkPhone(page, throttle, revision) {
   await page.waitForTimeout(900)
   for (let lap=1; lap<=2; lap++) {
     if (lap===2) {
-      await page.keyboard.press('e')
+      await page.keyboard.press('g')
       await page.locator('#joy').waitFor({state:'hidden'})
     }
     await page.keyboard.press('f')
