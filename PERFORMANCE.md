@@ -1,5 +1,15 @@
 # Walking and first-use performance
 
+## Phase 33: exact immutable tube-path preparation
+
+Pearl's parked tubes never modify their path after construction. Use an immutable polyline with the same 200-sample segment-length arithmetic as Three's LineCurve3, retaining the original cumulative-length interpolation including duplicate points and endpoints. This avoids allocating hundreds of temporary vectors and per-segment tables, and uses binary search over cumulative distances. The importer generates the new path automatically. Unit coverage compares length, points, arc-length mapping, complete TubeGeometry attributes and triangle indices against Three's CurvePath.
+
+Windows Node 22.23.5 alternating paired Low body preparation (seven warm measured pairs per run): median 316.25 → 304.15 ms (3.8% lower), reverse order 340.64 → 313.04 ms (8.1% lower), final extracted helper 322.63 → 295.75 ms (8.3% lower). All 21 candidate samples were faster than their paired baseline. Exact SHA-256 hashes matched all Low and full-detail closed and open vehicle meshes and poses. The pinned Pearl reimport produced a byte-for-byte match. These are warm CPU preparation measurements, not end-to-end first visit or mobile FPS.
+
+Rejected trials: conservative seated chair culling removed one draw and 1,212 triangles, and improved landscape pan in two 8× software-WebGL blank-monitor samples (48.60 → 55.49 mean FPS), but portrait fell 44.52 → 42.63 and CPU time increased. Coarse chair bounds failed to recover portrait performance or reliably eliminate the draw. Both were rejected. Exact alternative flat-normal calculation was slower (318.82 → 330.93 ms); skipping old normal transforms (329.88 → 326.05 ms) and simply caching the original CurvePath lengths (324.95 → 323.18 ms) gave small mixed results and were not adopted.
+
+Local verification: 469 unit tests, production build, four targeted Chromium interaction and recovery tests, and Low render-budget guard with three B1 round trips and both desk-swipe orientations passed.
+
 ## Phase 32: less CPU allocation during RAV4 preparation
 
 Reuse one coordinate triple during synchronous surface baking. Skip identity deformation for the central cabin and untouched nonpaint loops, and assign packed color bytes directly. The original topology, shape formulas, normals, textures, paint and panel articulation remain unchanged. The importer reapplies these changes and the previously shipped mirror capture budget and target LOD.

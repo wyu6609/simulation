@@ -74,7 +74,7 @@ function parkedBatches(code) {
     if (code.split(from).length !== 2) throw Error('Unexpected Pearl batch source: '+from)
     code = code.replace(from,to)
   }
-  edit("import * as T from 'three';","import * as T from 'three';\nimport { trimBox, joinFinish } from './pearlBatch.js';")
+  edit("import * as T from 'three';","import * as T from 'three';\nimport { trimBox, joinFinish, ParkedLinePath } from './pearlBatch.js';")
   edit("geo.computeVertexNormals();\n    return add(geo, mat)","if (mat.map) geo.computeVertexNormals();\n    return add(geo, mat)")
   edit("new RoundedBoxGeometry(...dims, 2, bevel)","(mat.map ? new RoundedBoxGeometry(...dims, 2, bevel) : trimBox(dims,bevel))")
   edit("function studioMap() {\n  const w = 512,\n    h = w / 2;", "function studioMap(w = 512) {\n  const h = w / 2;")
@@ -83,6 +83,7 @@ function parkedBatches(code) {
   edit('  mesh.frustumCulled = false;\n  mesh.name = \'Windshield wipers\';', "  mesh.name = 'Windshield wipers';")
   edit('  glow.frustumCulled = false;', '  glow.geometry.computeBoundingSphere();\n  glow.geometry.boundingSphere.radius += .22;')
   edit('  cloud.frustumCulled = false;', '  const center = new T.Vector3(tip + .5,.6,0);\n  if (body) body.localToWorld(center);\n  geometry.boundingSphere = new T.Sphere(center, 2.3);')
+  edit("    const curve = new T.CurvePath();\n    for (let i = 1; i < pts.length; i++)\n      curve.add(new T.LineCurve3(new T.Vector3(...pts[i - 1]), new T.Vector3(...pts[i])));", "    const curve = new ParkedLinePath(pts);")
   edit("function makeKit()", "function makeKit(low = false)")
   edit("function makePearl()", "function makePearl(low = false)")
   edit("...makeKit(), front", "...makeKit(low), front")

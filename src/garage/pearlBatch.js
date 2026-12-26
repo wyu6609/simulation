@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferGeometry, BufferAttribute } from 'three'
+import { BoxGeometry, BufferGeometry, BufferAttribute, Curve, Vector3 } from 'three'
 
 // Pearl's two-segment fillets share one template. Low builds a second
 // single-segment template for millimetre-scale untextured trim.
@@ -68,4 +68,48 @@ export function joinFinish(batch) {
     geometry.setAttribute(name,new BufferAttribute(array,attr.itemSize,attr.normalized))
   }
   return geometry
+}
+
+// Calculate the original Three line-length samples without allocating
+// hundreds of temporary vectors or keeping unused per-segment tables.
+export class ParkedLinePath extends Curve {
+  constructor(points) {
+    super();
+    this.points=points;
+    this.ends=[];
+    this.lengths=[];
+    let total=0;
+    for(let i=1;i<points.length;i++){
+      const a=points[i-1],b=points[i];
+      const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2];
+      let x=dx*0+a[0],y=dy*0+a[1],z=dz*0+a[2],length=0;
+      for(let j=1;j<=200;j++){
+        const t=j/200;
+        const nx=j===200?b[0]:dx*t+a[0],ny=j===200?b[1]:dy*t+a[1],nz=j===200?b[2]:dz*t+a[2];
+        const sx=nx-x,sy=ny-y,sz=nz-z;
+        length+=Math.sqrt(sx*sx+sy*sy+sz*sz);
+        x=nx;y=ny;z=nz;
+      }
+      this.lengths.push(length);
+      total+=length;
+      this.ends.push(total);
+    }
+    this.total=total;
+  }
+  getLength() { return this.total }
+  getPoint(t,target=new Vector3()) {
+    const d=t*this.total,ends=this.ends;
+    let lo=0,hi=ends.length;
+    while(lo<hi){
+      const mid=(lo+hi)>>>1;
+      if(ends[mid]>=d) hi=mid;
+      else lo=mid+1;
+    }
+    if(lo===ends.length)return null;
+    const length=this.lengths[lo];
+    const u=length===0?0:1-(ends[lo]-d)/length;
+    const a=this.points[lo],b=this.points[lo+1];
+    if(u===1)return target.set(b[0],b[1],b[2]);
+    return target.set((b[0]-a[0])*u+a[0],(b[1]-a[1])*u+a[1],(b[2]-a[2])*u+a[2])
+  }
 }
