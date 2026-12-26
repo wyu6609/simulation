@@ -587,3 +587,51 @@ test('walking cats use tighter bounds while jumps and interactions retain full r
   look(0,1.7,Math.PI)
   assert.ok(cat.root.visible)
 })
+
+
+test('entrance sightlines keep the shower visible through its real jamb, not the unrelated kitchen portal',()=>{
+  const door=createPocket()
+  const {scene,camera,apply,shown}=room(door)
+  scene.updateMatrixWorld(true)
+  const shell=scene.getObjectByName('Apartment'), bath=scene.getObjectByName('Bathroom')
+  const ray=new T.Raycaster(), target=new T.Vector3(5.8,1.3,4.9)
+  let showerRays=0,wallRays=0
+  for(const aspect of [390/844,844/390]){
+    camera.aspect=aspect
+    camera.updateProjectionMatrix()
+    for(const [x,z] of [[2.6,9.2],[2.65,9.4],[2.8,9.6],[3,9.8],[3.4,9.8],[4.1,7.5]]){
+      camera.position.set(x,1.62,z)
+      camera.lookAt(target)
+      const points=[new T.Vector2(0,0),new T.Vector2(-.1,.04),new T.Vector2(.1,-.04)]
+      apply(camera,true)
+      const full=points.map(point=>{
+        ray.setFromCamera(point,camera)
+        return ray.intersectObjects([shell,bath],false)[0]
+      })
+      apply(camera)
+      for(const [i,point] of points.entries()){
+        if(!full[i])continue
+        ray.setFromCamera(point,camera)
+        const hit=ray.intersectObjects([shell,bath].filter(mesh=>mesh.visible),false)[0]
+        assert.equal(hit?.object,full[i].object,'no pop-in or wall leak at '+x+','+z)
+        assert.ok(Math.abs(hit.distance-full[i].distance)<1e-6)
+        if(hit.object===bath)showerRays++
+        else wallRays++
+      }
+    }
+  }
+  assert.ok(showerRays>0 && wallRays>0)
+  camera.position.set(2.6,1.62,9.2)
+  camera.lookAt(target)
+  apply(camera)
+  assert.ok(shown('Bathroom') && shown('Tub slider'))
+  camera.lookAt(2.6,1.62,11.1)
+  apply(camera)
+  assert.ok(!shown('Bathroom') && !shown('Tub slider'))
+  const near={x:4.32,z:5.87}
+  door.toggle(near);door.update(1,near)
+  camera.lookAt(target);apply(camera)
+  assert.ok(!shown('Bathroom') && !shown('Tub slider'))
+  door.toggle(near);door.update(1,near);apply(camera)
+  assert.ok(shown('Bathroom') && shown('Tub slider'))
+})

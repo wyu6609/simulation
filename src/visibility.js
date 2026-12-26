@@ -311,13 +311,13 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const inView = box => frustum.intersectsBox(box) && !belowDesk(eye, box, frustum)
   // Filter whole batches and their smaller draw ranges with the same
   // doorway test. Keep the threshold open for movement in either direction.
-  let gap, inBathroom
+  let gap, inBathroom, inLanding
   const throughDoors = box => !gap || (throughOpening(eye, box, gap) &&
     (!inBathroom || throughOpening(eye, box, bathroomDoor)))
   const loungeView = box => inView(box) && throughDoors(box)
   const bedroomView = box => inView(box) && throughOpening(eye, box, bedroomDoor)
   const bathroomView = box => inView(box) && throughOpening(eye, box, bathroomDoor) &&
-    (eye.x >= foyer.min.x || throughOpening(eye, box, foyer))
+    (inLanding || eye.x >= foyer.min.x || throughOpening(eye, box, foyer))
 
   // The wide seated panorama supplies its own frustum for every refresh.
   // In that path the narrow eye need not update the shoreline batches.
@@ -363,13 +363,18 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     // The back walls separate the hall from the bedroom and the entry
     // landing from the kitchen even when both pocket doors are open.
     const behindKitchen = z > layout.kitchenBack + 0.12 && x < foyer.min.x
+    // The wide entry landing is beyond the kitchen return, not behind
+    // the lounge-to-foyer partition. Rays from the shoe closet can reach
+    // the bathroom directly through its jamb, without crossing that gap.
+    inLanding = z > layout.kitchenBack + .12 && z <= layout.exitWall + .01 &&
+      x >= layout.landingLeft - layout.closetDepth && x <= layout.landingRight + .01
     const lounge = !behindKitchen && (!inBedroom || throughBedroom) && (!inBathroom || throughBath) &&
       (x < 3.55 || inBedroom || throughFoyer)
     const seeBed = !inBathroom && !behindKitchen &&
       ((x >= bedroomDoor.min.x && z <= bedroom.back + 0.12) || (x <= bedroomDoor.max.x && throughBedroom))
     // Sight lines in either mirror start inside the bathroom, even when
     // the cabinet's reflected eye lands outside the doorway.
-    const seeBath = reflected || (!inBedroom && (x >= bathroomDoorX - 0.1 || throughBath) && (x >= 3.35 || throughFoyer))
+    const seeBath = reflected || (!inBedroom && (x >= bathroomDoorX - 0.1 || throughBath) && (inLanding || x >= 3.35 || throughFoyer))
     if (tub) tub.visible = baking || seeBath
     if (cabinet) cabinet.visible = baking || seeBath
     if (refrigerator) refrigerator.visible = baking || (lounge && loungeView(refrigeratorBounds))
