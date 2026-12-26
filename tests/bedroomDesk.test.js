@@ -3,6 +3,7 @@ import test from 'node:test'
 import { Ray, Raycaster, Scene, Vector3 } from 'three'
 import { createDeskLift } from '../src/bedroomDesk.js'
 import { bedroomDesk } from '../src/bedroomLayout.js'
+import { prepareTransforms } from '../src/sceneTransforms.js'
 import { createInterior } from '../src/interior.js'
 
 const { x, z } = bedroomDesk
@@ -56,4 +57,34 @@ test('desktop, keyboard and monitor move together, reverse smoothly and only reb
   lift.update(0, true)
   assert.deepEqual(heights(), initial)
   assert.equal(updates, 2)
+})
+
+test('the desk lift stays current while the room reuses its matrices across eye and mirror draws', () => {
+  const scene = new Scene()
+  createInterior(scene)
+  const shell = scene.getObjectByName('Apartment')
+  const top = scene.getObjectByName('Bedroom desktop')
+  const lift = createDeskLift(top, () => {})
+  const begin = prepareTransforms(scene)
+  let walks = 0
+  const update = shell.updateMatrixWorld.bind(shell)
+  shell.updateMatrixWorld = force => { walks++; update(force) }
+  function draw() {
+    begin()
+    scene.onBeforeRender()
+    scene.onBeforeRender()
+    assert.ok(top.children[0].matrixWorld.elements[13] === top.position.y)
+  }
+  draw()
+  lift.toggle()
+  for (let i = 0; i < 8; i++) {
+    lift.update(.2,false)
+    draw()
+  }
+  assert.equal(walks,1)
+  assert.equal(top.position.y,-.36)
+  lift.toggle()
+  lift.update(0,true)
+  draw()
+  assert.ok(top.position.y === 0)
 })

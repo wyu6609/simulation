@@ -1,5 +1,35 @@
 # Walking and first-use performance
 
+## Phase 10 CPU work and repeat visits
+
+The apartment reuses fixed transforms for the shell, lighting, displays and stationary doors. The moving desktop and cabinet update their own subtrees. B1 reuses baked transforms for the garage shell and parked neighbors. Pearl, the player and active hinges still move. The seated companion now draws each upper arm with its sleeve and chooses detail once per camera pass. A full view takes 20 draws, down from 22, with the same 57,024 full-detail triangles. The combined bounds can submit a few more triangles near a frame or doorway edge.
+
+The table compares `37c9b0e` with Phase 10 in Chromium 158, SwiftShader, Safe Mode, 390 × 844 touch viewport. Values count calls to Three's `updateMatrix` per sampled frame, rounded per view. All seven screenshots matched pixel for pixel. Draw counts and triangle counts also matched for these views.
+
+| View | Phase 9 | Phase 10 |
+| --- | ---: | ---: |
+| Desk | 68 | 41 |
+| Lounge | 108 | 80 |
+| Kitchen | 52 | 38 |
+| Refrigerator | 16 | 2 |
+| Window | 36 | 9 |
+| Bedroom | 21 | 4 |
+| Vanity | 45 | 25 |
+
+The sum fell from 346 to 199, a 42.5% reduction in this operation. Hover and tap occlusion now reuse static batch bounds to skip blocks of triangles. An isolated Node 24 check of 2,000 rays from four positions returned the same first blocker on every ray. The median of three runs fell from 536 ms to 61 ms for the whole set. This work runs during picking.
+
+### Geometry cache
+
+One IndexedDB record in `simulation-geometry` holds packed cat buffers, both index ranges, eye textures, blink and jaw data, and picking bounds. The four skeletons and their animations are always independent. Vite fingerprints the generator files and lockfile. On a version mismatch or invalid data, one replacement overwrites the previous record. The read overlaps other setup work and has an 80 ms timeout. Missing storage, quota errors and blocked connections leave the procedural path available. Hot-reloading development sessions skip persistent reads.
+
+Use the current profiler against both checkouts, supplying the baseline directory after `scripts/profile.mjs`. Each reload test starts with fresh browser storage. Visit zero is the first load. Later visits reload the same origin. The cat timer includes any outstanding wait for IndexedDB after the first loading stage. `readyMs` includes the entire startup through the first draw. The walk reports per-lap CPU mean, median and p95 in milliseconds. These callback times include synchronous driver waits. Software WebGL and CPU throttling do not establish physical phone FPS.
+
+```sh
+PROFILE_DEVICE=phone PROFILE_QUALITY=ultra-low PROFILE_DETAIL=1 PROFILE_SHOTS=/tmp/phase10 node scripts/profile.mjs
+PROFILE_DEVICE=phone PROFILE_QUALITY=ultra-low PROFILE_RELOADS=3 node scripts/profile.mjs
+PROFILE_DEVICE=phone PROFILE_QUALITY=ultra-low PROFILE_WALK=1 PROFILE_CPU=4 node scripts/profile.mjs
+```
+
 ## Phase 9 mobile shading and overdraw
 
 Safe Mode now draws the opaque foreground before the larger surfaces behind it. The apartment prioritizes the mirrors, desk screen and fridge doors on touch tier 0. B1 draws the cars before the floor and walls at tier 0. This uses the existing depth buffer. Geometry, resolution, interactions and transparent queues stay intact.

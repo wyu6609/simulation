@@ -201,6 +201,9 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
     if (part.isInstancedMesh) part.computeBoundingSphere()
     else if (part.geometry && !part.geometry.boundingSphere) part.geometry.computeBoundingSphere()
   })
+  // All transforms above are already baked. Pearl and the player join
+  // later and continue to update for each new pose.
+  for (const root of scene.children) root.userData.reusePose = true
   const beginTransforms = prepareTransforms(scene)
   const obstacles = [...room.obstacles,...neighbors.obstacles,{x:0,z:centerZ,w:1.91,d:4.62}]
   const stops = doorStops(obstacles)

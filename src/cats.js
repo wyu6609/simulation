@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { fitPearl, irisTextures, pearlCoat } from './pearlCats.js'
+import { bindExpression, fitPearl, irisPixels, irisTextures, pearlCoat } from './pearlCats.js'
 import { hammocks } from './hammocks.js'
 import { islandCat, islandSeat, typingActivity } from './island.js'
 import { createRoamer } from './roaming.js'
@@ -14,10 +14,8 @@ const coats = ['Ninja','Snowball','Loki','Shadow'].map(pearlCoat)
 
 // Model in centimetres. Each part uses a single rigid bone, so the face,
 // limbs, moving tail and pet reaction share one draw. The irises share a second draw.
-function buildRig(material, indicesFor, shapes) {
-  const bones = [], surfaces = [], spheres = [], parts = [], tufts = []
-  let vertexCount = 0, indexCount = 0
-  const color = new THREE.Color()
+function catSkeleton() {
+  const bones = []
   function joint(parent) {
     const j = new THREE.Bone()
     j.userData.index = bones.length
@@ -26,6 +24,22 @@ function buildRig(material, indicesFor, shapes) {
     return j
   }
 
+  const torso = joint(), head = joint(), lids = joint(head), heart = joint()
+  const ears = [joint(head),joint(head)], legs = []
+  for (const front of [true, false]) {
+    for (const side of [-1, 1]) legs.push({ front, side, thigh:joint(), shin:joint(), foot:joint() })
+  }
+  const tail = Array.from({ length:12 }, () => joint())
+  const mouth = joint(head), tongue = joint(head)
+  mouth.name = 'Mouth'
+  tongue.name = 'Tongue'
+  return { bones, torso, head, ears, lids, legs, tail, heart, mouth, tongue }
+}
+
+function buildRig(indicesFor, shapes) {
+  const surfaces = [], spheres = [], parts = [], tufts = []
+  let vertexCount = 0, indexCount = 0
+  const color = new THREE.Color()
   function add(bone, paint, shape, jaw) {
     const pos = shape.attributes.position
     const offset = vertexCount
@@ -75,15 +89,7 @@ function buildRig(material, indicesFor, shapes) {
       }
       offset += n
     }
-    const geo = new THREE.BufferGeometry()
-    const { full, distant, skinIndex, skinWeight } = indicesFor(triangles, spheres, joints, solidCount)
-    geo.setIndex(full)
-    geo.setAttribute('position', new THREE.BufferAttribute(vertices,3))
-    geo.setAttribute('color', new THREE.BufferAttribute(colors,3,true))
-    geo.setAttribute('skinIndex', skinIndex)
-    geo.setAttribute('skinWeight', skinWeight)
-    geo.setAttribute('normal', new THREE.BufferAttribute(normals,3,true))
-    return {geo,distant}
+    return { vertices, colors, normals, ...indicesFor(triangles, spheres, joints, solidCount) }
   }
 
   function oval(bone, paint, x, y, z, w, h, d, angle = 0, detail = 8) {
@@ -110,35 +116,18 @@ function buildRig(material, indicesFor, shapes) {
     tufts.push({ bone, paint, surface, region })
   }
 
-  function finish(parent) {
-    const solidCount = indexCount
-    material.userData.furStart = vertexCount
+  function finish(face) {
+    const solidCount = indexCount, furStart = vertexCount
     tufts.sort((a,b)=>a.bone.userData.index-b.bone.userData.index)
     for (const {bone,paint,surface,region} of tufts) furCards(add,bone,paint,surface,region)
-    const {geo,distant} = pack(solidCount)
-    const mesh = new THREE.SkinnedMesh(geo, material)
-    for (const bone of bones) if (!bone.parent) mesh.add(bone)
-    mesh.bind(new THREE.Skeleton(bones))
-    mesh.scale.setScalar(0.01)
-    // Conservative across all the poses, including an upright tail.
-    mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 18, 0), 56)
-    const markJaw = installCatPicking(mesh, parts)
-    parent.add(mesh)
-    return { bones, markJaw, position:geo.attributes.position, setDetail: catDetail(mesh, distant) }
+    return { ...pack(solidCount), face, parts, furStart }
   }
-  return { joint, add, oval, line, fringe, finish, shapes }
+  return { add, oval, line, fringe, finish, shapes }
 }
 
-function sculpt(rig, id, irisMap) {
-  const { joint, add, oval, line, shapes } = rig
+function sculpt(rig, id, { torso, head, ears, legs, tail, heart, mouth, tongue }) {
+  const { add, oval, line, shapes } = rig
   const { fur:base, bib, stripes, socks } = coats[id]
-  const torso = joint(),
-    head = joint(),
-    lids = joint(head),
-    heart = joint()
-  const ears = [joint(head),joint(head)],
-    legs = [],
-    tail = []
   const ninja = id === 0, snowball = id === 1, loki = id === 2
   const gray = new THREE.Color(base).multiplyScalar(1.1)
   const cream = new THREE.Color(bib), stripeGray = new THREE.Color(0x403837)
@@ -148,37 +137,30 @@ function sculpt(rig, id, irisMap) {
     .lerp(stripeGray, stripe*stripes)
     .lerp(cream, smoothstep(whiteWeight+.16*sin(x*2.1+y*1.8+z*2.5),-.7,.7))
   const legStripe = (y,z) => .73*smoothstep(cos((y-.1*z)*2.3),.3,1)
-  for (const front of [true, false]) {
-    for (const side of [-1, 1]) {
-      const thigh = joint(),
-        shin = joint(),
-        foot = joint()
-      legs.push({ front, side, thigh, shin, foot })
-      const bars = (x,y,z) => mixFur(x,y,z,-100,legStripe(y,z))
-      const cuff = (x,y,z) => mixFur(x,y,z,
-        loki ? -100 : -y - (front ? (socks-92)*.113 + side*.32 : ninja ? 4.2 : 6.8) + .21*x,
-        legStripe(y,z))
-      const paw = loki ? base : bib
-      oval(thigh, bars, 0, -4, 0, front ? 3.25 : (ninja || loki ? 5.25 : 4.85), 7.5, front ? 3.53 : 5.51, 0, 16)
-      oval(shin, cuff, 0, -4, 0, 2.87, 6.1, 2.88, 0, 20)
-      oval(foot, snowball && front ? (x, y, z) => mixFur(x, y, z, z - 0.45 - 0.26 * Math.abs(x)) : paw, 0, 0.1, -0.13, 3.28, 2.36, 3.88, 0, 20)
-      const pad = loki ? 0x79605f : 0xd7979a
-      // Four digital pads curve around a lobed palm. The small, separate
-      // carpal pad belongs on the foreleg, above the bending wrist.
-      if (front) oval(shin, pad, 0, -4.65, -2.76, 0.59, 0.72, 0.28, 0, 6)
-      oval(foot, pad, 0, -2.16, 0.02, 1.26, 0.52, 1.11)
-      for (const sign of [-1, 1]) {
-        oval(foot, pad, sign * 0.79, -2.06, -0.73, 0.97, 0.51, 0.89, 0, 7)
-        for (const outer of [false, true]) {
-          const x = sign * (outer ? 1.99 : 0.69), z = outer ? 2.41 : 3.1
-          oval(foot, paw, x, -0.2, z, 1.09, 1.68, 1.37)
-          oval(foot, pad, x, -1.8, z - 0.54, 0.57, 0.36, 0.76, 0, 7)
-        }
+  for (const { front, side, thigh, shin, foot } of legs) {
+    const bars = (x,y,z) => mixFur(x,y,z,-100,legStripe(y,z))
+    const cuff = (x,y,z) => mixFur(x,y,z,
+      loki ? -100 : -y - (front ? (socks-92)*.113 + side*.32 : ninja ? 4.2 : 6.8) + .21*x,
+      legStripe(y,z))
+    const paw = loki ? base : bib
+    oval(thigh, bars, 0, -4, 0, front ? 3.25 : (ninja || loki ? 5.25 : 4.85), 7.5, front ? 3.53 : 5.51, 0, 16)
+    oval(shin, cuff, 0, -4, 0, 2.87, 6.1, 2.88, 0, 20)
+    oval(foot, snowball && front ? (x, y, z) => mixFur(x, y, z, z - 0.45 - 0.26 * Math.abs(x)) : paw, 0, 0.1, -0.13, 3.28, 2.36, 3.88, 0, 20)
+    const pad = loki ? 0x79605f : 0xd7979a
+    // Four digital pads curve around a lobed palm. The small, separate
+    // carpal pad belongs on the foreleg, above the bending wrist.
+    if (front) oval(shin, pad, 0, -4.65, -2.76, 0.59, 0.72, 0.28, 0, 6)
+    oval(foot, pad, 0, -2.16, 0.02, 1.26, 0.52, 1.11)
+    for (const sign of [-1, 1]) {
+      oval(foot, pad, sign * 0.79, -2.06, -0.73, 0.97, 0.51, 0.89, 0, 7)
+      for (const outer of [false, true]) {
+        const x = sign * (outer ? 1.99 : 0.69), z = outer ? 2.41 : 3.1
+        oval(foot, paw, x, -0.2, z, 1.09, 1.68, 1.37)
+        oval(foot, pad, x, -1.8, z - 0.54, 0.57, 0.36, 0.76, 0, 7)
       }
     }
   }
-  for (let i = 0; i < 12; i++) {
-    const bone = joint()
+  for (const [i,bone] of tail.entries()) {
     const color = (x, y, z) => mixFur(x, y, z, -100, Math.max(i === 11 ? .95 : 0,.88*smoothstep(cos((i-z/2.9)*55/12),-.2,.6)))
     const radius = ninja ? 2.42 - i * 0.08 : 2.58 - i * 0.065
     const key = 'tail:' + radius
@@ -190,7 +172,6 @@ function sculpt(rig, id, irisMap) {
     add(bone, color, band)
     oval(bone, color, 0, 0, -2.9, radius - 0.06, radius - 0.06, radius, 0, 12)
     rig.fringe(bone, color, band, 'tail')
-    tail.push(bone)
   }
 
   // Small pixel heart only shown during a pet.
@@ -207,13 +188,37 @@ function sculpt(rig, id, irisMap) {
     }),
   )
   // Keep these in the same skinned draw as the rest of the face.
-  const mouth = joint(head), tongue = joint(head)
-  mouth.name = 'Mouth'
-  tongue.name = 'Tongue'
-  const expression = fitPearl(rig,coats[id],torso,head,ears,mouth,irisMap)
+  const face = fitPearl(rig,coats[id],torso,head,ears,mouth)
   oval(tongue, 0xff8095, 0, -0.65, 0, 1.04, 1.28, 0.38, 0, 12)
   line(tongue, 0xbd526c, 0.065, [0, -0.09, 0.38], [0, -1.17, 0.38])
-  return { torso, head, ears, lids, legs, tail, heart, mouth, tongue, expression }
+  return rig.finish(face)
+}
+
+// Typed arrays keep their shared identity across one IndexedDB record.
+// Reuse the same GPU attributes too, without sharing the mutable poses.
+function bindRig(parent, material, attributes, { bones }, data) {
+  const { vertices, colors, normals, full, distant, skinIndex, skinWeight, parts, furStart } = data
+  function shared(array, size = 1, normalized = false) {
+    if (!attributes.has(array)) attributes.set(array, new THREE.BufferAttribute(array, size, normalized))
+    return attributes.get(array)
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setIndex(shared(full))
+  geo.setAttribute('position', new THREE.BufferAttribute(vertices,3))
+  geo.setAttribute('color', new THREE.BufferAttribute(colors,3,true))
+  geo.setAttribute('skinIndex', shared(skinIndex,4))
+  geo.setAttribute('skinWeight', shared(skinWeight,4,true))
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals,3,true))
+  material.userData.furStart = furStart
+  const mesh = new THREE.SkinnedMesh(geo, material)
+  for (const bone of bones) if (!bone.parent) mesh.add(bone)
+  mesh.bind(new THREE.Skeleton(bones))
+  mesh.scale.setScalar(0.01)
+  // Conservative across all the poses, including an upright tail.
+  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 18, 0), 56)
+  const markJaw = installCatPicking(mesh, parts)
+  parent.add(mesh)
+  return { position:geo.attributes.position, markJaw, setDetail:catDetail(mesh, shared(distant)) }
 }
 
 function alignLeg(thigh, shin, foot) {
@@ -383,7 +388,7 @@ function shadowMaterial() {
   return new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
 }
 
-function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, shared) {
+function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, shared, parts, model) {
   const root = new THREE.Group()
   const others = []
   const { name, size, tilt: headTilt, ear: earAngle } = coats[id]
@@ -392,10 +397,9 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
   const watching = id === 0,
     onIsland = id === 1,
     bellyUp = id === 3
-  const rig = buildRig(material, shared.indicesFor, shared.shapes)
-  const parts = sculpt(rig, id, shared.irises[coats[id].index])
-  const { torso, head, ears, lids, legs, tail, heart, mouth, tongue } = parts
-  const { bones, setDetail, position, markJaw } = rig.finish(root)
+  const { bones, torso, head, ears, lids, legs, tail, heart, mouth, tongue } = parts
+  const expression = bindExpression(head, shared.irises[coats[id].index], model.face)
+  const { setDetail, position, markJaw } = bindRig(root, material, shared.attributes, parts, model)
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.64), id === 2 ? contact : contact.clone())
   shadow.rotation.x = -PI / 2
   shadow.position.y = 0.003
@@ -524,7 +528,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     if (!pending) return
     const t = lastPose + id * 4.41
     animate(lastPose, 0, null, t, pending)
-    parts.expression(t, 1 - lids.scale.y, 0, position, markJaw)
+    expression(t, 1 - lids.scale.y, 0, position, markJaw)
     pending = null
   }
   const updateWorld = root.updateMatrixWorld
@@ -578,7 +582,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     tongue.position.set(0, -4.38 - 0.47 * open, 8.75 + 0.92 * lick)
     tongue.scale.setScalar(Math.max(0.001, lick, 0.39 * open))
     if (blend?.(dt)) blend = null
-    parts.expression(t,1-lids.scale.y,jaw,position,markJaw)
+    expression(t,1-lids.scale.y,jaw,position,markJaw)
     setDetail(held || love > 0 ? null : eye, low, balanced)
   }
   function animate(time, dt, eye, t, pose, defer = false) {
@@ -738,7 +742,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
   }
 }
 
-export function createCats(scene, random = Math.random, pocket, bedroomPocket) {
+export function createCats(scene, random = Math.random, pocket, bedroomPocket, cache) {
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, side:THREE.DoubleSide })
   // Every vertex belongs to exactly one joint. Avoid fetching the three
   // zero-weight bone matrices and blending four transforms per vertex.
@@ -757,8 +761,17 @@ export function createCats(scene, random = Math.random, pocket, bedroomPocket) {
       `)
   }
   const contact = shadowMaterial()
-  const shared = { indicesFor:catIndices(), shapes:new Map(), irises:irisTextures() }
-  const cats = coats.map((_, id) => makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, shared))
+  const rigs = coats.map(catSkeleton)
+  let data = cache?.data
+  if (!data) {
+    const indices = catIndices(), shapes = new Map()
+    data = { pixels:irisPixels(), models:rigs.map((rig,id) => sculpt(buildRig(indices,shapes), id, rig)) }
+    // put() snapshots the neutral face before a meow can edit its vertices.
+    cache?.save(data)
+  }
+  const shared = { attributes:new Map(), irises:irisTextures(data.pixels) }
+  const cats = rigs.map((rig,id) => makeCat(id, material, contact, random, pocket, bedroomPocket,
+    reserve, shared, rig, data.models[id]))
   // Active return routes keep their array. Protect both the cat taking
   // off and her landing spot until she has all four paws on the ground.
   function reserve(id, previous, next) {

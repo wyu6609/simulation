@@ -36,6 +36,8 @@ export function createCabinetDoor(scene, touch, mirror) {
   pane.visible = false
   door.add(pane)
   door.updateMatrixWorld()
+  // The hinge refreshes this whole subtree whenever its angle changes.
+  door.userData.reusePose = true
   const camera = new THREE.PerspectiveCamera()
   camera.layers.enable(1)
   const center = new THREE.Vector3()

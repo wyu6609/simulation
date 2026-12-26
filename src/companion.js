@@ -528,7 +528,9 @@ function joint(parent, x, y, z) {
 export function* sculptBody(mapped = true) {
   const torso = shape(mapped, crewNeck, fitTorso)
   yield
-  const arm = shape(mapped, (loft) =>
+  // The sleeve and upper arm share a shoulder transform and material.
+  // Keep independent rings and normals inside one draw at each detail level.
+  const arm = shape(mapped, (loft, patch) => {
     loft([
       [38, 0, 0],
       [36, 14, 12],
@@ -550,8 +552,9 @@ export function* sculptBody(mapped = true) {
       [-305, 15, 15],
       [-309, 9, 9],
       [-311, 0, 0],
-    ]),
-  )
+    ])
+    sleeve(loft, patch)
+  })
   const lower = shape(mapped, (loft) =>
     loft([
       [24, 0, 0],
@@ -580,9 +583,8 @@ export function* sculptBody(mapped = true) {
   yield
   const foot = shape(mapped, bareFoot)
   yield
-  const sleeves = shape(mapped, sleeve)
   const waist = shape(mapped, waistband)
-  return { torso, arm, lower, palm, thigh, leg, foot, sleeves, waist, bangle: bracelet() }
+  return { torso, arm, lower, palm, thigh, leg, foot, waist, bangle: bracelet() }
 }
 
 function makePassengerBody(face, matte, body) {
@@ -610,9 +612,8 @@ function makePassengerBody(face, matte, body) {
       return part
     }
     if (s === 1) wrist.add(new T.Mesh(body.bangle, gold))
-    segment(shoulder, body.arm)
+    segment(shoulder, body.arm, 'Companion upper arm')
     segment(elbow, body.lower)
-    segment(shoulder, body.sleeves)
     segment(hip, body.thigh)
     segment(ankle, body.foot, 'Companion foot')
     return {

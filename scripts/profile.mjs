@@ -6,6 +6,7 @@ import { createServer } from 'vite'
 import { resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 
+const reloads = Number(process.env.PROFILE_RELOADS || 0)
 const realtime = process.env.PROFILE_REALTIME==='1'
 const walking = process.env.PROFILE_WALK==='1'
 const guard = process.env.PROFILE_GUARD==='1'
@@ -27,6 +28,8 @@ const forecast = {
   wind_speed_10m: code ? 9 : 0, wind_direction_10m: 20,
 }
 
+if (!Number.isInteger(reloads) || reloads < 0 || (reloads && (walking || trips || realtime || basement)))
+  throw Error('Use PROFILE_RELOADS with a positive integer, starting in the apartment without other routes')
 if (guard && (deviceFilter !== 'phone' || !['medium','ultra-low'].includes(quality) || walking || basement))
   throw Error('The render guard requires a phone starting in the apartment on Medium or Safe Mode')
 if (realtime && (deviceFilter!=='phone' || walking || trips || basement))
@@ -49,6 +52,18 @@ const server = await createServer({
       if (gpu && !walking && !realtime && id.endsWith('/src/gpuTimer.js'))
         return 'export function timer() { return {start(){},stop(){},dispose(){}} }'
       if (!id.endsWith('/src/main.js')) return
+      if (reloads) {
+        // The profiler disables HMR. Use the production cache path, and
+        // include any remaining wait for storage in the cat setup time.
+        code = code.replace('import.meta.env.PROD ? readCatCache', 'true ? readCatCache')
+          .replace('  const pets = createCats(', '  const beforeCats = performance.now()\n  const pets = createCats(')
+          .replace('  const directGarage =', `
+            window.catSetup = {
+              ms: +(performance.now() - beforeCats).toFixed(2),
+              hit: typeof catCache !== 'undefined' && !!(await catCache)?.data,
+            }
+            const directGarage =`)
+      }
       if (realtime) return instrumentWalk(code.replace('createCats(scene, Math.random,', 'createCats(scene, () => 0.35,'),gpu)
       return code
         // Scene construction allocates UUIDs. Seed roaming independently
@@ -132,9 +147,9 @@ try {
     await page.route('https://www.yuwilliam.com/**', route => route.fulfill({
       contentType: 'text/html', body: '<!doctype html><title>Profile</title>',
     }))
-    // Playwright's full fake clock also intercepts RAF and timers. Only
-    // fix the time of day for the live walk, so frame pacing stays native.
-    if (realtime) await page.addInitScript(now => { Date.now = () => now }, Date.parse(clock))
+    // Preserve high-resolution performance.now() for CPU timings. A full
+    // fake clock also intercepts RAF and timers during the live walk.
+    if (realtime || walking || reloads) await page.addInitScript(now => { Date.now = () => now }, Date.parse(clock))
     else await page.clock.setFixedTime(new Date(clock))
     // Wait for deferred buffer uploads before testing the memory plateau.
     // Preserve Chromium's actual scheduling and the original idle deadline.
@@ -166,6 +181,19 @@ try {
     }
     await page.goto(url.href, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => window.measure, null, { timeout: realtime ? 90000 : 45000 })
+    if (reloads) {
+      for (let visit=0; visit<=reloads; visit++) {
+        if (visit) {
+          await page.reload({waitUntil:'domcontentloaded'})
+          await page.waitForFunction(() => window.measure, null, {timeout:45000})
+        }
+        const row = await page.evaluate(() => ({readyMs:window.measure.boot.ms, cats:window.catSetup}))
+        console.log(JSON.stringify({device,visit,...row}))
+      }
+      if (errors.length) throw Error(errors.join('\n'))
+      await page.close()
+      continue
+    }
     if (basement) await page.waitForFunction(()=>window.measure.basement.active)
     // Exclude the independently timed iframe handoff from pixel comparisons.
     if (process.env.PROFILE_SHOTS) await page.addStyleTag({ content: '#monitor { visibility: hidden !important }' })
@@ -229,19 +257,25 @@ try {
           const sorted = rows.map(r=>r.ms).sort((a,b)=>a-b)
           const sum = key=>rows.reduce((total,r)=>total+r[key],0)
           const wall = rows.map(r=>r.elapsed).sort((a,b)=>a-b)
-          frames.push({run,name,n,wallP95:+wall[Math.ceil(n*.95)-1].toFixed(2),wall:sum('elapsed'),long:rows.filter(x=>x.elapsed>=50).length,
+          frames.push({run,name,n,cpu:sorted,wallP95:+wall[Math.ceil(n*.95)-1].toFixed(2),wall:sum('elapsed'),long:rows.filter(x=>x.elapsed>=50).length,
             missed:rows.filter(x=>x.elapsed>25).length,p95:+sorted[Math.ceil(n*.95)-1].toFixed(2),max:+sorted.at(-1).toFixed(2),
             over:sorted.filter(v=>v>16.67).length,programs:sum('programs'),
             mirrors:sum('mirrors'),landscape:sum('landscape'),calls:Math.round(sum('calls')/n),tris:Math.round(sum('tris')/n)})
         }
         return frames
       })
-      for (const row of stats) console.log(JSON.stringify({device,...row}))
+      for (const {cpu,...row} of stats) console.log(JSON.stringify({device,...row}))
       for (const run of [0,1]) {
         const legs=stats.filter(row=>row.run===run)
         const sum=k=>legs.reduce((a,r)=>a+r[k],0)
+        // Legs have unequal lengths. Pool raw submission times before rounding.
+        const cpu=legs.flatMap(leg=>leg.cpu).sort((a,b)=>a-b)
+        const n=cpu.length
+        const median=(cpu[Math.floor((n-1)/2)]+cpu[Math.floor(n/2)])/2
         console.log('FPSRUN '+JSON.stringify({rev:process.argv[3],mode:process.env.PROFILE_QUALITY,lap:run+1,
           frames:sum('n'),ms:Math.round(sum('wall')),fps:+(1000*sum('n')/sum('wall')).toFixed(1),
+          cpuMean:+(cpu.reduce((a,b)=>a+b,0)/n).toFixed(2),cpuMedian:+median.toFixed(2),
+          cpuP95:+cpu[Math.ceil(n*.95)-1].toFixed(2),
           above50:sum('long'),above25:sum('missed'),cpuOver:sum('over'),programs:sum('programs'),
           legs:legs.map(l=>Math.round(l.wall))}))
       }

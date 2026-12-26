@@ -172,6 +172,9 @@ function workbench(scene, area, contactMaterial) {
     // prune the builder's own nodes, from leaves to roots.
     for (let i = groups.length - 1; i >= 0; i--) {
       if (!groups[i].children.length) groups[i].removeFromParent()
+      // The remaining displays, fans and keys animate through uniforms
+      // and texture offsets. The swiveling seat is a separate root.
+      else if (groups[i].parent === scene) groups[i].userData.reusePose = true
     }
     return solids
   }

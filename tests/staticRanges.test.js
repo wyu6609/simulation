@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
-import { staticRanges } from '../src/staticRanges.js'
+import { blocksRay, staticRanges } from '../src/staticRanges.js'
 import { createVisibility } from '../src/visibility.js'
 
 function strip() {
@@ -113,6 +113,68 @@ test('preordered coastline draws can reject long runs of off-screen batches with
 
 test('a custom block must contain a positive whole number of triangles', () => {
   for (const count of [0, -1, .5]) assert.throws(() => staticRanges(strip(), undefined, count), RangeError)
+})
+
+test('blocker rays prune batches while preserving the live range, layers, sides and world distances', () => {
+  for (const g of [strip(), strip().toNonIndexed()]) {
+    const mesh = new T.Mesh(g)
+    mesh.position.set(1, 3, -2)
+    mesh.rotation.y = .65
+    mesh.scale.set(1, .5, 2)
+    mesh.updateMatrixWorld()
+    const trim = staticRanges(g, box => -box.min.x, 4)
+    const ray = new T.Raycaster()
+    const check = (x, side, near, far) => {
+      mesh.material.side = side
+      ray.near = near
+      ray.far = far
+      ray.ray.origin.set(x, 1.02, -2).applyMatrix4(mesh.matrixWorld)
+      ray.ray.direction.set(0, 0, -1).transformDirection(mesh.matrixWorld)
+      const before = { ...g.drawRange }
+      const expected = ray.intersectObject(mesh, false).length > 0
+      assert.equal(blocksRay(mesh, ray, []), expected)
+      assert.deepEqual(g.drawRange, before)
+      return expected
+    }
+    for (const side of [T.FrontSide, T.BackSide, T.DoubleSide]) {
+      for (const x of [-7.98, .02, 4, 8.02]) {
+        check(x, side, 0, 3.99)
+        check(x, side, 0, 4.01)
+        check(x, side, 4.01, Infinity)
+      }
+    }
+    trim(box => box.max.x > 7)
+    assert.equal(check(.02, T.FrontSide, 0, Infinity), false)
+    assert.equal(check(8.02, T.FrontSide, 0, Infinity), true)
+    mesh.layers.set(1)
+    assert.equal(check(8.02, T.FrontSide, 0, Infinity), false)
+    mesh.layers.set(0)
+    g.setDrawRange(0, 0)
+    assert.equal(check(8.02, T.FrontSide, 0, Infinity), false)
+    g.setDrawRange(0, Infinity)
+    let submitted = 0
+    const intersect = ray.intersectObject.bind(ray)
+    ray.intersectObject = (...args) => {
+      submitted += g.drawRange.count
+      return intersect(...args)
+    }
+    assert.ok(blocksRay(mesh, ray, []))
+    assert.ok(submitted <= 12, 'only the matching block reaches Three')
+    assert.deepEqual(g.drawRange, {start:0, count:Infinity})
+  }
+})
+
+test('modified geometry and custom raycasts bypass the original static boxes', () => {
+  const g = strip()
+  const mesh = new T.Mesh(g)
+  const ray = new T.Raycaster(new T.Vector3(4.02, 1.02, 0), new T.Vector3(0, 0, -1))
+  staticRanges(g)
+  assert.ok(!blocksRay(mesh, ray, []))
+  mesh.raycast = (_, hits) => hits.push({distance:1})
+  assert.ok(blocksRay(mesh, ray, []))
+  delete mesh.raycast
+  g.translate(4, 0, 0)
+  assert.ok(blocksRay(mesh, ray, []))
 })
 
 test('separate desk contact patches preserve transparency order and restore for a shadow bake', () => {

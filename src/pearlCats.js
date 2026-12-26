@@ -54,8 +54,9 @@ export function pearlCoat(name) {
 
 // Radial iris fibers, the dark limbus, a pair of window reflections, and
 // a different pupil dilation for each of the four cats.
-export function irisTextures() {
-  const n = 128
+const irisSize = 128
+export function irisPixels() {
+  const n = irisSize
   // Sample shared fibres and window reflections just once. Only the
   // tint and pupil aperture differ between the four original portraits.
   const pixels = coats.map(() => new Uint8Array(n*n*4))
@@ -111,8 +112,12 @@ export function irisTextures() {
         write(pixels[c], k)
       }
     }
+  return pixels
+}
+
+export function irisTextures(pixels = irisPixels()) {
   return pixels.map(data => {
-    const map = new T.DataTexture(data,n,n)
+    const map = new T.DataTexture(data,irisSize,irisSize)
     map.colorSpace = T.SRGBColorSpace
     map.minFilter = T.LinearMipmapLinearFilter
     map.magFilter = T.LinearFilter
@@ -201,7 +206,7 @@ function fit(geometry, size) {
   return geometry.rotateY(-PI/2).scale(size,size,size)
 }
 
-export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
+export function fitPearl(rig, coat, torso, skull, ears, mouth) {
   const { index } = coat
   const slate = rgb(coat.fur).multiplyScalar(1.1),
     white = rgb(coat.bib).multiplyScalar(1.11),
@@ -455,11 +460,6 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
 
   // The iris texture is computed once. Use the same image for both eyes,
   // projected in head space so that their catchlights point the same way.
-  const eyeMaterial = new T.MeshBasicMaterial({
-    map: irisMap,
-    vertexColors: true,
-    side: T.DoubleSide,
-  })
   const eyes = batch()
   const limbus = rgb(0x352c28), glint = rgb(0xffffff)
   const cant = [1.12, 1.46, 1.21, 1.23][index]
@@ -484,8 +484,8 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
       (x, y, z) => [0.5 + (z - s * (eyeGap - 0.36)) / 30, 0.5 + (y - 1.6) / 30],
     )
   }
-  const iris = new T.Mesh(eyes.finish(false),eyeMaterial)
-  const vertices = iris.geometry.attributes.position
+  const iris = eyes.finish(false)
+  const vertices = iris.attributes.position
   const closed = vertices.clone()
   for (let i = 0; i < vertices.count; i++) {
     const z = vertices.getZ(i)
@@ -493,15 +493,6 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
     const y = 1.5 + cant * f - 3.6 * (1 - f * f) + 0.058 * vertices.getY(i)
     closed.setXYZ(i, profile(y, z) + 0.7, y, z)
   }
-  iris.geometry.morphAttributes.position = [closed]
-  iris.updateMorphTargets()
-  iris.name = 'Irides'
-  iris.rotation.y = -PI/2
-  iris.scale.setScalar(faceSize)
-  // Pick through to the skinned face, including during a blink.
-  iris.raycast = () => {}
-  skull.add(iris)
-
   // The dark interior tapers to the two lip corners. Pull the lower jaw
   // down to reveal the tongue while the paired whisker pads stay in place.
   const lipY = (z) => -30.7 - 1.55 * sin(abs(z) * 0.18) - 0.045 * abs(z)
@@ -611,6 +602,35 @@ export function fitPearl(rig, coat, torso, skull, ears, mouth, irisMap) {
   }
   fit(face, faceSize)
   const offset = rig.add(skull,null,face,changes)
+  return {
+    offset, changes,
+    eyes: { position:vertices.array, color:iris.attributes.color.array, uv:iris.attributes.uv.array,
+      index:iris.index.array, closed:closed.array },
+  }
+}
+
+// Only the geometry and blend endpoints persist. Each visit gets new
+// uniforms, blink weights, gaze and jaw state on the current skeleton.
+export function bindExpression(skull, irisMap, { eyes, offset, changes }) {
+  const eyeMaterial = new T.MeshBasicMaterial({
+    map: irisMap,
+    vertexColors: true,
+    side: T.DoubleSide,
+  })
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.BufferAttribute(eyes.position, 3))
+  geometry.setAttribute('color', new T.BufferAttribute(eyes.color, 3))
+  geometry.setAttribute('uv', new T.BufferAttribute(eyes.uv, 2))
+  geometry.setIndex(new T.BufferAttribute(eyes.index, 1))
+  geometry.morphAttributes.position = [new T.BufferAttribute(eyes.closed, 3)]
+  const iris = new T.Mesh(geometry, eyeMaterial)
+  iris.name = 'Irides'
+  iris.rotation.y = -PI/2
+  iris.scale.setScalar(faceSize)
+  // Pick through to the skinned face, including during a blink.
+  iris.raycast = () => {}
+  skull.add(iris)
+
   let previous = 0
   return (time, closed, jaw, position, markJaw) => {
     iris.morphTargetInfluences[0] = closed

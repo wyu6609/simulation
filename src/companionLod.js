@@ -61,6 +61,30 @@ export function packSurface(geometry) {
 
 const viewport = new Vector4()
 const distantView = new WeakMap()
+function isDistant(renderer, scene, camera) {
+  let view = distantView.get(camera)
+  if (!view) {
+    view = { reduced: false }
+    distantView.set(camera, view)
+  }
+  // Three increments frame per render pass, including each mirror, and
+  // replaces its counter object on context restore. Read the viewport once
+  // for all surfaces of the same actor in this pass.
+  const pass = renderer.info?.render
+  if (pass?.frame !== undefined && view.pass === pass && view.frame === pass.frame) return view.reduced
+  view.pass = pass
+  view.frame = pass?.frame
+  const e = camera.matrixWorldInverse.elements
+  const depth = -(e[2] * islandSeat.x + e[6] * (islandSeat.y + 0.35) + e[10] * islandSeat.z + e[14])
+  const focal = renderer.getCurrentViewport(viewport).w * camera.projectionMatrix.elements[5] * 0.5
+  // Keep every detail above roughly 50 pixels from chin to crown. Allow
+  // for the seated lean towards the keyboard instead of testing the hips.
+  // A small hysteresis band avoids toggling at each step of the walk.
+  const threshold = scene?.userData?.lowPower ? (view.reduced ? 490 : 450) : (view.reduced ? 250 : 230)
+  view.reduced = camera.isPerspectiveCamera && focal < (depth - 0.36) * threshold
+  return view.reduced
+}
+
 export function attachDetail(mesh) {
   if (!mesh.isMesh) return
   const { geometry } = mesh
@@ -71,17 +95,8 @@ export function attachDetail(mesh) {
   // Use the active render target and projection. A small bathroom mirror
   // and the main view can see the same person at very different scales.
   mesh.onBeforeRender = (renderer, scene, camera) => {
-    const e = camera.matrixWorldInverse.elements
-    const depth = -(e[2] * islandSeat.x + e[6] * (islandSeat.y + 0.35) + e[10] * islandSeat.z + e[14])
-    const focal = renderer.getCurrentViewport(viewport).w * camera.projectionMatrix.elements[5] * 0.5
-    // Keep every detail above roughly 50 pixels from chin to crown. Allow
-    // for the seated lean towards the keyboard instead of testing the hips.
-    // A small hysteresis band avoids toggling at each step of the walk.
-    const wasDistant = distantView.get(camera)
-    const threshold = scene?.userData?.lowPower ? (wasDistant ? 490 : 450) : (wasDistant ? 250 : 230)
-    const reduced = camera.isPerspectiveCamera && focal < (depth - 0.36) * threshold
-    if (wasDistant !== reduced) distantView.set(camera, reduced)
-    if (reduced) geometry.setDrawRange(full, distant)
-    else geometry.setDrawRange(0, full)
+    const start = isDistant(renderer, scene, camera) ? full : 0
+    const count = start ? distant : full
+    if (geometry.drawRange.start !== start || geometry.drawRange.count !== count) geometry.setDrawRange(start, count)
   }
 }

@@ -39,6 +39,11 @@ export function lightApartment(scene, renderer, compact, fixtures) {
   kitchen.position.set(0, 2.6, 5.8)
   kitchen.target.position.set(0, 0, 5.8)
   scene.add(monitor, kitchen, kitchen.target)
+  // Weather and switches change light uniforms, never their transforms.
+  for (const root of [ambient, sun, sun.target, bounce, monitor, kitchen, kitchen.target]) {
+    root.updateMatrix()
+    root.matrixAutoUpdate = false
+  }
   const daylight = new THREE.Color(0xfff4dd)
   const sunset = new THREE.Color(0xffce90)
   const moonlight = new THREE.Color(0x80aaff)

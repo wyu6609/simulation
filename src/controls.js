@@ -8,6 +8,7 @@ import { advanceStand, startStand } from './player/stand.js'
 import { createRemarks } from './remarks.js'
 import { createCarry } from './carry.js'
 import { createPCView } from './pcView.js'
+import { blocksRay } from './staticRanges.js'
 import { reduceMotion } from './settings.js'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
@@ -481,7 +482,7 @@ export function setupControls({
     ray.far = found.distance - 0.005
     if (walking || found.object === desk.glass) {
       for (const mesh of blockers) {
-        if (mesh.visible && mesh.parent.visible && ray.intersectObject(mesh, false, hits).length) {
+        if (mesh.visible && mesh.parent.visible && blocksRay(mesh, ray, hits)) {
           hits.length = 0
           return null
         }
@@ -587,7 +588,8 @@ export function setupControls({
     laundry.update(reduced.matches ? 1 : dt)
     refrigerator.update(dt, player, reduced.matches)
     // Reverse from the current position if the glass is tapped mid-slide.
-    if (tubProgress !== Number(tubOpen)) {
+    tub.userData.reusePose = tubProgress === Number(tubOpen)
+    if (!tub.userData.reusePose) {
       tubProgress = reduced.matches ? Number(tubOpen) : clamp(tubProgress + (tubOpen ? dt : -dt) / 0.56, 0, 1)
       tub.position.x = tubTravel * smoothstep(tubProgress, 0, 1)
     }
@@ -597,7 +599,8 @@ export function setupControls({
     let door = null
     for (const { pocket, panel, open, close } of doors) {
       pocket.update(dt, player, catPositions, reduced.matches)
-      panel.position.z = pocket.offset
+      panel.userData.reusePose = panel.position.z === pocket.offset
+      if (!panel.userData.reusePose) panel.position.z = pocket.offset
       if (!busy && pocket.nearby(player, catPositions)) door = pocket.open ? close : open
     }
     const lamp = busy ? null : fixtures.nearby(player)

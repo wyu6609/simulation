@@ -34,12 +34,11 @@ function distantIndex(triangles, spheres, solidCount) {
   }
   // Fringe cards occupy only a fraction of a pixel here.
   while (next < solidCount) ids.push(triangles[next++])
-  return new THREE.Uint16BufferAttribute(ids, 1)
+  return new Uint16Array(ids)
 }
 
-function matches(attribute, samples) {
-  if (!attribute || attribute.count !== samples.length) return false
-  const { array, itemSize } = attribute
+function matches(array, samples, itemSize = 1) {
+  if (array?.length !== samples.length * itemSize) return false
   for (let i = 0; i < samples.length; i++) {
     if (samples[i] !== array[i * itemSize]) return false
   }
@@ -52,17 +51,17 @@ export function catIndices() {
   let full, distant, skinIndex, skinWeight
   return (triangles, spheres, joints, solidCount) => {
     if (!matches(full, triangles)) {
-      full = new THREE.BufferAttribute(triangles, 1)
+      full = triangles
       distant = distantIndex(triangles, spheres, solidCount)
     }
     // All vertices are rigid. The pose lives in the skeleton, independent
     // of these read-only bindings. Keep a private layout if a rig diverges.
-    if (!matches(skinIndex, joints)) {
-      skinIndex = new THREE.BufferAttribute(new Uint8Array(joints.length * 4), 4)
-      skinWeight = new THREE.BufferAttribute(new Uint8Array(joints.length * 4), 4, true)
+    if (!matches(skinIndex, joints, 4)) {
+      skinIndex = new Uint8Array(joints.length * 4)
+      skinWeight = new Uint8Array(joints.length * 4)
       for (let i = 0; i < joints.length; i++) {
-        skinIndex.array[4 * i] = joints[i]
-        skinWeight.array[4 * i] = 255
+        skinIndex[4 * i] = joints[i]
+        skinWeight[4 * i] = 255
       }
     }
     return { full, distant, skinIndex, skinWeight }

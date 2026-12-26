@@ -1035,7 +1035,11 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   printPanels.forEach((matrix, i) => panes.setMatrixAt(i, matrix))
   scene.add(panes)
   const lightColors = finish()
-  scene.getObjectByName('Apartment').userData.plan = { walls, mounts }
+  const structure = scene.getObjectByName('Apartment')
+  structure.userData.plan = { walls, mounts }
+  // The desktop lift updates its own subtree. Station drops are instances
+  // and the clocks change vertex colors, so neither moves the shell.
+  structure.userData.reusePose = panes.userData.reusePose = true
   // Parenting the lift to this batch keeps room culling in sync with the desk.
   const lift = movable(scene.getObjectByName('Bedroom'), 'Bedroom desktop', part => createDesktop(part, plant))
   lift.children.find(mesh => mesh.material.isMeshLambertMaterial).castShadow = true

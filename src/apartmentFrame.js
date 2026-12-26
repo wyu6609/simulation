@@ -8,6 +8,7 @@ export function createEnvironment(scene, touch, clock, sky) {
   // near clip. Keep them in the room pass but cull with the same windows.
   const weatherLayer = new THREE.Group()
   weatherLayer.name = 'Window weather'
+  weatherLayer.userData.reusePose = true
   scene.add(weatherLayer)
   const precipitate = createPrecipitation(weatherLayer, touch)
   const getWeather = createWeather()

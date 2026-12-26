@@ -42,6 +42,76 @@ test('packing keeps unit normals at the eyelids and lips, rig weights and bright
   assert.equal(bytes, vertices * 12)
 })
 
+test('each shoulder draws the arm and sleeve together without joining their surfaces', () => {
+  const scene = new T.Scene()
+  createCompanion(scene)
+  const arms = scene.getObjectsByProperty('name', 'Companion upper arm')
+  assert.equal(arms.length, 2)
+  assert.equal(arms[0].geometry, arms[1].geometry)
+  assert.deepEqual(arms.map(arm => arm.scale.z), [1, -1])
+  for (const arm of arms) {
+    assert.equal(arm.parent.children.filter(part => part.isMesh).length, 1)
+    assert.ok(arm.parent.getObjectByName('Companion hand'))
+  }
+  const { attributes, drawRange, index } = arms[0].geometry
+  // The two original sheets are a 14x19 skin grid and a 28x42 knit grid.
+  // Check winding and all index references at both resolutions.
+  const skin = 15 * 20
+  assert.equal(attributes.position.count, skin + 29 * 43)
+  assert.ok(attributes.skinMask.array.slice(0, skin).every(v => v === 255))
+  assert.ok(attributes.skinMask.array.slice(skin).every(v => v === 0))
+  const indices = []
+  for (const step of [1, 2]) {
+    distantGrid(indices, 0, 14, 19, step)
+    distantGrid(indices, skin, 28, 42, step)
+    if (step === 1) assert.equal(drawRange.count, indices.length)
+  }
+  assert.deepEqual(index.array, new Uint16Array(indices))
+})
+
+test('the full seated rig uses 20 draws and samples detail once per camera pass', () => {
+  const scene = new T.Scene()
+  createCompanion(scene)
+  scene.updateMatrixWorld()
+  const camera = new T.PerspectiveCamera(65, 1.5, .018, 48)
+  camera.position.set(islandSeat.x, 1.62, 6.2)
+  camera.lookAt(islandSeat.x, .91, 4.45)
+  camera.updateMatrixWorld()
+  const mirror = new T.PerspectiveCamera()
+  alignReflection(mirror, new T.Vector3(6.3, 1.62, 6))
+  mirror.updateMatrixWorld()
+  let height = 720, reads = 0
+  const renderer = {
+    info: { render: { frame: 1 } },
+    getCurrentViewport(v) { reads++; return v.set(0, 0, height * camera.aspect, height) },
+  }
+  function draw(view) {
+    const frustum = new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse))
+    let draws = 0, triangles = 0
+    reads = 0
+    scene.traverseVisible(mesh => {
+      if (!mesh.isMesh || !frustum.intersectsObject(mesh)) return
+      mesh.onBeforeRender(renderer, scene, view)
+      draws++
+      triangles += mesh.geometry.drawRange.count / 3
+    })
+    assert.equal(draws, 20)
+    assert.equal(reads, 1)
+    return triangles
+  }
+  // Both triangle counts match the original 22-draw model.
+  assert.equal(draw(camera), 57024)
+  assert.equal(draw(mirror), 23224)
+  renderer.info.render.frame++
+  height = 128
+  assert.equal(draw(camera), 23224)
+  // After context restoration the counter can have the same number.
+  renderer.info.render = { frame: 2 }
+  height = 720
+  assert.equal(draw(camera), 57024)
+})
+
 test('the mirror and a distant lounge view reuse the animated rig and restore close detail', () => {
   const scene = new T.Scene()
   const update = createCompanion(scene)
