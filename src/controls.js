@@ -1,3 +1,4 @@
+import { ensureDialog } from './dialog.js'
 import * as THREE from 'three'
 import { facingCloset, facingLaundry } from './entryLayout.js'
 import { advanceGait, atFrontDoor, deskChair, deskPrompt, deskSwivel, movePlayer, nearbyRest, restSpots, seatedEyeOffset, steer, walkSpeed } from './navigation.js'
@@ -39,7 +40,7 @@ export function setupControls({
     restButton = byId('rest'),
     doorExit = byId('doorExit'),
     joy = byId('joy')
-  const manual = byId('manual'),
+  const manual = ensureDialog(byId('manual')),
     sensitivity = byId('sensitivity')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const keys = new Set()

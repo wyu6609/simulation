@@ -1,4 +1,5 @@
 import { levels } from './renderTiers.js'
+import { ensureDialog } from './dialog.js'
 
 const seenKey='simulation:intro:v1'
 const graphicsKey='simulation:graphics'
@@ -13,10 +14,7 @@ export function introChoice() {
     const saved=localStorage.getItem(graphicsKey)
     if (localStorage.getItem(seenKey) || saved==='auto' || levels.includes(saved)) return Promise.resolve()
   } catch {}
-  const dialog=document.getElementById('intro')
-  // Safari versions without native dialog support still get Auto
-  // detection and the normal WebGL compatibility fallback.
-  if (typeof dialog?.showModal!=='function') return Promise.resolve()
+  const dialog=ensureDialog(document.getElementById('intro'))
   return new Promise(resolve=>{
     const loading=document.getElementById('loading')
     try { dialog.showModal() } catch { resolve(); return }

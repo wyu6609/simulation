@@ -1,3 +1,4 @@
+import './compat.js'
 import { createApartmentFrame, createEnvironment } from './apartmentFrame.js'
 import { createSkyline, prepareSkyline } from './skyline.js'
 import { watchContext } from './contextRecovery.js'

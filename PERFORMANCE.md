@@ -1,5 +1,11 @@
 # Walking and first-use performance
 
+## Phase 25: WebGL2 browsers with older runtime APIs
+
+Use native dialogs where available. A small fallback supplies an accessible backdrop, keyboard focus containment, Escape/submit behavior and focus restoration for the intro and settings when native dialog methods are missing. A non-enumerable Array.at fallback is installed only where that native method is absent; it is required by several apartment and B1 generators. The normal graphics startup and previously saved quality mode are unchanged. WebGL 2 is still required.
+
+Verification: 459 unit tests, production build, five targeted Chromium browser regressions (including missing native dialog and Array.at, first-visit Safe Mode, garage entry/return, fullscreen and orientation handling), and three WebKitGTK software-WebGL walkthroughs (Safe, Auto and simulated missing APIs). All three WebKit runs reached the desk, B1 and the desk again without page or GL errors. These exercise browser-engine behavior, not physical Safari or iOS hardware.
+
 ## Phase 24: faster B1 render LOD preparation and memory accounting
 
 The vertex-cluster representative lookup uses a bounded typed open-addressed hash table in place of boxed Map keys. Full safe-integer keys are compared, so collisions do not change the output. Large future models and failed scratch allocations preserve the original geometry. Diagnostics also count registered inactive index buffers, sharing attributes only once and dropping released variants from estimates.
@@ -75,7 +81,7 @@ PROFILE_STRESS=1 PROFILE_ADAPTIVE=1 PROFILE_QUALITY=low PROFILE_CPU=4 \
 - **19:** Resting Safe and pressured Low phone views use a 20 Hz idle budget. The controls dialog uses 15 Hz and is not a governor workload. Input wakes the renderer immediately.
 - **20:** Add portrait and landscape 36-frame B1 pan limits, tighter low-tier geometry ceilings and repeated apartment/garage memory checks. Context recovery registers inactive render LOD geometry for disposal along with its shared vertex attributes, preventing stale GL listeners from surviving a context restore.
 
-The first-visit setup runs before WebGL allocation. It offers Auto and Safe, remembers the selected graphics preference, and skips the setup for explicit quality/debug/deep-link visits. Browsers unable to show a native dialog continue to the normal startup path. The hallway update adds a woven runner and framed original landscape using a small shared matte atlas, with no plant or added collision obstacle.
+The first-visit setup runs before WebGL allocation. It offers Auto and Safe, remembers the selected graphics preference, and skips the setup for explicit quality/debug/deep-link visits. Phase 25 adds a fallback for browsers without native dialog support. The hallway update adds a woven runner and framed original landscape using a small shared matte atlas, with no plant or added collision obstacle.
 
 ### Phase 13 fixed-workload comparison
 
