@@ -156,3 +156,76 @@ test('the kitchen can consume its packet without losing the pending reflection',
   assert.deepEqual(handle.takeDriver(),{surfaces:{},closed})
   assert.equal(handle.takeDriver(),null)
 })
+
+test('the complete kitchen and mirror pair can be restored without launching another worker', async t => {
+  const { validCharacters } = await import('../src/characterCache.js')
+  let worker, launches = 0, saved
+  stub(t, 'Worker', class {
+    constructor(url) { launches++; this.url = url; worker = this }
+    terminate() {}
+  })
+  stub(t, 'self', {
+    postMessage(payload, transfer) {
+      worker.onmessage({ data:structuredClone(payload, {transfer}) })
+    },
+  })
+  const writer = { save(data) { saved = structuredClone(data) }, close() {} }
+  const cold = prepareCompanionGeometry(Promise.resolve(writer))
+  await Promise.resolve()
+  await import(worker.url.href+'?cold')
+  assert.ok(validCharacters(saved))
+  const warm = prepareCompanionGeometry(Promise.resolve({data:structuredClone(saved)}))
+  await Promise.resolve()
+  assert.equal(launches,1)
+  assert.ok(warm.ready)
+  const previous = cold.takeDriver(), current = warm.takeDriver()
+  assert.deepEqual(previous.closed,current.closed)
+  assert.notEqual(previous.closed,current.closed)
+  assert.deepEqual(previous.surfaces.eyes.attributes.position.array,current.surfaces.eyes.attributes.position.array)
+  const first = cold.take(), second = warm.take()
+  for (const group of ['head','body']) {
+    for (const [key,g] of Object.entries(first[group])) {
+      const restored = second[group][key]
+      assert.deepEqual(g.index.array,restored.index.array)
+      assert.deepEqual(g.drawRange,restored.drawRange)
+      assert.deepEqual(g.morphAttributes.position?.map(p=>p.array),restored.morphAttributes.position?.map(p=>p.array))
+      for (const [name,a] of Object.entries(g.attributes)) {
+        assert.deepEqual(a.array,restored.attributes[name].array)
+        assert.notEqual(a.array.buffer,restored.attributes[name].array.buffer)
+      }
+    }
+  }
+  assert.equal(warm.take(),null)
+  assert.equal(warm.takeDriver(),null)
+  for (const corrupt of [
+    data => { delete data.body.foot },
+    data => { data.driver.frame.index[0] = 65535 },
+    data => { data.head.hair.attributes.skinWeight[0] = new Uint8Array(3) },
+    data => { delete data.body.palm.morphs[2] },
+    data => { data.closed = new Float64Array(2) },
+  ]) {
+    const bad = structuredClone(saved)
+    corrupt(bad)
+    assert.equal(validCharacters(bad),false)
+  }
+})
+
+test('canceled and already consumed character builds never replace a cached pair', async t => {
+  let worker, closes = 0
+  stub(t,'Worker',class {
+    constructor() { worker = this }
+    terminate() {}
+  })
+  const writer = {save(){assert.fail('partial save')},close(){closes++}}
+  const pending = prepareCompanionGeometry(Promise.resolve(writer))
+  pending.dispose()
+  await Promise.resolve()
+  assert.equal(worker,undefined)
+  const early = prepareCompanionGeometry(Promise.resolve(writer))
+  await Promise.resolve()
+  worker.onmessage({data:{head:{},body:{}}})
+  assert.ok(early.take())
+  worker.onmessage({data:{driver:{},closed:new Float64Array()}})
+  assert.ok(early.takeDriver())
+  assert.equal(closes,2)
+})

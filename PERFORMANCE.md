@@ -1,5 +1,15 @@
 # Walking and first-use performance
 
+## Phase 10 follow-up on repeat visits and seated CPU time
+
+The apartment looks up two independently versioned IndexedDB entries in parallel with surface loading. A complete `characters` entry restores the seated companion and the player's reflected head, including both detail levels, expression targets, skin weights and blink data. This skips creating the character worker on a hit. It costs another 2,110,316 bytes of typed arrays plus metadata. Direct B1 starts skip this lookup.
+
+A slow character lookup never holds the first view. The existing local builders still win if a character comes into view first. Only an untouched pair of worker messages can replace the entry. A blocked database, quota error or damaged entry leaves the live session usable. The reload profiler reports `characters` alongside `cats.hit`.
+
+In a production preview with Chromium 158, SwiftShader and a 390 × 844 Safe Mode viewport, the first visit launched one character worker and wrote two records. The three warm visits launched zero character workers and wrote zero records. The controls appeared after 2,961 ms cold and 2,188 to 2,330 ms warm. The comparison includes browser warm-up and both caches. Simulated stale records, a missing hair mesh, a quota failure, a stalled lookup and denied storage all reached the controls.
+
+The seated player now keeps the leg solution while swiveling and skips the walking arm rotations when the seated pose fully replaces them. Standing, other seats and pickups still update the affected joints. The stress sample below measures the rendering changes before this additional pose optimization.
+
 ## Phase 11 desk and garage stress test
 
 The slowest view was a close turn beside the RAV4 in B1. A turn at the desk also cost more than looking straight ahead. Hiding the mounted website during the same turn helped in portrait, so the live screen contributes to that cost. Hiding it leaves its JavaScript running. This comparison cannot isolate every cost of the embedded page.
@@ -59,7 +69,7 @@ The sum fell from 346 to 199, a 42.5% reduction in this operation. Hover and tap
 
 ### Geometry cache
 
-One IndexedDB record in `simulation-geometry` holds packed cat buffers, both index ranges, eye textures, blink and jaw data, and picking bounds. The four skeletons and their animations are always independent. Vite fingerprints the generator files and lockfile. On a version mismatch or invalid data, one replacement overwrites the previous record. The read overlaps other setup work. Its 80 ms timeout starts when the app needs the cats, so slow setup cannot consume the storage budget. Missing storage, quota errors and blocked connections leave the procedural path available. Hot-reloading development sessions skip persistent reads.
+The `cats` record in `simulation-geometry` holds packed cat buffers, both index ranges, eye textures, blink and jaw data, and picking bounds. The four skeletons and their animations are always independent. Vite fingerprints the generator files and lockfile. On a version mismatch or invalid data, one replacement overwrites the previous record. The read overlaps other setup work. Its 80 ms timeout starts when the app needs the cats, so slow setup cannot consume the storage budget. Missing storage, quota errors and blocked connections leave the procedural path available. Hot-reloading development sessions skip persistent reads.
 
 Use the current profiler against both checkouts, supplying the baseline directory after `scripts/profile.mjs`. Each reload test starts with fresh browser storage. Visit zero is the first load. Later visits reload the same origin. The cat timer includes any outstanding wait for IndexedDB after the first loading stage. `readyMs` includes the entire startup through the first draw. The walk reports per-lap CPU mean, median and p95 in milliseconds. These callback times include synchronous driver waits. Software WebGL and CPU throttling do not establish physical phone FPS.
 

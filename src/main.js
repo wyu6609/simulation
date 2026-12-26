@@ -16,6 +16,7 @@ import { createClock } from './clock.js'
 import { lightApartment } from './lighting.js'
 import { createInterior } from './interior.js'
 import { createStationFlow } from './catStation.js'
+import { readCharacterCache } from './characterCache.js'
 import { readCatCache } from './catCache.js'
 import { createCats } from './cats.js'
 import { prepareCompanionGeometry } from './companionWorker.js'
@@ -77,6 +78,8 @@ async function start() {
   const setup = loading.stage('Setting up the apartment', 10)
   // A hot-reloading dev server can change generators between page visits.
   const catCache = import.meta.env.PROD ? readCatCache(__CAT_REVISION__, setup) : null
+  const directGarage = new URLSearchParams(location.search).get('view') === 'garage'
+  const characterCache = !directGarage && import.meta.env.PROD ? readCharacterCache(__CHARACTER_REVISION__, setup) : null
   const surfaces = loadSurfaces(renderer, done => { fraction = done; report() })
   const screens = displays(clock)
   const pocket = createPocket()
@@ -84,8 +87,7 @@ async function start() {
   sound.setListener(camera, pocket, bedroomPocket)
   await setup
   const pets = createCats(scene, Math.random, pocket, bedroomPocket, await catCache)
-  const directGarage = new URLSearchParams(location.search).get('view') === 'garage'
-  const companionGeometry = directGarage ? null : prepareCompanionGeometry()
+  const companionGeometry = directGarage ? null : prepareCompanionGeometry(characterCache)
   const player = createPlayerBody(scene, companionGeometry)
   const refrigerator = createRefrigerator(scene)
   built = 10

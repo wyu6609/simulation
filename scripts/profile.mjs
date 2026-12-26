@@ -59,13 +59,15 @@ const server = await createServer({
         // The profiler disables HMR. Use the production cache path, and
         // include any remaining wait for storage in the cat setup time.
         code = code.replace('import.meta.env.PROD ? readCatCache', 'true ? readCatCache')
+          .replace('import.meta.env.PROD ? readCharacterCache', 'true ? readCharacterCache')
+          .replace('  const characterCache =', '  const characterCache = window.characterCache =')
           .replace('  const pets = createCats(', '  const beforeCats = performance.now()\n  const pets = createCats(')
-          .replace('  const directGarage =', `
+          .replace('  const companionGeometry =', `
             window.catSetup = {
               ms: +(performance.now() - beforeCats).toFixed(2),
               hit: typeof catCache !== 'undefined' && !!(await catCache)?.data,
             }
-            const directGarage =`)
+            const companionGeometry =`)
       }
       if (realtime) return instrumentWalk(code.replace('createCats(scene, Math.random,', 'createCats(scene, () => 0.35,'),gpu)
       return code
@@ -198,7 +200,9 @@ try {
           await page.reload({waitUntil:'domcontentloaded'})
           await page.waitForFunction(() => window.measure, null, {timeout:45000})
         }
-        const row = await page.evaluate(() => ({readyMs:window.measure.boot.ms, cats:window.catSetup}))
+        const row = await page.evaluate(async () => ({
+          readyMs:window.measure.boot.ms, cats:window.catSetup, characters:!!(await window.characterCache)?.data,
+        }))
         console.log(JSON.stringify({device,visit,...row}))
       }
       if (errors.length) throw Error(errors.join('\n'))

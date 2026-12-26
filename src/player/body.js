@@ -27,6 +27,7 @@ export function createPlayerBody(scene, prepared) {
   let forward = 0
   let sideways = 0
   let wasWalking = false
+  let deskLegs = false
 
   // Orient adjacent segments in their common parent frame. The hand and
   // foot keep their own orientation as the elbow and knee bend.
@@ -70,17 +71,19 @@ export function createPlayerBody(scene, prepared) {
 
   function arm(limb, side, phase, standing, reach, time, carry) {
     const { shoulder, elbow, wrist, upper, lower, hand } = limb
-    // The upper arm leads. A small phase lag keeps the forearm and wrist
-    // swinging through the instant the heel touches down.
-    const stride = 0.25 * speed * cos(phase)
-    const follow = forward * speed * cos(phase - 0.34)
-    shoulder.rotation.set(
-      -side * (0.084 + 0.045 * speed) - 0.22 * sideways * stride,
-      0,
-      -0.04 + forward * stride * 1.35 + 0.012 * sin(time * 1.63),
-    )
-    elbow.rotation.set(0.095 * side * (1 - speed), 0, -0.39 - 0.1 * speed + 0.096 * follow)
-    wrist.rotation.set(0, side * 1.23, -0.04 - 0.05 * forward * speed * cos(phase - 0.59))
+    // At full seated reach the arm solver replaces all three rotations.
+    // Transitions and pickups still blend from the walking swing.
+    if (standing || carry?.weight) {
+      const stride = 0.25 * speed * cos(phase)
+      const follow = forward * speed * cos(phase - 0.34)
+      shoulder.rotation.set(
+        -side * (0.084 + 0.045 * speed) - 0.22 * sideways * stride,
+        0,
+        -0.04 + forward * stride * 1.35 + 0.012 * sin(time * 1.63),
+      )
+      elbow.rotation.set(0.095 * side * (1 - speed), 0, -0.39 - 0.1 * speed + 0.096 * follow)
+      wrist.rotation.set(0, side * 1.23, -0.04 - 0.05 * forward * speed * cos(phase - 0.59))
+    }
     const keys = side === 1
     hand.morphTargetInfluences[1] = keys ? 0 : reach
     if (carry?.weight) {
@@ -227,6 +230,11 @@ export function createPlayerBody(scene, prepared) {
       root.visible = false
       return root
     }
+    // A swivel rotates the hips with the chair. The legs keep the same
+    // local solution until standing up or moving to a different seat.
+    const atDesk = !walking && !transition && !resting && !restMotion
+    const reuseLegs = atDesk && deskLegs
+    deskLegs = atDesk
     const inBed = resting === restSpots.bed
     if (inBed && seated > 0) {
       recline(camera, time, facing, seated)
@@ -252,14 +260,16 @@ export function createPlayerBody(scene, prepared) {
       const side = limb === left ? 1 : -1
       const step = (phase + (side === 1 ? 0 : 0.5)) % 1
       const swing = Math.max(0, 2 * step - 1)
-      // During stance the foot travels back exactly as far as the camera
-      // travels forward. Swing it clear of the floor on the return.
-      const stride = free ? gait.stride * stepLength * (step < 0.5 ? 0.5 - 2 * step : smoothstep(swing, 0, 1) - 0.5) : 0
-      // Shift weight onto each foot in turn as we step away from the chair.
-      const stepOut = transition ? smoothstep(transition.t, side < 0 ? 0.14 : 0.53, side < 0 ? 0.53 : 0.97) : 0
-      const lift = 0.086 * speed * sin(PI * swing) + 0.062 * sin(PI * stepOut)
-      const tilt = 0.14 * speed * forward * sin(2 * PI * swing)
-      leg(limb, side, stride, lift, tilt, standing, height, resting)
+      if (!reuseLegs) {
+        // During stance the foot travels back exactly as far as the camera
+        // travels forward. Swing it clear of the floor on the return.
+        const stride = free ? gait.stride * stepLength * (step < 0.5 ? 0.5 - 2 * step : smoothstep(swing, 0, 1) - 0.5) : 0
+        // Shift weight onto each foot in turn as we step away from the chair.
+        const stepOut = transition ? smoothstep(transition.t, side < 0 ? 0.14 : 0.53, side < 0 ? 0.53 : 0.97) : 0
+        const lift = 0.086 * speed * sin(PI * swing) + 0.062 * sin(PI * stepOut)
+        const tilt = 0.14 * speed * forward * sin(2 * PI * swing)
+        leg(limb, side, stride, lift, tilt, standing, height, resting)
+      }
       arm(limb, side, step * 2 * PI, release, reach, time, state.carry)
     }
     return root
