@@ -7,7 +7,8 @@ for (const mobile of [true, false]) {
     test.use(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {})
     // The multi-step round trips also run on single-worker software WebGL.
     test.describe.configure({ timeout: 120_000 })
-    test('Controls keeps performance settings without the Simulation Lite prompt', async ({ page }) => {
+    test('Controls opens Simulation Lite in the current tab', async ({ page, context }) => {
+      const lite = 'https://wyu6609.github.io/simulation-lite/'
       await page.addInitScript(() => {
         localStorage.setItem('simulation:intro:v1','seen')
         localStorage.setItem('simulation:sound','off')
@@ -16,13 +17,20 @@ for (const mobile of [true, false]) {
         json: { current: { weather_code: 0, temperature_2m: 68, cloud_cover: 15 } },
       }))
       await page.route(siteURL+'**', r=>r.fulfill({contentType:'text/html',body:'Portfolio'}))
+      await context.route(lite, r=>r.fulfill({contentType:'text/html',body:'Simulation Lite'}))
       await page.goto('./?quality=ultra-low',{waitUntil:'domcontentloaded'})
       await page.locator('#help').click()
       const menu = page.locator('#manual')
       await expect(menu.locator('#safeMode')).toBeVisible()
       await expect(menu.locator('#showPerformance')).toBeVisible()
-      await expect(menu.getByRole('link',{name:'Try Simulation Lite'})).toHaveCount(0)
-      await expect(menu.getByText('Running slowly?')).toHaveCount(0)
+      await expect(menu.getByText('Running slowly?')).toBeVisible()
+      const link = menu.getByRole('link',{name:'Try Simulation Lite'})
+      await expect(link).toHaveAttribute('href',lite)
+      await expect(link).toBeInViewport()
+      if (mobile) await link.tap()
+      else await link.click()
+      await expect(page).toHaveURL(lite)
+      expect(context.pages()).toHaveLength(1)
     })
 
     test('a desk pan pauses media once and keeps the portfolio ready for the first tap', async ({ page }) => {
