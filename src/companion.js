@@ -107,8 +107,8 @@ function torsoSection(x, y, z) {
   const collar = smoothstep(y, 0.354, 0.51)
   const slope = smoothstep(abs(z), 0.038, 0.188)
   const waist = 1 - smoothstep(y, 0.218, 0.346)
-  const width = 0.955 - 0.065 * upper - 0.045 * collar * slope - 0.068 * waist * smoothstep(y, 0.065, 0.17)
-  return [x * (0.964 - 0.034 * upper), y - (0.555 - neckHeight) * upper - 0.033 * collar * slope, z * width]
+  const width = 0.955 - 0.083 * upper - 0.045 * collar * slope - 0.083 * waist * smoothstep(y, 0.065, 0.17) - 0.035 * smoothstep(y, 0.548, 0.595)
+  return [x * (0.964 - 0.034 * upper - 0.025 * smoothstep(y, 0.548, 0.595)), y - (0.555 - neckHeight) * upper - 0.033 * collar * slope, z * width]
 }
 
 function fitTorso(position) {
@@ -453,6 +453,11 @@ function handShape(mapped) {
     digits.forEach((digit, i) => {
       digit.end = digits[i + 1]?.start ?? thumb
     })
+  }, position => {
+    for (let i = 0; i < position.count; i++) {
+      const y = position.getY(i)
+      position.setZ(i, position.getZ(i) * (1 - .035 * smoothstep(-y, .014, .085)))
+    }
   })
   // Local +X presses the key. Curl from the proximal joint, drawing the
   // pad back toward the palm as it lands. Nails use the same deformation.
@@ -581,7 +586,12 @@ export function* sculptBody(mapped = true) {
   const thigh = shape(mapped, trouserThigh)
   const leg = shape(mapped, trouserLeg)
   yield
-  const foot = shape(mapped, bareFoot)
+  const foot = shape(mapped, bareFoot, position => {
+    for (let i = 0; i < position.count; i++) {
+      // Keep the ankle and sole contact unchanged while tapering the forefoot.
+      position.setZ(i, position.getZ(i) * (1 - .04 * smoothstep(-position.getX(i), .035, .145)))
+    }
+  })
   yield
   const waist = shape(mapped, waistband)
   return { torso, arm, lower, palm, thigh, leg, foot, waist, bangle: bracelet() }
@@ -707,11 +717,11 @@ export function* sculptFace() {
   // Broad cheekbones taper into a small round chin.
   const profile = [
     [-108, 1, 21, 24],
-    [-106, 15, 5, 45],
-    [-101, 26, -1, 62],
-    [-92, 39, -3, 84],
-    [-80, 50, -2, 113],
-    [-64, 60, -4, 138],
+    [-106, 14, 5.5, 45],
+    [-101, 24.5, 0, 62],
+    [-92, 37.5, -2, 84],
+    [-80, 48.5, -1, 113],
+    [-64, 59.5, -4, 138],
     [-49, 67, -5, 151],
     [-33, 72, -5, 162],
     [-17, 74, -5, 169],
