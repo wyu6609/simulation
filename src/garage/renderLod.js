@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { registerVariants } from '../disposeRooms.js'
+import { validGarageLodRecord } from './lodCache.js'
 
 // Render-only index LOD. Keep the exact positions, packed normals, materials,
 // hinges and raycast geometry. Merge vertices within small local cells,
@@ -57,9 +58,13 @@ export function lowIndex(g, cell) {
   // Never exchange a solid tiny object for an empty mesh, or add an
   // alternate GPU allocation where simplification did not pay for itself.
   if (!used || used>ids.length*.82) return
+  return variant(g,out.slice(0,used),offsets)
+}
+
+function variant(g,indices,offsets) {
   const geometry=new T.BufferGeometry()
   for (const [name,attr] of Object.entries(g.attributes)) geometry.setAttribute(name,attr)
-  geometry.setIndex(new T.BufferAttribute(out.slice(0,used),1))
+  geometry.setIndex(new T.BufferAttribute(indices,1))
   if (!g.boundingBox) g.computeBoundingBox()
   if (!g.boundingSphere) g.computeBoundingSphere()
   geometry.boundingBox=g.boundingBox.clone()
@@ -69,15 +74,28 @@ export function lowIndex(g, cell) {
     const last=offsets[Math.min(offsets.length-1,Math.ceil((start+count)/chunk))]
     geometry.setDrawRange(first,last-first)
   }
-  return {geometry,range}
+  return {geometry,range,offsets}
 }
 
+// The revision covers the generator. Sample source bytes as a second
+// layout check, including geometries with the same counts and names.
+function sampledBytes(array) {
+  if(!array)return 0
+  const bytes=new Uint8Array(array.buffer,array.byteOffset,array.byteLength)
+  let hash=2166136261
+  for(let i=0;i<32;i++){
+    const k=Math.floor((bytes.length-1)*i/31)
+    hash=Math.imul(hash^bytes[k],16777619)
+  }
+  return hash>>>0
+}
 export function garageRenderLod(vehicle) {
   const variants=new Map(), parts=[], swapped=[]
-  let prepared=false
-  function prepare() {
+  let prepared=false,cacheHit=false
+  function prepare(cache,collect=false) {
     if (prepared) return
     prepared=true
+    const eligible=[],sources=new Map()
     vehicle.traverse(mesh=>{
       const m=mesh.material, g=mesh.geometry
       if (!mesh.isMesh || mesh.isSkinnedMesh || !m?.isMeshStandardMaterial ||
@@ -88,9 +106,34 @@ export function garageRenderLod(vehicle) {
       // hidden cabin, brake or underbody detail.
       const paint=m.name==='pearl-paint'
       const wheel=mesh.name==='All-terrain tread and casing' || mesh.name==='Black alloy'
-      if (!variants.has(g)) variants.set(g,lowIndex(g,paint ? .012 : wheel ? .016 : .025))
-      const lod=variants.get(g)
-      if (!lod) return
+      if (!sources.has(g)) {
+        const cell=paint ? .012 : wheel ? .016 : .025
+        sources.set(g,{mesh,cell})
+      }
+      eligible.push(mesh)
+    })
+    const rows=[]
+    for (const [g,{mesh,cell}] of sources) {
+      const vertices=g.attributes.position.count,count=g.index?.count ?? 0
+      const signature=cache || collect ? JSON.stringify([mesh.name,mesh.parent.name,mesh.material.name,vertices,count,cell,
+        g.index?.array.constructor.name,sampledBytes(g.index?.array),g.groups.length,Object.keys(g.morphAttributes),
+        ...Object.entries(g.attributes).map(([name,a])=>[name,a.array.constructor.name,a.count,a.itemSize,a.normalized,sampledBytes(a.array)])]) : undefined
+      rows.push({g,signature,vertices,count,cell})
+    }
+    const hit=cache && validGarageLodRecord(cache) && cache.length===rows.length && rows.every((row,i)=>row.signature===cache[i].signature &&
+      row.vertices===cache[i].vertices && row.count===cache[i].count && row.cell===cache[i].cell &&
+      (!cache[i].indices || cache[i].indices.constructor===row.g.index?.array.constructor))
+    cacheHit=!!hit
+    const entries=collect ? [] : undefined
+    for(let i=0;i<rows.length;i++){
+      const {g,signature,vertices,count,cell}=rows[i], saved=hit && cache[i]
+      const lod=saved ? saved.indices ? variant(g,saved.indices,saved.offsets) : undefined : lowIndex(g,cell)
+      variants.set(g,lod)
+      if(entries)entries.push({signature,vertices,count,cell,indices:lod?.geometry.index.array??null,offsets:lod?.offsets??null})
+    }
+    for (const mesh of eligible) {
+      const g=mesh.geometry, lod=variants.get(g)
+      if (!lod) continue
       let panel, engine=false
       for (let node=mesh;node!==vehicle;node=node.parent) {
         panel ??= node.userData.panel
@@ -101,7 +144,8 @@ export function garageRenderLod(vehicle) {
       // along with its shared attributes before WebGLRenderer rebuilds.
       registerVariants(mesh,g,lod.geometry)
       parts.push({mesh,g,lod,panel,engine})
-    })
+    }
+    return entries
   }
   function apply(panels) {
     prepare()
@@ -129,5 +173,5 @@ export function garageRenderLod(vehicle) {
     variants.clear()
     parts.length=0
   }
-  return {prepare,apply,restore,dispose}
+  return {prepare,apply,restore,dispose,get cacheHit(){return cacheHit}}
 }

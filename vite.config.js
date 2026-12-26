@@ -15,6 +15,7 @@ function revision(files) {
 
 export default defineConfig({
   define: {
+    __GARAGE_LOD_REVISION__: revision(['garage/pearl','garage/pearlBatch','garage/parkingDetail','garage/parkedFinishes','garage/renderLod','garage/lodCache','garage/level']),
     __CAT_REVISION__: revision(['cats', 'catLod', 'catPicking', 'pearlCats', 'catFur', 'catCache']),
     __CHARACTER_REVISION__: revision(['companionBake.worker', 'companionWorker', 'characterCache',
       'companion', 'companionHair', 'companionSurface', 'companionLod', 'island', 'player/driverHead', 'stagedBuild']),

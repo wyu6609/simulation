@@ -5,6 +5,7 @@ import { halfCanvas } from '../textureBudget.js'
 import { prepareTransforms } from '../sceneTransforms.js'
 import { parkedHybrid } from './startup.js'
 import { garageRenderLod } from './renderLod.js'
+import { readGarageLodCache,validGarageLodRecord } from './lodCache.js'
 import { parkingDetail } from './parkingDetail.js'
 import { parkedRuns, parkedRunTree, candidateRuns, runSize } from './parkedRuns.js'
 import * as THREE from 'three'
@@ -173,6 +174,12 @@ export function panelPicker(vehicle,assembly,blockers,onChange) {
 }
 
 export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2) {
+  const cacheRead=low && import.meta.env.PROD ? readGarageLodCache(__GARAGE_LOD_REVISION__) : null
+  try { return await buildCachedLevel(renderer,sound,stage,low,tier,cacheRead) }
+  finally { cacheRead?.then(cache=>cache?.close?.()) }
+}
+
+async function buildCachedLevel(renderer,sound,stage,low,tier,cacheRead) {
   await stage('Building the parking bay', 40)
   const scene = new THREE.Scene()
   scene.name = 'B1'
@@ -222,7 +229,11 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
   const detail = parkingDetail(vehicle)
   const renderLod = garageRenderLod(vehicle)
   // Prepare under the loading overlay instead of during the first pan.
-  if (low) renderLod.prepare()
+  if (low) {
+    const cache=await cacheRead
+    const entries=renderLod.prepare(cache?.data,!!cache?.save)
+    if(cache?.save && validGarageLodRecord(entries))cache.save(entries)
+  }
   const sight = garageSight(vehicle,neighbors.parked)
   const blockers = [...room.obstacles.filter(o=>o.d>.55),...neighbors.obstacles]
   const picker = panelPicker(vehicle,assembly,blockers,()=>{

@@ -20,6 +20,8 @@ const walking = process.env.PROFILE_WALK==='1'
 const guard = process.env.PROFILE_GUARD==='1'
 const trips = guard || process.env.PROFILE_TRIPS==='1'
 const entryTiming = process.env.PROFILE_ENTRY_TIME==='1'
+const lodCacheTiming = process.env.PROFILE_LOD_CACHE==='1'
+if (lodCacheTiming && !entryTiming) throw Error('PROFILE_LOD_CACHE requires PROFILE_ENTRY_TIME')
 if (entryTiming && !trips) throw Error('PROFILE_ENTRY_TIME requires PROFILE_TRIPS or PROFILE_GUARD')
 const deviceFilter = process.env.PROFILE_DEVICE || (guard || realtime || stress ? 'phone' : '')
 const quality = process.env.PROFILE_QUALITY || (guard ? 'medium' : stress ? 'ultra-low' : '')
@@ -66,6 +68,11 @@ const server = await createServer({
         const marker='  const {body,updateDashboard} = makePearl(low)'
         if (!code.includes(marker)) throw Error('Missing body preparation marker')
         code=code.replace(marker,'  const bodyStart=performance.now();\n'+marker+';\n  window.measure.entryBodyMs=performance.now()-bodyStart')
+        if (code.includes('const cache=await cacheRead')) {
+          if(lodCacheTiming)code=code.replace('low && import.meta.env.PROD ?', 'low && true ?')
+          code=code.replace('const cache=await cacheRead','const lodStart=performance.now(); const cache=await cacheRead')
+          code=code.replace('if(cache?.save && validGarageLodRecord(entries))cache.save(entries)','if(cache?.save && validGarageLodRecord(entries))cache.save(entries); window.measure.entryLodMs=performance.now()-lodStart; window.measure.entryLodCache=renderLod.cacheHit')
+        } else code=code.replace('if (low) renderLod.prepare()','if (low) { const lodStart=performance.now(); renderLod.prepare(); window.measure.entryLodMs=performance.now()-lodStart }')
       }
       if (b1Mirrors && id.endsWith('/src/garage/level.js')) return code.replace('const mirrors = createMirrors(body,scene,renderer)', 'const mirrors = createMirrors(body,scene,renderer); window.invalidateB1Mirrors = mirrors.invalidate')
       if (entryTiming && id.endsWith('/src/garage/level.js')) return code
@@ -387,12 +394,13 @@ try {
       for (let i=1;i<=count;i++) {
         if (entryTiming) {
           const timing=await page.evaluate(async()=>{
+            window.measure.entryLodMs=undefined; window.measure.entryLodCache=false
             const start=performance.now()
             await window.enterB1()
             if (!window.measure.basement.active) throw Error('B1 entry failed')
             const entryMs=performance.now()-start,bodyMs=window.measure.entryBodyMs
             if (!Number.isFinite(bodyMs)) throw Error('Missing body preparation timing')
-            return {entryMs,bodyMs}
+            return {entryMs,bodyMs,lodMs:window.measure.entryLodMs,lodCache:window.measure.entryLodCache}
           })
           console.log(JSON.stringify({device,name:'garageEntry'+i,...timing,throttle}))
         } else await page.evaluate(()=>window.enterB1())
