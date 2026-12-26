@@ -267,3 +267,47 @@ test('mobile Safe idles at 20 Hz but responds to a new gesture immediately',()=>
   assert.notEqual(state.step(8000,false,false,true,20),null)
   assert.notEqual(state.step(8016.67,false,false,true,20),null)
 })
+
+
+test('mobile Low/Safe cap confirmed high-refresh active callbacks without dropping ordinary phone frames',()=>{
+  for(const hz of [30,60,75,90,120,144,240]){
+    const s=createFrameClock(true)
+    let count=0
+    for(let i=0;i<3*hz;i++){
+      const frame=s.step(i*1000/hz,false,false,true,20,true)
+      if(i>=2*hz && frame!==null) count++
+    }
+    assert.equal(count,Math.min(hz,60), 'display '+hz)
+  }
+  const s=createFrameClock(true)
+  let now=0
+  for(let i=0;i<240;i++){
+    assert.notEqual(s.step(now,false,false,true,20,true),null)
+    now+=i%2?17.8:15.5
+  }
+})
+
+test('a capped phone wakes from idle immediately and restores the uncapped High path',()=>{
+  const s=createFrameClock(true)
+  for(let i=0;i<8*120;i++)s.step(i*1000/120,false,false,i===0,20,true)
+  assert.equal(s.idle,true)
+  s.wake(8001)
+  assert.notEqual(s.step(8002,false,false,true,20,true),null)
+  assert.equal(s.step(8010,false,false,true,20,true),null)
+  assert.notEqual(s.step(8011,false,false,true,20,false),null)
+  assert.notEqual(s.step(8019,false,false,true,20,false),null)
+  s.reset()
+  assert.equal(s.step(9000,false,false,true,20,true),0)
+  assert.notEqual(s.step(9008,false,false,true,20,true),null)
+})
+
+test('a display switching to ordinary refresh clears the high-refresh ceiling',()=>{
+  const s=createFrameClock(true)
+  for(let i=0;i<120;i++)s.step(i*1000/120,false,false,true,20,true)
+  let t=1000
+  for(let i=0;i<16;i++,t+=16.6667)s.step(t,false,false,true,20,true)
+  for(let i=0;i<20;i++){
+    assert.notEqual(s.step(t,false,false,true,20,true),null)
+    t+=i%2?17.8:15.5
+  }
+})

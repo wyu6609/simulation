@@ -1,5 +1,15 @@
 # Walking and first-use performance
 
+## Phase 38: Mobile active frame pacing
+
+Pinned Low and Safe touch sessions now cap active scene draws near 60 Hz after eight consecutive raw callbacks less than 14.5 ms apart. Eight ordinary callbacks remove the cap; switching to Auto, Medium or High disables it immediately. The existing idle and reading budgets remain, and their interval changes no longer wait for an obsolete deadline. Input event processing remains uncapped. This targets avoidable draw submissions and potential thermal pressure, not a measured battery or phone FPS improvement.
+
+Deterministic eight-second active trace (after two seconds warm-up), previous and new draw counts: 30 Hz 240/240, 60 Hz 480/480, 75 Hz 600/480, 90 Hz 720/480, 120 Hz 960/480, 144 Hz 1152/480, 240 Hz 1920/480. The ordinary 60 Hz jitter, high-to-ordinary cadence changes and immediate wake/high-quality transitions are unit tested. Noninteger refresh ratios may produce uneven spacing; Auto remains uncapped to avoid masking governor headroom.
+
+Exploratory 8x Chromium/SwiftShader adaptive Low desk pan ABBA (96 frames, blank monitor) before the final manual-only restriction and cadence recovery: portrait mean wall-clock FPS 45.37 to 45.83 with mean pixels 236,640 to 237,440; landscape 45.48 to 48.75 at the same 189,736 pixels. These host results are diagnostic and not evidence of a phone FPS gain.
+
+Rejected three independent experiments: stable hand morph geometry had virtually unchanged rapid-pan FPS (portrait 38.96 to 38.91, landscape 41.44 to 41.47). Safe-mode compressed floor/tile mip trimming saved 0.75 MiB estimated GPU texture storage but lowered portrait rapid-pan FPS (46.76 to 44.63). Direct contiguous position-array access during Pearl surface generation retained exact closed/open Low/High geometry hashes and improved Node body medians (228.81 to 219.13 ms and 224.62 to 219.79 ms) but four paired 4x browser entry runs showed slower cold entry and essentially flat warm preparation. None of these three changes was shipped.
+
 ## Phase 37: Cross-engine regression and rejected visibility experiment
 
 The production preview passed all nine tests in Chromium, WebKit and Firefox on the same Windows host: the first-visit Safe Mode selection, seated camera drag, portrait-to-landscape resize, stand/sit and B1 return, plus two startup-failure cases per engine (missing WebGL2 and failed context allocation). No interactive test was skipped. This exercises the engine behavior, not real mobile GPU, memory or thermal limits.

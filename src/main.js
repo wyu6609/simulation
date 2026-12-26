@@ -322,7 +322,7 @@ async function start() {
     // Older mobile presets also spend fewer frames on a motionless scene.
     const reading = computer.zoomed || menu.open
     const idleHz = touch ? (quality.tier===0 || (quality.tier===1 && budget.constrained) ? 20 : 30) : 60
-    const elapsed = frames.step(now, reading, covered, game.interacting,idleHz)
+    const elapsed = frames.step(now, reading, covered, game.interacting,idleHz,touch && quality.tier <= 1 && !quality.automatic)
     if (elapsed === null) return
     const paused = reading || frames.idle
     if (paused !== pausedSampling) {
