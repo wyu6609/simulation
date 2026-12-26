@@ -53,7 +53,8 @@ async function start() {
   const sound = createSound()
   const initialGraphics = await introChoice()
   const touch = window.matchMedia('(any-pointer: coarse)').matches
-  const recovery = startupRecovery(startupSetting(initialGraphics, window), window)
+  const setting = startupSetting(initialGraphics, window)
+  const recovery = startupRecovery(setting, window)
   let renderer
   try {
     renderer = new THREE.WebGLRenderer({
@@ -91,7 +92,7 @@ async function start() {
   const characterCache = !directGarage && import.meta.env.PROD ? readCharacterCache(__CHARACTER_REVISION__,
     new Promise(resolve => { characterDeadline = resolve })) : null
   const surfaces = loadSurfaces(renderer, done => { fraction = done; report() })
-  const screens = displays(clock)
+  const screens = displays(clock,import.meta.env.PROD && touch && !directGarage && setting!=='high' && setting!=='medium')
   const pocket = createPocket()
   const bedroomPocket = createBedroomPocket()
   sound.setListener(camera, pocket, bedroomPocket)
@@ -446,4 +447,4 @@ async function start() {
 if (window.WebGL2RenderingContext) start().catch((error) => {
   console.error(error)
   loading.startupFailed()
-})
+})\n

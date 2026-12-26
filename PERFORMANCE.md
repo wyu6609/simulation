@@ -1,5 +1,25 @@
 # Walking and first-use performance
 
+## Phase 51: Paint repeat-visit portrait wallpaper off the main thread
+
+The deterministic sky, clouds and meadow painter lives in a shared module. Eligible touch Auto/Low/Safe repeat visits may run that same painter in a small module worker using OffscreenCanvas, transfer five ImageBitmaps, copy them to the original CanvasTexture backing canvases and close every bitmap. The first real portrait draw records eligibility in localStorage. The first visit, direct B1, manual Medium/High, unavailable/denied storage, unavailable OffscreenCanvas, blocked worker, or a worker not finished when the portrait first draws keeps the original local painter. Never await the worker at the render boundary; terminate a late worker and expire unused ready results after five seconds. Clock, icon, parallax, shader and monitor interactions are unchanged.
+
+Reproduce with `node scripts/wallpaperStartupProfile.mjs /path/to/phase50`. The script builds both checkouts with the same dev-only first-paint probe, then runs ABBA at each CPU/network/viewport combination, two fresh Chromium touch contexts per revision per combination, each with a repeat navigation. Software WebGL, 60 ms network latency and fixed weather. Mean wall-clock results, milliseconds:
+
+| Workload | Cold online before / after | Repeat online before / after | Repeat portrait paint before / after |
+| --- | ---: | ---: | ---: |
+| 4x CPU, 500 KB/s, portrait | 5201 / 5142 | 3052 / 2587 | 96.5 / 1.5 |
+| 4x CPU, 150 KB/s, portrait | 10751 / 10913 | 2860 / 2762 | 109.3 / 1.5 |
+| 8x CPU, 500 KB/s, landscape | 7245 / 6951 | 4237 / 4225 | 157.1 / 4.9 |
+
+All six repeat candidate samples used the worker. First visits requested no worker, adding 575 bytes of local preview transfer; first repeat adds a 2,286-byte worker request. Online timing is noisy and includes unrelated scene work; the primary evidence is the eliminated synchronous portrait paint. No steady-state FPS or physical-phone result is inferred.
+
+`node scripts/wallpaperPixels.mjs` compares all five native layer canvases (2,496,192 RGBA bytes) in the same engine. Chromium and Firefox had zero differing bytes; the available WebKit host has no OffscreenCanvas and uses the original painter. The production regressions cover first-to-repeat eligibility, worker termination, missing OffscreenCanvas, blocked worker, manual High, storage denial and invalid transferred result.
+
+Rejected alternatives: eager lossless WebP atlas (252,304 bytes) reduced paint but delayed the cold 150 KB/s startup from about 10.1 s to 11.8 s. A background cached atlas avoided the first-load request, but the cache-body read and image decode missed the first portrait draw when CPU throttled. An eager worker saved the paint but added about half a second to slow-connection cold startup; starting it only after material downloads instead missed the first draw. None of these paths or image assets ships.
+
+Verification: full unit suite, production build, wallpaper production cases, cross-browser suite, cache/context/legacy regressions and Low resource/desk-swipe guard. A transient Windows Node subprocess access violation in the unchanged companion LOD file passed on isolated rerun and full-suite rerun.
+
 ## Phase 50: Do not require optional Canvas, image-decode or font readiness APIs
 
 WebGL2 availability alone is not enough if nonessential texture painting calls are missing. The laptop keyboard, portrait monitor taskbar and Pearl license plate now use a shared numeric-radius rounded path helper. Native roundRect remains the normal path; a local arcTo fallback handles the positive-size uniform-radius shapes used here, without changing browser prototypes. The pinned Pearl importer regenerates the two plate calls. Avatar decode failures or missing methods fall back to normal image load/error; unavailable font readiness promises settle without preventing room setup.
@@ -743,4 +763,4 @@ PROFILE_GPU=1 node scripts/profile.mjs ../baseline
 PROFILE_GPU=1 node scripts/profile.mjs
 ```
 
-The mirror profile reports reflection totals over eight sampled frames at each of six camera angles. The normal profile reports mean per-frame counts. Use `PROFILE_DETAIL=1` for matrix updates and mesh detail. The GPU option requires Chrome with the WebGL disjoint timer query extension.
+The mirror profile reports reflection totals over eight sampled frames at each of six camera angles. The normal profile reports mean per-frame counts. Use `PROFILE_DETAIL=1` for matrix updates and mesh detail. The GPU option requires Chrome with the WebGL disjoint timer query extension.\n
