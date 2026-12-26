@@ -67,10 +67,10 @@ export function createFrameClock(touch = false) {
 
 // Use sustained frame times, not a single expensive frame (e.g. first
 // mirror visit). Ignore the period immediately following a resize or resume.
-export function createResolution(touch) {
+export function createResolution(touch, initialRoom = 0) {
   let percent = 100, samples, busy, cool
-  let room = 0
-  const roomScales = [undefined, undefined]
+  let room = touch ? initialRoom : 0
+  const roomScales = [undefined, undefined, undefined]
   let warmup, frames, elapsed, fast, slow, critical, headroom, quiet
   function reset() {
     samples = busy = cool = 0
@@ -128,8 +128,8 @@ export function createResolution(touch) {
     reset()
     return true
   }
-  // Retain a learned pixel budget per location. A first visit starts at
-  // the already proven scale; subsequent visits restore the local scale.
+  // Retain separate walking, B1 and seated desk pixel budgets. A first
+  // visit starts at the already proven scale; repeats restore local scale.
   function enterRoom(index,preset) {
     if (!touch || room===index) return false
     roomScales[room] = percent
@@ -137,7 +137,9 @@ export function createResolution(touch) {
     // B1 is a much denser scene. Start its first visit below the upstairs
     // pixel ceiling on mobile-friendly presets rather than spending the
     // first several input frames learning an obviously expensive budget.
-    const entry = index===1 && (preset==='low' || preset==='ultra-low') ? Math.min(82,percent) : percent
+    const priorRoom = roomScales[0] ?? percent
+    const entry = index===1 && (preset==='low' || preset==='ultra-low') ? Math.min(82,percent) :
+      index===2 ? priorRoom : percent
     const next = roomScales[index] ?? entry
     const changed = next!==percent
     percent = next

@@ -1,5 +1,15 @@
 # Walking and first-use performance
 
+## Phase 39: Independent seated, standing and garage resolution budgets
+
+Touch devices remember the learned desk buffer separately from walking and B1. The initial desk still uses its existing preset ceiling. First standing inherits the proven scale, not an untested full-resolution jump; repeat standing and seating restore their own scales. Wait until the standing transition ends before restoring the walking budget. Direct B1 launch retains the existing apartment ceiling on return. Explicit quality changes and graphics recovery clear learned budgets. No camera, input, scene or High preset definitions changed.
+
+Reproducible Low desk-return profile: `PROFILE_STRESS=1 PROFILE_ADAPTIVE=1 PROFILE_ZONES=1 PROFILE_QUALITY=low PROFILE_CPU=4 npm run profile`. It trains each orientation using 80 synthetic 65 ms callbacks, stands, advances 300 synthetic 60 Hz callbacks and immediately reseats, then times a 48-frame pan in Chromium with 4x CPU throttling and an offline portfolio stub. Two baseline and two final-candidate runs both trained to 58%, inherited 58% at first stand, and recovered walking to 66%. Before, reseating carried 66% into the desk (143,149 pixels); after, reseating instantly restored 58% (110,740 pixels, 22.64% fewer).
+
+Mean post-return wall-clock FPS in these short host traces: portrait 49.82 to 50.74; landscape 53.27 to 56.67. Mean p95 interval 41.0 to 40.25 ms in portrait; 43.35 to 33.1 ms in landscape. Adaptive relief differed in some samples, so these describe the integrated replay rather than isolating GPU throughput. Physical Android/iOS frame rate and battery impact remain unverified.
+
+Regression: 479 unit tests, production build, nine Chromium/WebKit/Firefox cases, Low three-trip guard and Safe 30-trip guard passed. Warm Safe room counts remained 129 geometries, 59 textures and 66 programs at return 30.
+
 ## Phase 38: Mobile active frame pacing
 
 Pinned Low and Safe touch sessions now cap active scene draws near 60 Hz after eight consecutive raw callbacks less than 14.5 ms apart. Eight ordinary callbacks remove the cap; switching to Auto, Medium or High disables it immediately. The existing idle and reading budgets remain, and their interval changes no longer wait for an obsolete deadline. Input event processing remains uncapped. This targets avoidable draw submissions and potential thermal pressure, not a measured battery or phone FPS improvement.

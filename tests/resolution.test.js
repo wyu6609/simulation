@@ -311,3 +311,42 @@ test('a display switching to ordinary refresh clears the high-refresh ceiling',(
     t+=i%2?17.8:15.5
   }
 })
+
+test('seated desk and walking keep independent learned pixel scales without changing the first visit',()=>{
+  const s=createResolution(true,2)
+  assert.equal(s.enterRoom(2,'low'),false)
+  assert.equal(s.quality,1)
+  play(s,18,10)
+  const desk=s.quality
+  assert.ok(desk<1)
+  assert.equal(s.enterRoom(0,'low'),false)
+  assert.equal(s.quality,desk)
+  play(s,60,6)
+  const walking=s.quality
+  assert.ok(walking>desk)
+  assert.equal(s.enterRoom(2,'low'),true)
+  assert.equal(s.quality,desk)
+  assert.equal(s.enterRoom(0,'low'),true)
+  assert.equal(s.quality,walking)
+  s.enterRoom(2,'low')
+  s.enterRoom(1,'low')
+  play(s,18,10)
+  const garage=s.quality
+  s.enterRoom(2,'low')
+  assert.equal(s.quality,desk)
+  s.enterRoom(1,'low')
+  assert.equal(s.quality,garage)
+  s.restart()
+  s.enterRoom(2,'low')
+  assert.equal(s.quality,1)
+})
+
+test('a direct B1 launch uses the full original apartment ceiling on first return',()=>{
+  const s=createResolution(true)
+  s.enterRoom(1,'low')
+  assert.equal(s.quality,.82)
+  s.enterRoom(2,'low')
+  assert.equal(s.quality,1)
+  s.enterRoom(0,'low')
+  assert.equal(s.quality,1)
+})

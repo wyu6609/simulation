@@ -183,7 +183,9 @@ async function start() {
     ],
     obstacles: [...obstacles, ...desk.obstacles, ...refrigerator.obstacles],
   })
-  const resolution = createResolution(touch)
+  const resolutionZone = () => garage.active ? 1 :
+    touch && !game.state.walking && !game.state.inspectingPC ? 2 : 0
+  const resolution = createResolution(touch, directGarage ? 0 : resolutionZone())
   if (recovery.recovered && quality.automatic) resolution.emergency()
   const apartmentFrame = createApartmentFrame({
     scene, renderer, camera, game, exterior, renderWindow, visibility, player, companion,
@@ -309,13 +311,15 @@ async function start() {
   resize()
   warm = warmUp(primed)
   let downstairs = garage.active, pausedSampling = false, startupPending = true
-  resolution.enterRoom(+downstairs,quality.value)
+  if (!garage.busy && resolution.enterRoom(resolutionZone(),quality.value)) bufferPending = true
   function draw(now) {
     if (document.hidden || context.lost || garage.busy || disposed) return
     if (downstairs !== garage.active) {
       downstairs = garage.active
-      if (resolution.enterRoom(+downstairs,quality.value)) bufferPending = true
+      if (resolution.enterRoom(resolutionZone(),quality.value)) bufferPending = true
       resetClocks()
+    } else if (!game.state.transition && resolution.enterRoom(resolutionZone(),quality.value)) {
+      bufferPending = true
     }
     const covered = !downstairs && computer.zoomed && compactReader.matches
     // A controls modal is deliberate reading time, not graphics overload.

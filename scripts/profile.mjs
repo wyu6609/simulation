@@ -25,6 +25,8 @@ if (lodCacheTiming && !entryTiming) throw Error('PROFILE_LOD_CACHE requires PROF
 if (entryTiming && !trips) throw Error('PROFILE_ENTRY_TIME requires PROFILE_TRIPS or PROFILE_GUARD')
 const deviceFilter = process.env.PROFILE_DEVICE || (guard || realtime || stress ? 'phone' : '')
 const quality = process.env.PROFILE_QUALITY || (guard ? 'medium' : stress ? 'ultra-low' : '')
+const zones = process.env.PROFILE_ZONES==='1'
+if (zones && (!adaptive || quality!=='low')) throw Error('Zone profile requires adaptive Low stress')
 const basement = process.env.PROFILE_GARAGE==='1'
 const portrait = process.env.PROFILE_COMPANION === '1'
 const newport = process.env.PROFILE_NEWPORT === '1'
@@ -236,7 +238,10 @@ try {
     await page.goto(url.href, { waitUntil: 'domcontentloaded' })
     await page.waitForFunction(() => window.measure, null, { timeout: realtime ? 90000 : 45000 })
     if (stress) {
-      await stressTest.compare(page,quality,throttle)
+      if (zones) {
+        const {measureZones}=await import('./zoneProfile.mjs')
+        await measureZones(page,quality,throttle)
+      } else await stressTest.compare(page,quality,throttle)
       if (errors.length) throw Error(errors.join('\n'))
       await page.close()
       continue
