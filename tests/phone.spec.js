@@ -95,7 +95,11 @@ for (const mobile of [true, false]) {
       await expect(page.locator('#manual')).toBeHidden()
       await seated()
       await page.evaluate(() => window.postMessage('simulation:escape','*'))
-      await page.frameLocator('#desktopSite').getByRole('button').focus()
+      const portfolio = page.frameLocator('#desktopSite').getByRole('button')
+      await portfolio.focus()
+      // Also exercise the ordering where the dialog's queued close arrives late.
+      await page.locator('#manual').dispatchEvent('close')
+      await expect(portfolio).toBeFocused()
       await seated()
       await page.keyboard.press('Escape')
       await standing()
@@ -171,12 +175,15 @@ for (const mobile of [true, false]) {
       await zoom.click()
       await expect(monitor).not.toHaveClass(/zoomed/)
       await expect(search).toHaveValue('waterfront')
-      await page.mouse.move(x, box.y + box.height / 2)
       // Mobile WebKit has no mouse wheel input in Playwright.
       if (mobile && browserName === 'webkit') await search.evaluate(() => window.scrollBy(0, 280))
-      else await page.mouse.wheel(0, 280)
+      else {
+        // Reacquire the interactive glass after the reader resizes the iframe.
+        await frame.hover()
+        await page.mouse.wheel(0, 280)
+      }
       const scrollY = () => search.evaluate(() => window.scrollY)
-      await expect.poll(scrollY).toBeGreaterThan(0)
+      await expect.poll(scrollY, ready).toBeGreaterThan(0)
       const offset = await scrollY()
       await button.click()
       await expect(monitor).toBeHidden()

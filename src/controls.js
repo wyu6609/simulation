@@ -404,7 +404,10 @@ export function setupControls({
   byId('help').addEventListener('click', showHelp)
   manual.addEventListener('close', () => {
     checkPanel = true
-    view.focus({ preventScroll: true })
+    // Native close is queued. Don't steal focus if the visitor has already
+    // returned to the portfolio or selected another control.
+    if (document.activeElement === byId('help') || document.activeElement === document.body)
+      view.focus({ preventScroll: true })
   })
   manual.addEventListener('click', (event) => {
     if (event.target === manual) manual.close()
