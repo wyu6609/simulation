@@ -771,3 +771,31 @@ The mirror profile reports reflection totals over eight sampled frames at each o
 The Low/Safe touch panorama already evaluates its own expanded camera before a refresh. The apartment frame now defers the narrow shoreline visibility traversal until an actual crop or direct render needs it. Walking, reflection, shadow bake and other apartment visibility retain their existing behavior. No geometry, cache coverage, camera movement or quality preset changed.
 
 ABBA comparison on Chromium/SwiftShader, 8x CPU throttle, Low fixed buffer, 96 pan frames per orientation, blank embedded portfolio: mean narrow/all-visibility stage time fell from 0.745 to 0.530 ms (portrait) and 0.750 to 0.470 ms (landscape). Safe fell from 0.650 to 0.520 and 0.680 to 0.485 ms respectively. Submitted draws and triangles were identical. Four fixed-buffer RGB screenshots at +/-0.68 rad in both orientations had zero differing pixels. At 4x with the actual adaptive governor, Low visibility averaged 0.325 to 0.220 and 0.385 to 0.295 ms, but FPS was mixed (45.65 to 45.12 portrait, 54.48 to 52.96 landscape). These are host diagnostics; the reduced CPU task is reproducible, not an established sustained FPS gain. The tests exercise panorama reuse/refresh, crop fallback, direct rendering, and shadow bake.
+
+
+## Phase 53: share the fixed-seat and swivel geometry pass
+
+Generate the same two seated index buffers in one vertex/triangle traversal. Keep separate occlusion and facing tests, share the triangle normal and tolerance, and skip the zero-radius projected-normal calculation. No geometry detail, picker, shared attributes, angle ranges or standing/High rendering path changes. A paired Node workload compared the complete SHA-256 signatures of all six desk, hammock and PC chassis index arrays over 24 fresh seat constructions; all matched. The new reference-pass unit test also covers independent 16- and 32-bit index buffers.
+
+Production Chromium/SwiftShader ABBA-BAAB, 390 x 844 touch Low, four fresh contexts per revision and throttle: the median synchronous first-seat construction across all three batches (including angle range setup) was 46.4 to 30.35 ms at 4x CPU, and 93.6 to 73.6 ms at 8x. All 16 loads completed without page errors or GL errors. The improvement is one-time CPU work, not sustained FPS. Run `node scripts/seatIndexProfile.mjs /path/to/baseline` from the candidate checkout to repeat.
+
+
+### Overnight cumulative check: Phase 12 vs Phase 53
+
+One ABBA pass using the same current instrumentation against the Phase 12 checkout (`952d43c`) and Phase 53 candidate. Chromium/SwiftShader, 4x CPU throttle, Low fixed preset with the real adaptive governor, blank embedded portfolio, 48 measured + 12 warm-up frames per pose and orientation, same deterministic weather and pan routes. Arithmetic means of two runs per revision, not a physical-phone FPS prediction.
+
+| Workload | FPS before | FPS after | p95 ms before | p95 ms after |
+| --- | ---: | ---: | ---: | ---: |
+| Portrait seated pan | 44.52 | 42.42 | 34.4 | 37.1 |
+| Landscape seated pan | 51.26 | 55.23 | 24.25 | 26.0 |
+| Portrait B1 bay | 20.31 | 28.08 | 58.85 | 40.0 |
+| Landscape B1 bay | 24.10 | 31.99 | 43.6 | 34.15 |
+| Portrait B1 pan | 41.20 | 49.82 | 50.1 | 33.5 |
+| Landscape B1 pan | 23.13 | 33.45 | 48.75 | 34.45 |
+| Portrait close vehicle side pan | 16.43 | 28.44 | 88.25 | 51.3 |
+| Landscape close vehicle side pan | 13.83 | 24.47 | 88.35 | 50.8 |
+
+The landscape B1 comparison retained 110,740 mean drawing-buffer pixels while side-pan triangles decreased from 445,289 to 256,447. Portrait B1 pan and side pan rendered more pixels after optimization, not fewer. Portrait desk pan was slightly slower at 4x despite mean triangles dropping from 46,575 to 41,378; landscape improved but the p95 increased slightly. A separate 96-frame 8x desk-only diagnostic measured 32.00 to 33.50 FPS in portrait (mean pixels 197,137 to 209,532) and 38.16 to 40.67 in landscape (187,603 to 185,469), with the candidate CPU split instrumented. Because instrumentation differs, treat that second result as exploratory only. Remaining weakness: browser/room draw submission and embedded monitor composition on constrained phones. No claim of universal +10 FPS or physical K51/iOS process-crash resolution is made.
+
+
+A further exact player-part frustum experiment replaced per-mesh normalized clip-plane calculations with transformed world-space plane support tests. All visible part masks matched over 240 real seated poses. Median Node timing was approximately 10.42 to 3.33 ms over 8,400 complete passes (well below 0.01 ms per frame saved even before considering browser overhead). Not adopted: the additional custom mathematics did not offer a meaningful end-to-end benefit.

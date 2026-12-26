@@ -23,47 +23,53 @@ function hidden(x, y, z, eye, screen) {
   return 0
 }
 
-function seatedGeometry(full, eye, screen, radius = 0) {
-  const { position } = full.attributes
-  const p = position.array, ids = full.index.array
-  const occluded = new Uint8Array(position.count)
-  // Bound the entire swivel circle by its four corners. Projection onto
-  // either opaque plane preserves convexity, so a vertex hidden by the
-  // same plane from every corner is hidden from every real seated eye.
-  const eyes = radius ? [-radius,radius].flatMap(dx=>[-radius,radius].map(dz=>
-    new Vector3(eye.x+dx,eye.y,eye.z+dz))) : [eye]
-  for (let i = 0; i < position.count; i++) {
-    let mask = 3
-    for (const sample of eyes) {
-      mask &= hidden(p[i*3],p[i*3+1],p[i*3+2],sample,screen)
-      if (!mask) break
+// The fixed eye and full swivel circle share source vertices and triangle
+// normals. Keep their occlusion masks and face tests independent, but
+// calculate the cross product and length only once when either needs it.
+export function seatedPair(full, eye, axis, screen, radius) {
+  const {position}=full.attributes
+  const p=position.array, ids=full.index.array
+  const occluded=new Uint8Array(position.count)
+  // The four corners conservatively bound the entire swivel circle.
+  const eyes=[-radius,radius].flatMap(dx=>[-radius,radius].map(dz=>
+    new Vector3(axis.x+dx,axis.y,axis.z+dz)))
+  for(let i=0;i<position.count;i++){
+    const x=p[i*3],y=p[i*3+1],z=p[i*3+2]
+    let mask=3
+    for(const sample of eyes){
+      mask&=hidden(x,y,z,sample,screen)
+      if(!mask)break
     }
-    occluded[i] = mask
+    occluded[i]=hidden(x,y,z,eye,screen)|(mask<<2)
   }
-  const a = new Vector3(), b = new Vector3(), c = new Vector3()
-  const kept = new ids.constructor(ids.length)
-  let count = 0
-  for (let i = 0; i < ids.length; i += 3) {
-    const x = ids[i], y = ids[i+1], z = ids[i+2]
-    if (occluded[x] & occluded[y] & occluded[z]) continue
-    a.fromArray(p, 3*x)
-    b.fromArray(p, 3*y).sub(a)
-    c.fromArray(p, 3*z).sub(a)
-    // Keep grazing faces within a tenth of a millimetre of edge-on.
-    const normal = b.cross(c)
-    // The worst facing over a horizontal circle is its centre dot
-    // product minus the projected normal length times the radius.
-    if (normal.dot(a.sub(eye)) > radius*Math.hypot(normal.x,normal.z) + .0001 * normal.length()) continue
-    kept[count++] = x
-    kept[count++] = y
-    kept[count++] = z
+  const a=new Vector3(),b=new Vector3(),c=new Vector3()
+  const still=new ids.constructor(ids.length),swivel=new ids.constructor(ids.length)
+  let stillCount=0,swivelCount=0
+  for(let i=0;i<ids.length;i+=3){
+    const x=ids[i],y=ids[i+1],z=ids[i+2]
+    const mask=occluded[x]&occluded[y]&occluded[z]
+    const fixedVisible=!(mask&3),circleVisible=!(mask&12)
+    if(!fixedVisible&&!circleVisible)continue
+    a.fromArray(p,3*x)
+    b.fromArray(p,3*y).sub(a)
+    c.fromArray(p,3*z).sub(a)
+    const normal=b.cross(c), tolerance=.0001*normal.length()
+    if(fixedVisible && !(normal.x*(a.x-eye.x)+normal.y*(a.y-eye.y)+normal.z*(a.z-eye.z)>tolerance)){
+      still[stillCount++]=x;still[stillCount++]=y;still[stillCount++]=z
+    }
+    if(circleVisible && !(normal.x*(a.x-axis.x)+normal.y*(a.y-axis.y)+normal.z*(a.z-axis.z)>radius*Math.hypot(normal.x,normal.z)+tolerance)){
+      swivel[swivelCount++]=x;swivel[swivelCount++]=y;swivel[swivelCount++]=z
+    }
   }
-  const seated = new BufferGeometry()
-  for (const [name, attribute] of Object.entries(full.attributes)) seated.setAttribute(name, attribute)
-  seated.boundingBox = full.boundingBox
-  seated.boundingSphere = full.boundingSphere
-  seated.setIndex(new BufferAttribute(kept.slice(0, count), 1))
-  return seated
+  function geometry(indices,count){
+    const seated=new BufferGeometry()
+    for(const [name,attribute] of Object.entries(full.attributes))seated.setAttribute(name,attribute)
+    seated.boundingBox=full.boundingBox
+    seated.boundingSphere=full.boundingSphere
+    seated.setIndex(new BufferAttribute(indices.slice(0,count),1))
+    return seated
+  }
+  return [geometry(still,stillCount),geometry(swivel,swivelCount)]
 }
 
 export function createSeatedDesk(desk, ranges, deskAngle) {
@@ -91,10 +97,11 @@ export function createSeatedDesk(desk, ranges, deskAngle) {
       if (!batch.seated) {
         // Sort the shorter index by angle so narrow phone views can
         // trim both sides of the desk without introducing extra draws.
-        batch.seated = seatedGeometry(full, eye, screen)
+        const [fixed, swivel] = seatedPair(full,eye,axis,screen,seatedEyeOffset)
+        batch.seated = fixed
+        batch.swivel = swivel
         const block = mesh.name==='Gaming PC' ? 96 : 6
         ranges.set(batch.seated, staticRanges(batch.seated, deskAngle, block))
-        batch.swivel = seatedGeometry(full,axis,screen,seatedEyeOffset)
         ranges.set(batch.swivel,staticRanges(batch.swivel,deskAngle,block))
         registerVariants(mesh,full,batch.seated,batch.swivel)
       }
