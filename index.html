@@ -135,6 +135,19 @@
         <button id="help" type="button" aria-controls="manual" aria-label="Controls and settings">?</button>
       </div>
       <p id="fullscreenHint" role="status"></p>
+      <dialog id="intro" aria-labelledby="introTitle" aria-describedby="introDescription">
+        <form method="dialog">
+          <h2 id="introTitle">Welcome to Daydream Sim</h2>
+          <p id="introDescription">Explore a 3D apartment overlooking the Hudson and the garage below.</p>
+          <div class="intro-guide">
+            <strong>Best experience</strong>
+            <p>Use an up-to-date browser with WebGL 2 and hardware acceleration. Older phones and tablets may perform better in Safe Mode.</p>
+          </div>
+          <button type="submit" class="intro-primary" value="auto" autofocus>Start in Auto</button>
+          <button type="submit" class="intro-secondary" value="ultra-low">Start in Safe Mode</button>
+          <p class="intro-note">Change graphics anytime in the [?] controls.</p>
+        </form>
+      </dialog>
       <dialog id="manual" aria-labelledby="help-title">
         <form method="dialog">
           <div class="row">

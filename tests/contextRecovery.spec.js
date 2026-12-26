@@ -4,6 +4,7 @@ test.use({ viewport:{ width:390, height:844 }, hasTouch:true, isMobile:true, red
 
 test('a browser with WebGL 2 but no usable context gets graphics guidance', async ({ page, baseURL }) => {
   await page.addInitScript(() => {
+    localStorage.setItem('simulation:intro:v1','seen')
     const get = HTMLCanvasElement.prototype.getContext
     HTMLCanvasElement.prototype.getContext = function (type,...args) {
       return type==='webgl2' ? null : get.call(this,type,...args)
@@ -16,6 +17,7 @@ test('a browser with WebGL 2 but no usable context gets graphics guidance', asyn
 
 test('unrelated startup errors report the failed stage without blaming WebGL', async ({ page, baseURL }) => {
   await page.addInitScript(() => {
+    localStorage.setItem('simulation:intro:v1','seen')
     const match = window.matchMedia.bind(window)
     window.matchMedia = query => {
       if (query==='(any-pointer: coarse)') throw Error('Simulated device detection failure')

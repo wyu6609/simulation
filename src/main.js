@@ -1,6 +1,7 @@
 import { createApartmentFrame, createEnvironment } from './apartmentFrame.js'
 import { createSkyline, prepareSkyline } from './skyline.js'
 import { watchContext } from './contextRecovery.js'
+import { introChoice } from './intro.js'
 import { loading } from './loading.js'
 import { createGarage } from './garage.js'
 import { loadSurfaces } from './surfaceMaps.js'
@@ -48,6 +49,7 @@ async function start() {
   // Capture the first gesture even while the display textures are loading.
   loading.step('Starting the apartment', 5)
   const sound = createSound()
+  const initialGraphics = await introChoice()
   const touch = window.matchMedia('(any-pointer: coarse)').matches
   let renderer
   try {
@@ -145,7 +147,7 @@ async function start() {
   })
   const probe = apartmentProbe(scene,renderer,fixtures)
   const effects = roomEffects(renderer, touch)
-  const quality = qualityMenu(renderer,scene,touch,effects.configure,exterior)
+  const quality = qualityMenu(renderer,scene,touch,effects.configure,exterior,initialGraphics)
   // Three includes the shadow filter in program keys even on unlit
   // materials. Queue these links only after the initial tier is known.
   const primed = !directGarage && primeWaterfront(renderer,camera,outdoorScene)

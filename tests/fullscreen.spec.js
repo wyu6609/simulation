@@ -3,6 +3,7 @@ import { test, expect } from '@playwright/test'
 test.use({ reducedMotion: 'reduce' })
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(()=>localStorage.setItem('simulation:intro:v1','seen'))
   if (!process.env.SIMULATION_URL) {
     await page.route('https://api.open-meteo.com/**', (route) =>
       route.fulfill({ json: { current: { weather_code: 63, temperature_2m: 56, cloud_cover: 100 } } }),

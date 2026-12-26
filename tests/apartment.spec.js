@@ -18,6 +18,7 @@ test.beforeEach(async ({ page, context }) => {
   // Record the cursor click even when a slow renderer finishes the
   // intro before the test can inspect the first frame.
   await page.addInitScript(() => {
+    localStorage.setItem("simulation:intro:v1","seen")
     window.cursorClicks = 0
     document.addEventListener('animationstart', event => {
       if (event.target.id === 'screenCursor' && event.animationName === 'click-flash') window.cursorClicks++

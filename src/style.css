@@ -922,3 +922,41 @@ input[type='checkbox'] {
 @media (max-width: 360px), (min-width: 560px) and (max-width: 740px) and (max-height: 500px) {
   #quality { width: 100%; padding-inline: 5px; letter-spacing: -0.025em; }
 }
+
+/* First-visit setup is deliberately lightweight and appears before the GPU
+   is initialized. Never blur or animate the loading backdrop. */
+#intro {
+  max-width: min(92vw, 420px);
+  max-height: min(92vh, 580px);
+  max-height: min(92dvh, 580px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+#intro::backdrop { background: #171327; backdrop-filter: none; }
+#intro form { display: flex; flex-direction: column; gap: 14px; }
+#intro h2 { line-height: 1.25; }
+#intro p { font-size: 13px; line-height: 1.55; }
+#intro .intro-guide {
+  padding: 12px;
+  background: #332943;
+  border: 1px solid #fff2d230;
+  border-radius: 5px;
+}
+#intro .intro-guide strong { color: var(--sun); }
+#intro .intro-guide p { margin-top: 6px; }
+#intro button {
+  min-height: 44px;
+  padding: 9px 14px;
+  border: 1px solid #fff2d250;
+  border-radius: 5px;
+  font-weight: 700;
+}
+#intro .intro-primary { background: var(--sun); color: var(--ink); }
+#intro .intro-secondary:hover { background: #382f49; }
+#intro .intro-note { color: #c4bdd7; font-size: 12px; text-align: center; }
+@media (max-height: 450px) and (min-width: 540px) {
+  #intro { max-width: min(90vw, 520px); }
+  #intro form { gap: 8px; }
+  #intro .intro-guide { padding: 8px; }
+}

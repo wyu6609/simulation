@@ -41,7 +41,7 @@ export function crowdQuality(exterior) {
   }
 }
 
-export function qualityMenu(renderer,scene,touch,configure,exterior) {
+export function qualityMenu(renderer,scene,touch,configure,exterior,initialGraphics) {
   const crowd = crowdQuality(exterior)
   const room = touch ? mobileRoom(scene) : null
   const select = document.querySelector('#quality')
@@ -63,7 +63,7 @@ export function qualityMenu(renderer,scene,touch,configure,exterior) {
     previous = localStorage.getItem('simulation:beforeSafe')
   } catch {}
   if (!levels.includes(previous) || previous==='ultra-low' || levels.indexOf(previous)>maximum) previous = 'auto'
-  const setting = new URLSearchParams(location.search).get('quality') || saved
+  const setting = new URLSearchParams(location.search).get('quality') || initialGraphics || saved
   select.value = levels.includes(setting) ? levels[Math.min(maximum,levels.indexOf(setting))] : 'auto'
   const sun = scene.children.find(o => o.isDirectionalLight && o.castShadow)
   const weather = scene.getObjectByName('Window weather')
