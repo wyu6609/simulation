@@ -1,5 +1,46 @@
 # Walking and first-use performance
 
+## Phase 22: seated opaque PC chassis
+
+The exact conservative seated subset now includes the opaque PC chassis. The same source attributes, glass, fans, interaction surfaces, original walking geometry and secondary camera geometry are retained. In five seated views the combined opaque geometry fixture submits 34,290 instead of 77,376 triangles (56% fewer); nearest intersections remain identical across 14 sampled poses. A 96-triangle angular block balances CPU range checks and fine-grained trimming.
+
+Repeat 72-frame adaptive Low diagnostics, same 4× CPU throttle and software rendering as Phase 21:
+
+| Pan | Phase 20 FPS | Phase 22 FPS | p95 (ms) | Mean triangles |
+| --- | ---: | ---: | ---: | ---: |
+| Portrait | 22.60 | 24.04 | 131.9 → 89.5 | 47,384 → 42,723 |
+| Landscape | 28.02 | 28.53 | 87.1 → 74.8 | 33,106 → 33,609 |
+
+Portrait mean frame CPU time fell from 8.18 to 7.27 ms; landscape was essentially unchanged (5.48 to 5.59 ms). Adaptive portrait buffers averaged 117,635 versus 115,337 pixels; landscape buffers stayed at 110,740. The earlier 18-triangle block candidate had mixed results and was not retained. Rendering timings vary by run, scene animation, and governor behavior; no device-specific FPS improvement is established.
+
+## Phase 21: adaptive workload measurement
+
+The deterministic rapid-pan stress runner can now feed the previous real wall-clock callback interval into the governor rather than injecting a fixed 55 ms sample. It signals active panning, retains the same three-sweep camera route, reports the mean/minimum/maximum render-buffer pixels, tier, pressure-relief frames and mean resolution scale. The fixed mode remains unchanged. A browser-free regression verifies the preceding wall interval reaches the governor and that panning stays marked active throughout the sample.
+
+The following isolated run compares Phase 12 (`952d43c`) and Phase 20 (`127b4bf`) with 4× Chromium CPU throttling, SwiftShader, 48 measured + 12 warm-up frames per pose, Low pinned, fixed forecast, a local portfolio replay and adaptive resolution enabled:
+
+| View | Phase 12 FPS | Phase 20 FPS | Phase 12 p95 (ms) | Phase 20 p95 (ms) | Mean pixels (12 → 20) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Portrait desk | 21.48 | 24.64 | 66.2 | 61.4 | 212,442 → 220,821 |
+| Portrait deskPan | 23.44 | 22.33 | 93.1 | 95.0 | 122,806 → 124,530 |
+| Portrait bay | 9.08 | 12.96 | 141.2 | 96.9 | 110,740 → 82,290 |
+| Portrait bayPan | 19.50 | 24.25 | 109.1 | 90.5 | 110,740 → 82,290 |
+| Portrait sidePan | 7.10 | 9.57 | 217.6 | 174.3 | 110,740 → 82,290 |
+| Landscape desk | 22.93 | 20.75 | 69.3 | 74.0 | 110,740 → 110,740 |
+| Landscape deskPan | 27.31 | 28.07 | 75.0 | 66.1 | 110,740 → 110,740 |
+| Landscape bay | 11.26 | 13.92 | 110.5 | 81.2 | 110,740 → 82,290 |
+| Landscape bayPan | 10.50 | 13.38 | 117.2 | 89.0 | 110,740 → 82,290 |
+| Landscape sidePan | 5.53 | 8.06 | 238.3 | 157.8 | 110,740 → 82,290 |
+
+B1 reaches 50% pixel scale in the candidate, compared with 58% before (82,290 vs 110,740 mean pixels, about 26% less pixel area). The portrait bay pan improves 24% and the landscape bay pan improves 27%; the landscape close-side pan improves 46%. These single-sample software-rendered diagnostics demonstrate reduced workload but do not establish mobile hardware FPS. Seated desk results remain mixed. The earlier fixed-pixel comparison omits the adaptive reduction entirely. More aggressive work on the seated view follows.
+
+Repeat with the same Chrome executable and fixture in both checkouts:
+
+```sh
+PROFILE_STRESS=1 PROFILE_ADAPTIVE=1 PROFILE_QUALITY=low PROFILE_CPU=4 \
+  PROFILE_FRAMES=48 PROFILE_SITE=/path/to/portfolio-fixture node scripts/profile.mjs /path/to/checkout
+```
+
 ## Phases 13-20: skyline, garage and slower mobile devices
 
 - **13:** Lower tiers share the original packed vertex attributes and keep a render-only simplified element buffer for eligible rigid vehicle surfaces. Preserve exact picking, paint boundaries and open-panel detail. Pressure also bounds the seated panorama and simplifies distant facade shading.

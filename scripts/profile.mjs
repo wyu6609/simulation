@@ -10,6 +10,8 @@ const stress = process.env.PROFILE_STRESS==='1'
 // Fixed pixel buffer and a synthetic 55 ms governor signal isolate
 // geometry/relief from dynamic-resolution changes in the Phase 12 A/B.
 const phase12 = stress && process.env.PROFILE_PHASE12==='1'
+const adaptive = stress && process.env.PROFILE_ADAPTIVE==='1'
+if (phase12 && adaptive) throw Error('PROFILE_PHASE12 and PROFILE_ADAPTIVE are mutually exclusive')
 const reloads = Number(process.env.PROFILE_RELOADS || 0)
 const realtime = process.env.PROFILE_REALTIME==='1'
 const walking = process.env.PROFILE_WALK==='1'
@@ -74,6 +76,12 @@ const server = await createServer({
             const companionGeometry =`)
       }
       if (realtime) return instrumentWalk(code.replace('createCats(scene, Math.random,', 'createCats(scene, () => 0.35,'),gpu)
+      if (adaptive) {
+        const start=code.indexOf('  function draw(now)')
+        const end=code.indexOf('  draw(performance.now())',start)
+        if (start<0 || end<0) throw Error('Adaptive profiler could not instrument draw')
+        code=code.slice(0,start)+code.slice(start,end).replaceAll('game.interacting','(game.interacting || window.measure?.panning)')+code.slice(end)
+      }
       return code
         // Scene construction allocates UUIDs. Seed roaming independently
         // so adding a mesh cannot change which route Loki takes.
@@ -87,6 +95,8 @@ const server = await createServer({
         let now = performance.now()
         window.measure = {
           boot: {ms: Math.round(now), ...renderer.info.memory},
+          panning: false, get scale() { return resolution.quality },
+          get tier() { return quality.tier }, get constrained() { return budget.constrained },
           game, scene, renderer, fridge:refrigerator, basement: typeof garage === 'undefined' ? null : garage,
           effects: typeof effects === 'undefined' ? null : effects, Object3D: THREE.Object3D,
           outside: typeof outdoorScene === 'undefined' ? null : outdoorScene,

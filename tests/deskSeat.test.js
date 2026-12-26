@@ -176,3 +176,47 @@ test('chair swivel keeps conservative desk indices without changing any visible 
   disposeRooms(scene)
   assert.ok(disposed.every(mock=>mock.callCount()===1))
 })
+
+test('seated PC chassis drops only invisible opaque faces; walking and secondary views retain full geometry',t=>{
+  const {camera,scene,view,batches,apply}=workstation(t)
+  const chassis=scene.getObjectByName('Gaming PC')
+  assert.ok(chassis)
+  const full=chassis.geometry, ray=new T.Raycaster()
+  const group=[...batches,chassis]
+  let reduced=0, visible=0, compared=0
+  const sample=()=>{
+    const hits=[]
+    for(const x of [-.95,-.65,-.35,0,.35,.65,.95]) for(const y of [-.9,-.45,0,.45,.9]) {
+      ray.setFromCamera(new T.Vector2(x,y),camera)
+      hits.push(Math.min(Infinity,...group.map(mesh=>ray.intersectObject(mesh,false)[0]?.distance??Infinity)))
+    }
+    return hits
+  }
+  const ey=camera.position.y
+  for(const aspect of [390/844,844/390]) for(const angle of [-1.4,-.85,-.45,0,.45,.85,1.4]){
+    camera.position.set(deskChair.x-seatedEyeOffset*Math.sin(angle),ey,deskChair.z-seatedEyeOffset*Math.cos(angle))
+    camera.rotation.set(-.2,angle,0,'YXZ')
+    view(1,aspect)
+    const exact=sample(), count=full.drawRange.count
+    view(0,aspect)
+    const g=chassis.geometry
+    assert.equal(g.attributes.position,full.attributes.position)
+    assert.ok(g.index.count<full.index.count)
+    if(chassis.visible && count>0) {
+      visible+=count
+      reduced+=g.drawRange.count
+      compared++
+    }
+    assert.deepEqual(sample(),exact)
+    apply(camera,true)
+    assert.equal(chassis.geometry,full)
+    apply(camera,false,true)
+    assert.equal(chassis.geometry,full)
+  }
+  assert.ok(compared>0)
+  assert.ok(reduced<visible)
+  console.log(JSON.stringify({fullTriangles:full.index.count/3,visibleTriangles:visible/3,reducedTriangles:reduced/3,poses:compared}))
+  camera.position.x+=.01
+  apply(camera)
+  assert.equal(chassis.geometry,full)
+})

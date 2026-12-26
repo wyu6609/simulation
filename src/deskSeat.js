@@ -69,8 +69,10 @@ function seatedGeometry(full, eye, screen, radius = 0) {
 export function createSeatedDesk(desk, ranges, deskAngle) {
   const screen = desk.screen.getWorldPosition(new Vector3())
   const eye = new Vector3(deskChair.x, screen.y + .115, deskChair.z - seatedEyeOffset)
+  // The opaque PC chassis is baked in the same world coordinates. Its
+  // separately rendered glass, fans and click target are not eligible.
   const batches = desk.solids.filter(mesh => mesh.material.side === FrontSide &&
-    (mesh.name === 'Desk' || mesh.name === 'Desk hammocks'))
+    (mesh.name === 'Desk' || mesh.name === 'Desk hammocks' || mesh.name === 'Gaming PC'))
     .map(mesh => ({ mesh, full: mesh.geometry }))
   const axis = new Vector3(deskChair.x,eye.y,deskChair.z)
   let active = 0
@@ -90,9 +92,10 @@ export function createSeatedDesk(desk, ranges, deskAngle) {
         // Sort the shorter index by angle so narrow phone views can
         // trim both sides of the desk without introducing extra draws.
         batch.seated = seatedGeometry(full, eye, screen)
-        ranges.set(batch.seated, staticRanges(batch.seated, deskAngle, 6))
+        const block = mesh.name==='Gaming PC' ? 96 : 6
+        ranges.set(batch.seated, staticRanges(batch.seated, deskAngle, block))
         batch.swivel = seatedGeometry(full,axis,screen,seatedEyeOffset)
-        ranges.set(batch.swivel,staticRanges(batch.swivel,deskAngle,6))
+        ranges.set(batch.swivel,staticRanges(batch.swivel,deskAngle,block))
         registerVariants(mesh,full,batch.seated,batch.swivel)
       }
       mesh.geometry = use===1 ? batch.seated : use===2 ? batch.swivel : full
