@@ -134,6 +134,10 @@ export function waterfrontVisible(eye, bounds, frustum) {
   return !belowDesk(eye,clipped,frustum)
 }
 
+// Use the solid hall-side jamb, not the sliding door panel. The hands
+// can reach the keys behind this jamb while the face is fully hidden.
+const jamb = opening(bathroomDoorX - .06, 5.46, 6.52)
+
 // Bound the seated rig including the typing hands, head turn and loose hair.
 const seat = new THREE.Box3(new THREE.Vector3(-0.36, -0.64, -0.29), new THREE.Vector3(0.36, 0.84, 0.76))
 seat.translate(islandSeat)
@@ -265,6 +269,33 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const reach = new THREE.Vector3(1.2, 1.6, 1.2)
   const trays = scene.getObjectByName('Litter trays')
   const companion = scene.getObjectByName('Companion')
+  // The vanity sees the keyboard through a narrow doorway. A glimpse
+  // of the hands should not submit the entire seated figure. Test the
+  // live pose after matrix propagation and before the renderer walks it.
+  // As with desk details, the next camera restores the temporary mask.
+  let maskPose = false, parts
+  const limb = new THREE.Sphere()
+  function afterPose() {
+    if (!maskPose || !companion.children.length) return
+    const dx = eye.x - (bathroomDoorX - .06)
+    if (dx <= .1) return
+    const low = eye.z - jamb.min.z, high = eye.z - jamb.max.z
+    const l = Math.sqrt(dx*dx + low*low), h = Math.sqrt(dx*dx + high*high)
+    // Hair follows two bones, so its undeformed sphere is insufficient.
+    parts ??= companion.getObjectsByProperty('isMesh', true)
+    for (let i = 0; i < parts.length; i++) {
+      const mesh = parts[i]
+      if (!mesh.visible || mesh.isSkinnedMesh) continue
+      const g = mesh.geometry
+      if (!g.boundingSphere) g.computeBoundingSphere()
+      limb.copy(g.boundingSphere).applyMatrix4(mesh.matrixWorld)
+      const x = limb.center.x - eye.x, z = (limb.center.z - eye.z) * dx
+      const r = limb.radius + .01 // expression and finger morphs
+      if (z - x * low >= -r * l && z - x * high <= r * h) continue
+      mesh.visible = false
+      hidden.push(mesh)
+    }
+  }
   const frustum = new THREE.Frustum()
   const shoreFrustum = new THREE.Frustum()
   const shoreView = new THREE.Matrix4(), shoreEye = new THREE.Vector3()
@@ -380,7 +411,9 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
         else mesh.visible = false
       }
     }
-    if (companion) companion.visible = lounge && loungeView(seat)
+    if (companion) companion.visible = lounge && loungeView(seat) &&
+      (!reflected || baking || throughOpening(eye, seat, jamb))
+    maskPose = reflected && !baking && companion?.visible
     exterior.visible = (lounge || inBedroom) && frustum.intersectsBox(glass) &&
       (inBedroom || throughDoors(loungeWindow)) &&
       (reflected || windowInSight(eye,frustum,inBedroom,throughBedroom))
@@ -409,5 +442,5 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   }
   const blockers = [structure, ...structure.children, ...desk.solids]
   if (desk.cushion) blockers.push(desk.base, desk.cushion)
-  return { apply, blockers }
+  return { apply, blockers, afterPose }
 }

@@ -21,7 +21,7 @@ function restore(packet) {
 // early turn, unsupported browser or blocked worker uses the local sculpt.
 export function prepareCompanionGeometry() {
   if (typeof Worker === 'undefined') return null
-  let worker, packet
+  let worker, packet, driver, driverTaken = false, companionTaken = false
   function stop() {
     if (!worker) return
     worker.onmessage = worker.onerror = worker.onmessageerror = null
@@ -34,8 +34,13 @@ export function prepareCompanionGeometry() {
     return null
   }
   worker.onmessage = event => {
-    packet = event.data
-    stop()
+    if (event.data.driver) {
+      if (!driverTaken) driver = event.data
+      stop()
+    } else {
+      packet = event.data
+      if (driverTaken) stop()
+    }
   }
   worker.onerror = event => {
     event.preventDefault()
@@ -44,13 +49,24 @@ export function prepareCompanionGeometry() {
   worker.onmessageerror = stop
   function dispose() {
     stop()
-    packet = null
+    driver = packet = null
   }
   return {
+    get ready() { return !!packet },
     take() {
+      if (companionTaken) return null
+      companionTaken = true
       const result = packet
-      dispose()
+      packet = null
+      if (!result) stop()
       return result && { head:restore(result.head), body:restore(result.body) }
+    },
+    takeDriver() {
+      driverTaken = true
+      if (packet) stop()
+      const result = driver
+      driver = null
+      return result && { surfaces:restore(result.driver), closed:result.closed }
     },
     dispose,
   }

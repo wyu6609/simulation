@@ -1,3 +1,4 @@
+import { useDisplayMirrors } from './mirrorOutput.js'
 import { Mesh, MeshBasicMaterial, Scene, WebGLRenderTarget } from 'three'
 
 const scratchTarget = () => new WebGLRenderTarget(1,1,{depthBuffer:false})
@@ -39,16 +40,7 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
     }
   }
 
-  function* jobs() {
-    yield fridge.prepare
-    // First walk takes priority over the hidden faces. Otherwise a fast
-    // turn into the kitchen can still force shader linking on an input frame.
-    const offscreen = quality.tier >= 2
-    for (const name of ['Apartment','Refrigerator','Player','Loki','Snowball',
-      'Vanity mirror','Medicine cabinet','Tub slider','Laundry closet','PC chassis']) {
-      const root = room.getObjectByName(name)
-      if (root) yield () => compile(root, room, offscreen)
-    }
+  function* kitchen(offscreen) {
     // A first sighting can finish an actor between slices. Its iterator
     // then exits without submitting the same geometry a second time.
     for (const build of [options.prepareFace,options.prepareCompanion]) {
@@ -59,6 +51,27 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
     // the first walk's geometry while those programs finish linking.
     const companion = room.getObjectByName('Companion')
     if (companion) yield () => compile(companion, room, offscreen)
+  }
+
+  function* jobs() {
+    yield fridge.prepare
+    // First walk takes priority over the hidden faces. Otherwise a fast
+    // turn into the kitchen can still force shader linking on an input frame.
+    const offscreen = quality.tier >= 2
+    for (const name of ['Apartment','Refrigerator']) {
+      const root = room.getObjectByName(name)
+      if (root) yield () => compile(root, room, offscreen)
+    }
+    // Use already-transferred surfaces to cover the first kitchen turn.
+    // Never start a local sculpt early if the worker is still running.
+    const early = options.touch && quality.tier === 0 && options.companionReady?.()
+    if (early) yield* kitchen(offscreen)
+    for (const name of ['Player','Loki','Snowball',
+      'Vanity mirror','Medicine cabinet','Tub slider','Laundry closet','PC chassis']) {
+      const root = room.getObjectByName(name)
+      if (root) yield () => compile(root, room, offscreen)
+    }
+    if (!early) yield* kitchen(offscreen)
     if (!offscreen) {
       for (const name of ['Companion','Refrigerator','Apartment']) {
         const root = room.getObjectByName(name)
@@ -73,7 +86,7 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
     if (!options.primed) {
       for (const root of river.getObjectByName('Hudson').children) yield () => compile(root, river, true)
     }
-    if (!offscreen) {
+    if (!offscreen && !useDisplayMirrors(options.touch,quality.tier,renderer)) {
       // The vanity has the same mapped glass shader the cabinet will
       // need once it has a live image. Keep the cabinet target lazy.
       for (const name of [...actors,'Apartment','Refrigerator','Vanity mirror','Medicine cabinet',

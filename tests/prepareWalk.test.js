@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Group, Scene, Mesh, BoxGeometry } from 'three'
+import { Group, Scene, Mesh, BoxGeometry, SRGBColorSpace } from 'three'
 import { prepareWalk, primeWaterfront } from '../src/prepareWalk.js'
 
 function fixture(tier, options, parallel = false) {
@@ -179,4 +179,30 @@ test('idle binding discovery only visits linked shaders and skips retired handle
     job({timeRemaining:()=>0})
   }
   assert.deepEqual(visited,['linked'])
+})
+
+test('touch Safe Mode shares display programs and only prioritizes a ready worker packet', t => {
+  let next
+  t.mock.method(globalThis,'setTimeout',fn=>{next=fn;return fn})
+  for (const ready of [true,false]) {
+    const {warm,calls,renderer,room} = fixture(0,{
+      touch:true, companionReady:()=>ready, prepareCompanion(){calls.push('assemble')},
+    })
+    renderer.outputColorSpace = SRGBColorSpace
+    for (const name of ['Apartment','Player','Companion']) {
+      const root = new Group()
+      root.name = name
+      room.add(root)
+    }
+    warm.schedule()
+    while (next) {
+      const job = next
+      next = null
+      job({timeRemaining:()=>0})
+    }
+    const first = [['Apartment',false],['Refrigerator',false]]
+    const actor = ['assemble',['Companion',false]]
+    const rest = [['Player',false],['Vanity mirror',false]]
+    assert.deepEqual(calls,['stock',...first,...(ready ? [...actor,...rest] : [...rest,...actor]),['Bay',true]])
+  }
 })

@@ -85,6 +85,7 @@ function runRoute() {
     lastY=y
   }
   const samples = []
+  let programs=m.renderer.info.programs.length
   let index=0, start, last, held, arrival
   return new Promise((resolve,reject)=>{
     function finish(err) {
@@ -104,6 +105,7 @@ function runRoute() {
         }
         const n=frames.length, ms=sum('dt')
         return {n,ms:round(ms),fps:round(1000*n/ms),p95:p95('dt'),cpuP95:p95('cpu'),
+          max:round(Math.max(...values('dt'))),programs:sum('programs'),maxPrograms:Math.max(...values('programs')),
           gpuP95:p95('gpu'),long:frames.filter(f=>f.dt>=50).length,
           calls:round(sum('calls')/n),triangles:Math.round(sum('triangles')/n),
           minScale:Math.min(...values('scale')),relief:sum('relief'),tier:frames.at(-1).tier}
@@ -115,10 +117,12 @@ function runRoute() {
     m.onFrame=(now,cpu,gpu,scale,relief,tier)=>{
       const [name,x,z,yaw,pitch,dwell=0] = path[index]
       if (now-start>7000) return finish(new Error('Blocked at '+name+' '+JSON.stringify(player)))
+      const active=m.renderer.info.programs.length
       if (last!=null) {
         const {calls,triangles}=m.renderer.info.render
-        samples.push({i:index,dt:now-last,cpu,gpu,calls,triangles,scale,relief:+relief,tier})
+        samples.push({i:index,dt:now-last,cpu,gpu,calls,triangles,scale,relief:+relief,tier,programs:active-programs})
       }
+      programs=active
       last=now
       start ??= now
       const dx=x-player.x, dz=z-player.z, distance=Math.hypot(dx,dz)

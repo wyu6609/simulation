@@ -1,6 +1,26 @@
 # Walking and first-use performance
 
-## Phase 7 real-time mobile route
+## Phase 8 first-use stalls
+
+The first turn away from the fridge briefly exposes the vanity. In an instrumented Chrome trace at 24× CPU slowdown, a single reflection added 15 shader programs in that frame. On touch devices at tier 0 the vanity and cabinet now share the direct room's sRGB programs. Three r180 selects its display pipeline using the render target flag in `mirrorOutput.js`. Recheck this when upgrading Three. ACES runs before the mirror tint, so highlights in the glass can differ slightly. Higher tiers keep the linear reflection path.
+
+Run `PROFILE_GUARD=1 PROFILE_QUALITY=ultra-low npm run profile` against each revision. These are fixed phone views in Chromium compared with `fe61332`. The vanity count includes the reflected view. The shader limit applies after both mirrors and includes programs linked at idle.
+
+| Work | Phase 7 | Phase 8 |
+| --- | ---: | ---: |
+| Open fridge triangles | 37,610 | 36,098 |
+| Vanity calls | 81 | 71 |
+| Vanity triangles | 102,565 | 89,241 |
+| Programs retained after returning from B1 | 100 | 66 |
+| Textures retained after returning from B1 | 60 | 58 |
+
+- The reflection checks each rigid part of the seated typist against the bathroom doorway after posing. Skinned hair keeps its full extent. The main camera restores visibility.
+- The existing geometry worker sends the kitchen model first and the reflected player head separately. A fast first sighting or a blocked worker still uses the synchronous path. Idle work prioritizes the kitchen on touch tier 0 only if its geometry has arrived.
+- Refrigerator batches share vertices and omit hidden jar and bottle surfaces. The shelf and door bounds are checked against the geometry in tests. The controls and collision volumes stay unchanged.
+- The tier 0 window cache can spend more of the existing 200,000-pixel allowance on vertical margins during landscape turns. It checks projected corners before reuse. Stationary pixel density and weather timing are unchanged.
+- The Vite entry grows by 1.44 kB compressed. The worker grows by about 2.25 kB compressed. The garage remains on demand.
+
+## Real-time mobile route
 
 ```sh
 PROFILE_REALTIME=1 PROFILE_CPU=12 PROFILE_GPU=1 PROFILE_QUALITY=ultra-low node scripts/profile.mjs . candidate
@@ -8,7 +28,7 @@ PROFILE_REALTIME=1 PROFILE_CPU=12 PROFILE_GPU=1 PROFILE_QUALITY=ultra-low node s
 
 Run this revision of the profiler against each checkout by replacing `.` with its path. Chrome runs the original animation loop, including adaptive resolution and frame budgeting. Only the weather clock is fixed. The test throttles the CPU before loading, waits 900 ms at the desk, stands, then drives the joystick and look controls. It opens the refrigerator, checks that walking away closes it and continues past the window to the bathroom mirror. E returns to the desk for the second lap. Chrome uses the host GPU. Test on hardware before drawing conclusions about a particular phone.
 
-Each JSON record includes a lap and per-leg breakdown. Compare FPS using total frames divided by total elapsed seconds. Here `p95` measures intervals between completed draw callbacks. `cpuP95` includes render submission and any synchronous driver waits. `gpuP95` uses sparse asynchronous results that can arrive on a later leg. `readyMs` ends at animation loop setup, before the stand and walk. The real-time and fixed-step methods use different time bases, so their FPS numbers should be compared only within the same test.
+Each JSON record includes a lap and per-leg breakdown. Compare FPS using total frames divided by total elapsed seconds. Here `p95` measures intervals between completed draw callbacks. `cpuP95` includes render submission and any synchronous driver waits. `gpuP95` uses sparse asynchronous results that can arrive on a later leg. `max` is the longest interval in milliseconds. `programs` and `maxPrograms` measure the net change in linked programs and the largest single-interval change. `readyMs` ends at animation loop setup, before the stand and walk. The real-time and fixed-step methods use different time bases, so their FPS numbers should be compared only within the same test.
 
 ### Fixed camera comparison with 1869468
 

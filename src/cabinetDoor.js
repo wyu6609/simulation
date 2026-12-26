@@ -1,3 +1,4 @@
+import { mirrorOutput, useDisplayMirrors } from './mirrorOutput.js'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { aimMirror, mirrorBudget } from './mirror.js'
@@ -120,6 +121,7 @@ export function createCabinetDoor(scene, touch, mirror) {
     mirror.surface.visible = pane.visible = false
     try {
       prepare(camera, renderer.shadowMap.needsUpdate, true)
+      mirrorOutput(target, pane.material, useDisplayMirrors(touch, scene.userData.tier, renderer))
       renderer.setRenderTarget(target)
       renderer.render(scene, camera)
     } finally {

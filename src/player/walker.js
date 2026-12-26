@@ -134,7 +134,7 @@ function joint(parent, x, y, z) {
   return part
 }
 
-export function makeWalker() {
+export function makeWalker(prepared) {
   const root = new T.Group()
   root.name = 'Player'
   const material = new T.MeshStandardMaterial({
@@ -153,7 +153,7 @@ export function makeWalker() {
   head.layers.set(1)
   let face
   const prepareHead = stagedBuild(function* () {
-    face = yield* makeDriverHead()
+    face = yield* makeDriverHead(prepared?.takeDriver())
     face.position.set(-0.085, 0.089, 0)
     face.scale.z = 1.035
     face.traverse(part => part.layers.set(1))

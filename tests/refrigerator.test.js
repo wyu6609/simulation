@@ -139,3 +139,29 @@ test('reusable primitive templates produce valid indices and normals on every ba
     }
   })
 })
+
+test('stocked surfaces fit the cached culling bounds and stay inside the combined buffer budget', () => {
+  const unit = createRefrigerator(new THREE.Scene())
+  const groceries = unit.prepare().getObjectByName('Modeled groceries')
+  const point = new THREE.Vector3()
+  for (const mesh of [groceries, ...unit.doors.map(door => door.children[0])]) {
+    const { boundingSphere, attributes: { position } } = mesh.geometry
+    assert.ok(boundingSphere)
+    for (let i = 0; i < position.count; i++) {
+      assert.ok(boundingSphere.containsPoint(point.fromBufferAttribute(position, i)), mesh.name)
+    }
+  }
+  let bytes = 0, triangles = 0, draws = 0
+  unit.toggle(front)
+  unit.update(1, front)
+  unit.root.traverseVisible(mesh => {
+    if (!mesh.isMesh) return
+    const { attributes, index } = mesh.geometry
+    for (const attribute of [...Object.values(attributes), index]) bytes += attribute.array.byteLength
+    triangles += index.count / 3
+    draws++
+  })
+  assert.equal(draws, 8)
+  assert.ok(triangles <= 34520)
+  assert.ok(bytes <= 1024 * 1024)
+})

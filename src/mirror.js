@@ -1,3 +1,4 @@
+import { mirrorOutput, useDisplayMirrors } from './mirrorOutput.js'
 import * as THREE from 'three'
 import { bathroomDoorX } from './pocket.js'
 import { activeInterval, mirrorBudget } from './renderTiers.js'
@@ -221,6 +222,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
     prepare?.(reflected, renderer.shadowMap?.needsUpdate, true)
     const previous = renderer.getRenderTarget()
     try {
+      mirrorOutput(target, surface.material, useDisplayMirrors(touch, scene.userData.tier, renderer))
       renderer.setRenderTarget(target)
       renderer.render(scene, reflected)
     } finally {

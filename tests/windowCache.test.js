@@ -308,6 +308,21 @@ test('approaching the sill captures soon-visible shore batches without changing 
   assert.ok(!tower.visible)
 })
 
+function checkEdges(trace,camera) {
+  const target = trace.image, vp = target.viewport, rect = trace.rect, crop = target.scissor
+  for (const x of [rect.x,rect.x+rect.z]) for (const y of [rect.y,rect.y+rect.w]) {
+    const ray = new T.Vector4(2*x/trace.width-1,2*y/trace.height-1,1,1)
+    const uv = ray.clone().applyMatrix4(trace.mapping)
+    const u = (.5+.5*uv.x/uv.w)*target.width
+    const v = (.5+.5*uv.y/uv.w)*target.height
+    assert.ok(u>crop.x && u<crop.x+crop.z && v>crop.y && v<crop.y+crop.w)
+    ray.applyMatrix4(camera.projectionMatrixInverse).applyMatrix4(camera.matrixWorld)
+      .applyMatrix4(trace.source.matrixWorldInverse).applyMatrix4(trace.source.projectionMatrix)
+    assert.ok(Math.abs(vp.x+vp.z*(.5+.5*ray.x/ray.w)-u)<1e-6)
+    assert.ok(Math.abs(vp.y+vp.w*(.5+.5*ray.y/ray.w)-v)<1e-6)
+  }
+}
+
 test('Safe Mode leads portrait swipes and reversals without resizing or shifting the window view', () => {
   const { hudson,camera,draw,trace } = fixture()
   hudson.userData.tier = 0
@@ -322,20 +337,10 @@ test('Safe Mode leads portrait swipes and reversals without resizing or shifting
       q.set(-q.x,-q.y,-q.z,-q.w)
     }
     draw(i/60)
-    const target = trace.image, vp = target.viewport, rect = trace.rect, crop = target.scissor
+    const target = trace.image
     if (!i) target.addEventListener('dispose',()=>{resized=true})
     assert.ok(target.width*target.height<=200000)
-    for (const x of [rect.x,rect.x+rect.z]) for (const y of [rect.y,rect.y+rect.w]) {
-      const ray = new T.Vector4(2*x/trace.width-1,2*y/trace.height-1,1,1)
-      const uv = ray.clone().applyMatrix4(trace.mapping)
-      const u = (.5+.5*uv.x/uv.w)*target.width
-      const v = (.5+.5*uv.y/uv.w)*target.height
-      assert.ok(u>crop.x && u<crop.x+crop.z && v>crop.y && v<crop.y+crop.w)
-      ray.applyMatrix4(camera.projectionMatrixInverse).applyMatrix4(camera.matrixWorld)
-        .applyMatrix4(trace.source.matrixWorldInverse).applyMatrix4(trace.source.projectionMatrix)
-      assert.ok(Math.abs(vp.x+vp.z*(.5+.5*ray.x/ray.w)-u)<1e-6)
-      assert.ok(Math.abs(vp.y+vp.w*(.5+.5*ray.y/ray.w)-v)<1e-6)
-    }
+    checkEdges(trace,camera)
   }
   assert.equal(trace.sampled,25)
   assert.ok(trace.captures<=9)
@@ -361,4 +366,28 @@ test('small constrained viewports reuse walking steps but still refresh on a jum
   camera.position.x += .22
   draw(.215)
   assert.equal(trace.captures,3)
+})
+
+test('Safe Mode reuses landscape captures through 20 Hz turns without stale corners', () => {
+  const { hudson,camera,draw,trace } = fixture()
+  hudson.userData.tier = 0
+  hudson.userData.constrained = true
+  trace.width = 425
+  trace.height = 203
+  camera.aspect = 844 / 390
+  camera.fov = 69
+  camera.updateProjectionMatrix()
+  let resized = false
+  for (let i=0; i<32; i++) {
+    const step = Math.min(i,31-i)
+    camera.rotation.set(-.15,.095*(step-9),0,'YXZ')
+    draw(i/20)
+    const target = trace.image
+    if (!i) target.addEventListener('dispose',()=>{resized=true})
+    assert.ok(target.width*target.height<=200000)
+    checkEdges(trace,camera)
+  }
+  assert.equal(trace.sampled,32)
+  assert.ok(trace.captures<=19)
+  assert.ok(!resized)
 })

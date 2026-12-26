@@ -69,7 +69,7 @@ export async function inspectApartment(page,quality,initial) {
         calls = Math.max(calls,row.calls)
         triangles = Math.max(triangles,row.triangles)
       }
-      samples[name]={calls,triangles,rivers,mirrors}
+      samples[name]={calls,triangles,rivers,mirrors,programs:renderer.info.programs.length}
     }
     try {
       if (!game.state.walking) throw Error('Did not stand at the desk')
@@ -91,6 +91,11 @@ export async function inspectApartment(page,quality,initial) {
   for (const [name,row] of Object.entries(views)) check(quality,name,row)
   assert.ok(views.skyline.rivers>0 && views.skyline.rivers<4,'Waterfront cache inactive')
   assert.ok(views.vanity.mirrors && views.cabinet.mirrors,'Missing bathroom reflection')
+  if (tier===0) {
+    // Count idle links too. An extra linear variant for every reflected
+    // material can hide from per-frame counters during a slow walk.
+    assert.ok(views.cabinet.programs<=80,'Safe Mode apartment shader budget exceeded')
+  }
   assert.equal(views.fridge.rivers+views.open.rivers+views.vanity.rivers,0,'Hidden landscape rendered')
 
   // Use real key bindings and let the lift finish, then face a clear landing.

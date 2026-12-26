@@ -2,7 +2,7 @@
 // only advances once per frame, even when two mirrors and the eye draw it.
 // Check visibility separately for each pass so a reflection-only actor
 // and a character first seen in the main view both get their current pose.
-export function prepareTransforms(scene) {
+export function prepareTransforms(scene, afterPose) {
   const updated = new WeakMap()
   let frame = 0
   scene.matrixWorldAutoUpdate = false
@@ -19,6 +19,7 @@ export function prepareTransforms(scene) {
       if (last !== frame-1 || !root.userData.reusePose || root.matrixWorldNeedsUpdate) root.updateMatrixWorld()
       updated.set(root, frame)
     }
+    afterPose?.()
   }
   return () => { frame++ }
 }

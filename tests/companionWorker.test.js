@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Scene, Vector3 } from 'three'
+import { makeWalker } from '../src/player/walker.js'
 import { kitchenCompanion } from '../src/companion.js'
 import { prepareCompanionGeometry } from '../src/companionWorker.js'
 
@@ -28,14 +29,30 @@ test('worker and fallback produce identical garments, hair, LODs and animated fa
   let received
   stub(t, 'self', {
     postMessage(payload, transfer) {
-      received = structuredClone(payload, { transfer })
+      const data = structuredClone(payload, { transfer })
+      if (!data.driver) received = data
       assert.ok(transfer.every(buffer => buffer.byteLength === 0))
-      worker.onmessage({ data: received })
+      worker.onmessage({ data })
     },
   })
   await import(worker.url.href)
   assert.ok(worker.terminated)
 
+  const remote = makeWalker(handle), fallback = makeWalker()
+  remote.prepareHead()
+  fallback.prepareHead()
+  assert.equal(handle.takeDriver(),null)
+  const getFace = rig => rig.root.getObjectByName('Player head').children[0]
+  for (const blink of [0,.5,1,0]) {
+    getFace(remote).userData.blink(blink)
+    getFace(fallback).userData.blink(blink)
+    for (const [i,part] of getFace(fallback).children.entries()) {
+      const actual = getFace(remote).children[i].geometry
+      assert.deepEqual(actual.index.array, part.geometry.index.array)
+      assert.deepEqual(actual.drawRange, part.geometry.drawRange)
+      for (const [key,a] of Object.entries(part.geometry.attributes)) assert.deepEqual(actual.attributes[key].array,a.array)
+    }
+  }
   const prepared = new Scene(), local = new Scene()
   const update = kitchenCompanion(prepared, handle)
   const reference = kitchenCompanion(local)
@@ -122,4 +139,20 @@ test('only distant constrained Safe Mode poses use the slower cadence and re-ent
   assert.notDeepEqual(pose(1.08, new Vector3(.5, 1, 4)), restored)
   scene.userData.constrained = false
   assert.notDeepEqual(pose(2), pose(2.05))
+})
+
+test('the kitchen can consume its packet without losing the pending reflection', t => {
+  const {worker,handle} = setup(t)
+  assert.equal(handle.ready,false)
+  worker.onmessage({ data:{head:{},body:{}} })
+  assert.equal(handle.ready,true)
+  assert.deepEqual(handle.take(),{head:{},body:{}})
+  assert.equal(handle.ready,false)
+  assert.equal(handle.take(),null)
+  assert.ok(!worker.terminated)
+  const closed = new Float64Array([.1,.5])
+  worker.onmessage({ data:{driver:{},closed} })
+  assert.ok(worker.terminated)
+  assert.deepEqual(handle.takeDriver(),{surfaces:{},closed})
+  assert.equal(handle.takeDriver(),null)
 })

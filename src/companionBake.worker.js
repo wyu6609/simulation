@@ -2,6 +2,7 @@
 // attribute storage used by the local fallback, including both LODs.
 import { sculptFace, sculptBody } from './companion.js'
 import { packSurface } from './companionLod.js'
+import { sculptDriverHead } from './player/driverHead.js'
 import { stagedBuild } from './stagedBuild.js'
 
 const transfer = []
@@ -10,11 +11,10 @@ function send(array) {
   return array
 }
 
-function build(sculpt) {
+function encode(meshes, pack = true) {
   const packet = {}
-  const meshes = stagedBuild(sculpt)()
   for (const [finish, geometry] of Object.entries(meshes)) {
-    packSurface(geometry)
+    if (pack) packSurface(geometry)
     const attributes = {}
     for (const [key, a] of Object.entries(geometry.attributes)) {
       attributes[key] = [send(a.array), a.itemSize, a.normalized, a.isFloat16BufferAttribute]
@@ -30,4 +30,12 @@ function build(sculpt) {
   return packet
 }
 
-self.postMessage({head: build(sculptFace), body: build(sculptBody)}, transfer)
+// Post the kitchen first so a slower device never waits for the mirror.
+// A separate transfer lets the two rigs be consumed in either order.
+self.postMessage({
+  head: encode(stagedBuild(sculptFace)()),
+  body: encode(stagedBuild(sculptBody)()),
+}, transfer)
+transfer.length = 0
+const { surfaces, closed } = stagedBuild(sculptDriverHead)()
+self.postMessage({ driver: encode(surfaces, false), closed: send(new Float64Array(closed)) }, transfer)

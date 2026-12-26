@@ -67,19 +67,19 @@ export function windowCache(hudson) {
     }
     return true
   }
-  function cropCapture(rect,size,native,width) {
+  function cropCapture(rect,size,native,width,height,swipe) {
     // Preserve the padded camera and texture allocation. Scissor off
     // hidden walls in addition to the final blit, keeping the camera's
     // overscan and a small guard on each side for the next step.
-    const w = target.viewport.z, h = target.height
+    const w = target.viewport.z, h = target.viewport.w
     const sx = native ? 1 : width*source.zoom/size.x
-    const sy = native ? 1 : h*source.zoom/size.y
-    const x = Math.max(0,Math.floor(rect.x*sx-.04*width-2))
-    const y = Math.max(0,Math.floor(rect.y*sy-.04*h-2))
-    const right = Math.max(0,Math.floor((size.x-rect.x-rect.z)*sx-.04*width-2))
-    const top = Math.max(0,Math.floor((size.y-rect.y-rect.w)*sy-.04*h-2))
-    target.scissor.set(target.viewport.x+x,y,w-x-right,h-y-top)
-    target.scissorTest = !!(target.viewport.x || x || y || right || top)
+    const sy = native ? 1 : height*source.zoom/size.y
+    const x = Math.max(0,Math.floor(rect.x*sx+(swipe<0 ? .058 : -.04)*width-2))
+    const y = Math.max(0,Math.floor(rect.y*sy-.04*height-2))
+    const right = Math.max(0,Math.floor((size.x-rect.x-rect.z)*sx+(swipe>0 ? .058 : -.04)*width-2))
+    const top = Math.max(0,Math.floor((size.y-rect.y-rect.w)*sy-.04*height-2))
+    target.scissor.set(target.viewport.x+x,target.viewport.y+y,w-x-right,h-y-top)
+    target.scissorTest = !!(target.viewport.x || target.viewport.y || x || y || right || top)
   }
   function prepare(renderer, exterior, camera, size, rect) {
     const { skyTime:now, tier } = hudson.userData
@@ -104,12 +104,16 @@ export function windowCache(hudson) {
     // A stationary camera maps every display pixel to a texel centre.
     const pad = native ? Math.ceil(.035*size.y) : 0
     const scale = native ? 1 : Math.min(minimal ? .72 : .87,Math.sqrt((minimal ? 200000 : 420000)/(size.x*size.y)))
-    const width = Math.round(size.x*scale)+2*pad, h = Math.round(size.y*scale)+2*pad
-    // Portrait turns quickly exhaust the narrow horizontal guard. Reserve
-    // spare texels once, under the same 200k ceiling, to avoid resizes
-    // when swipes start and stop. Use the original viewport at rest.
-    const lead = minimal && camera.aspect<1 ? Math.max(0, Math.floor(Math.min(width*.15, (200000/h-width)/2))) : 0
-    const w = width + 2*lead
+    const width = Math.round(size.x*scale)+2*pad, height = Math.round(size.y*scale)+2*pad
+    // Portrait turns quickly exhaust the narrow horizontal guard.
+    // In landscape, rotating a wide lens also shifts corners vertically.
+    // Reserve spare texels once, under the same 200k ceiling, to avoid
+    // resizes when swipes start and stop. Keep the old viewport at rest.
+    const spare = minimal ? Math.max(0,200000/(width*height)-1) : 0
+    const guard = camera.aspect<1 ? Math.min(.37,spare) : Math.min(.26,Math.sqrt(1+spare)-1)
+    const lead = Math.floor(width*guard/2)
+    const vertical = camera.aspect<1 ? 0 : Math.floor(height*guard/2)
+    const w = width + 2*lead, h = height + 2*vertical
     const hz = native ? 20 : minimal ? 8 : 12
     // If capture itself took 50-85 ms on a struggling phone, allow one
     // inexpensive frame to recover before refreshing the expensive view.
@@ -132,8 +136,15 @@ export function windowCache(hudson) {
     // The delta quaternion stores the sine of the half-angle. Lead
     // sustained swipes above ~0.5 rad/s, skipping single-frame jumps.
     const sweeping = lead>0 && elapsed>0 && turn>.98 && Math.abs(yaw)>.25*elapsed
-    const captureWidth = sweeping ? w : width
-    hudson.userData.prepareOutdoor?.(captureWidth,h)
+    // Lead roughly 105 ms at the measured angular velocity. Narrow
+    // screens need more horizontal margin, wide lenses need height too.
+    const guardSize = sweeping ? Math.abs(yaw)*.21/elapsed : 0
+    const fore = Math.min(lead,Math.ceil(width*guardSize*(camera.aspect<1 ? 1.15 : 1)))
+    const up = Math.min(vertical,Math.ceil(height*guardSize*.7))
+    const captureWidth = width+2*fore, captureHeight = height+2*up
+    stamp = -Infinity
+    if (target.width!==w || target.height!==h) target.setSize(w,h)
+    target.viewport.set(lead-fore,vertical-up,captureWidth,captureHeight)
     // As the eye approaches the glass, the sill exposes successive strips
     // of the plaza. Anticipate at most 14 cm of travel within this frame's
     // overscan. A reversal still invalidates missing batches as usual.
@@ -145,27 +156,32 @@ export function windowCache(hudson) {
     source.quaternion.copy(camera.quaternion)
     source.fov = camera.fov
     source.zoom = native ? size.y/h : 1/1.18
-    if (sweeping) {
-      // Put both margins on the leading edge at unchanged pixel density.
-      // Keep the exact camera aspect even for rounded target dimensions.
-      const height = width/camera.aspect
-      source.setViewOffset(width,height,yaw>0 ? -2*lead : 0,0,w,height)
+    // Trim the trailing margin on moderate pans. Faster turns can
+    // expose either corner, so keep both sides padded there.
+    cropCapture(rect,size,native,width,height,sweeping && guardSize<.14 ? yaw : 0)
+    const viewport = target.viewport
+    // Match the frustum to the scissor so geometry beyond the pane
+    // gets culled. Three expects top-left offsets, WebGL bottom-left.
+    if (minimal) viewport.copy(target.scissor)
+    hudson.userData.prepareOutdoor?.(viewport.z,viewport.w)
+    if (minimal) {
+      const k = width / (camera.aspect*height)
+      const dx = viewport.x-lead + (yaw>0 ? -fore : fore)
+      source.setViewOffset(width,k*height,dx,(height+vertical-viewport.y-viewport.w)*k,viewport.z,viewport.w*k)
     } else {
       source.aspect = native ? camera.aspect*w/size.x*source.zoom : camera.aspect
       source.clearViewOffset()
     }
-    // A centred viewport at rest occupies only part of the texture.
-    uvProjection.makeScale(captureWidth/w,1,1).multiply(source.projectionMatrix)
+    // Remap the cropped viewport back to the full reusable texture.
+    uvProjection.makeScale(viewport.z/w,viewport.w/h,1)
+      .setPosition((2*viewport.x+viewport.z-w)/w,(2*viewport.y+viewport.w-h)/h,0)
+      .multiply(source.projectionMatrix)
     source.updateMatrixWorld()
     const prior = renderer.getRenderTarget()
     const masked = mask?.visible
-    stamp = -Infinity
     try {
       // The desk silhouette must never be baked into a moving background.
       if (mask) mask.visible = false
-      if (target.width!==w || target.height!==h) target.setSize(w,h)
-      target.viewport.set(sweeping ? 0 : lead,0,captureWidth,h)
-      cropCapture(rect,size,native,width)
       renderer.setRenderTarget(target)
       if (moving || sweeping) {
         if (!moving) forecast.copy(camera.position)

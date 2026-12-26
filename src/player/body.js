@@ -9,8 +9,8 @@ const sole = 0.083
 
 // Pearl Garage's walker faces local -X. Convert to the camera's -Z
 // convention only at the hips, keeping every joint in the original frame.
-export function createPlayerBody(scene) {
-  const { root, spine, look, prepareHead, left, right } = makeWalker()
+export function createPlayerBody(scene, prepared) {
+  const { root, spine, look, prepareHead, left, right } = makeWalker(prepared)
   const limbs = [left, right]
   scene.add(root)
   const end = new T.Vector3()

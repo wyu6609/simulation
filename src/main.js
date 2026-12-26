@@ -74,9 +74,9 @@ async function start() {
   sound.setListener(camera, pocket, bedroomPocket)
   await loading.stage('Setting up the apartment', 10 + Math.round(30*fraction))
   const pets = createCats(scene, Math.random, pocket, bedroomPocket)
-  const player = createPlayerBody(scene)
   const directGarage = new URLSearchParams(location.search).get('view') === 'garage'
   const companionGeometry = directGarage ? null : prepareCompanionGeometry()
+  const player = createPlayerBody(scene, companionGeometry)
   const refrigerator = createRefrigerator(scene)
   built = 10
   report()
@@ -228,7 +228,8 @@ async function start() {
       () => !disposed && !context.lost && !document.hidden && !garage.active && !garage.busy &&
         !game.interacting && !computer.zoomed,
       {
-        primed:linked, prepareHead:player.prepareHead,
+        touch, primed:linked, prepareHead:player.prepareHead,
+        companionReady:() => companionGeometry?.ready,
         prepareFace:companion.prepareFace, prepareCompanion:companion.prepare,
       })
   }

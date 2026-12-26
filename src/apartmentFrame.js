@@ -58,14 +58,15 @@ export function createApartmentFrame({
   pets, desk, deskMask, textures, updateNetwork, stationFlow, environment, light, probe,
   mirror, cabinet, sound, effects, quality, touch,
 }) {
-  const beginTransforms = prepareTransforms(scene)
+  const beginTransforms = prepareTransforms(scene, visibility.afterPose)
   let time = 0
   function renderApartment(eye) {
     if (exterior.visible) renderWindow(eye)
     else renderer.render(scene,eye)
   }
-  let playerPosed, companionPosed, poseDt, distantEye
+  let reflecting, playerPosed, companionPosed, poseDt, distantEye
   function prepareReflection(view, shadows) {
+    reflecting = true
     visibility.apply(view, shadows, true)
     if (!playerPosed) {
       player(camera, game.state, time, poseDt, scene)
@@ -94,9 +95,12 @@ export function createApartmentFrame({
     playerPosed = false
     companionPosed = companion(time, dt, false, distantEye)
     beginTransforms()
-    const cabinetPass = cabinet.render(renderer, camera.position, frustum, prepareReflection, now)
-    if (mirror.render(renderer, camera.position, inMirror, prepareReflection, now, camera.quaternion) || cabinetPass) {
-      visibility.apply(camera)
+    reflecting = false
+    try {
+      cabinet.render(renderer, camera.position, frustum, prepareReflection, now)
+      mirror.render(renderer, camera.position, inMirror, prepareReflection, now, camera.quaternion)
+    } finally {
+      if (reflecting) visibility.apply(camera)
     }
     // A cached mirror already contains its pose. Defer the player until
     // the first live pass and step the gait exactly once across all views.

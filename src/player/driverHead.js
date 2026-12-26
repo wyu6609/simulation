@@ -5,8 +5,7 @@ import { distantGrid, finishSurface } from '../companionLod.js'
 
 // Sculpt in millimetres relative to the bridge of the nose. The meshes
 // share a vertex colour palette so even tiny details batch by finish.
-export function* makeDriverHead() {
-  const head = new T.Group()
+export function* sculptDriverHead() {
   const { sin, cos, PI, abs, exp } = Math
   const mix = T.MathUtils.lerp
   const soft = T.MathUtils.smoothstep
@@ -320,6 +319,24 @@ export function* makeDriverHead() {
     const center = new T.Vector3(-13, 0, s * 40)
     sheet(36, 1, (u, v) => curve.getPointAt(u).lerp(center, v).toArray(), 0x879bd6, 'glass')
   }
+  yield
+  const surfaces = {}
+  for (const [finish, { points, colors, ids }] of batches) {
+    const geo = new T.BufferGeometry()
+    geo.setAttribute('position', new T.Float32BufferAttribute(points, 3))
+    geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+    geo.scale(0.001, 0.001, 0.001)
+    finishSurface(geo, ids, finish === 'matte' ? distant : ids)
+    surfaces[finish] = geo
+  }
+  return { surfaces, closed }
+}
+
+// Reuse transferred geometry when available. Only materials, blink state
+// and per-camera detail selection belong to the live player.
+export function* makeDriverHead(prepared) {
+  const { surfaces, closed } = prepared ?? (yield* sculptDriverHead())
+  const head = new T.Group()
   const properties = {
     matte: { roughness: 0.88 },
     eyes: { roughness: 0.72 },
@@ -334,13 +351,7 @@ export function* makeDriverHead() {
       forceSinglePass: true,
     },
   }
-  yield
-  for (const [finish, { points, colors, ids }] of batches) {
-    const geo = new T.BufferGeometry()
-    geo.setAttribute('position', new T.Float32BufferAttribute(points, 3))
-    geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-    geo.scale(0.001, 0.001, 0.001)
-    finishSurface(geo, ids, finish === 'matte' ? distant : ids)
+  for (const [finish, geo] of Object.entries(surfaces)) {
     const mat = new T.MeshStandardMaterial({
       vertexColors: true,
       side: T.DoubleSide,
@@ -350,7 +361,7 @@ export function* makeDriverHead() {
     const mesh = new T.Mesh(geo, mat)
     if (finish === 'matte') {
       // Keep sharp glasses, eyes and mouth, omit subpixel hair wisps.
-      const full = ids.length, small = distant.length
+      const full = geo.drawRange.count, small = geo.index.count - full
       mesh.onBeforeRender = (_, scene, camera) => {
         if (camera.userData.distantPortrait) geo.setDrawRange(full, small)
         else geo.setDrawRange(0, full)
