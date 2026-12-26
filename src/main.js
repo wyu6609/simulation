@@ -185,6 +185,7 @@ async function start() {
   const frames = createFrameClock(touch)
   const budget = frameBudget()
   const overlay = document.getElementById('showPerformance')
+  const menu = document.getElementById('manual')
   let stats, gpu, disposed = false, nextSample = 0
   async function showStats() {
     if (!overlay.checked) {
@@ -300,18 +301,22 @@ async function start() {
   resize()
   warm = warmUp(primed)
   let downstairs = garage.active, pausedSampling = false
-  resolution.enterRoom(+downstairs)
+  resolution.enterRoom(+downstairs,quality.value)
   function draw(now) {
     if (document.hidden || context.lost || garage.busy || disposed) return
     if (downstairs !== garage.active) {
       downstairs = garage.active
-      if (resolution.enterRoom(+downstairs)) bufferPending = true
+      if (resolution.enterRoom(+downstairs,quality.value)) bufferPending = true
       resetClocks()
     }
     const covered = !downstairs && computer.zoomed && compactReader.matches
-    const elapsed = frames.step(now, computer.zoomed, covered, game.interacting)
+    // A controls modal is deliberate reading time, not graphics overload.
+    // Older mobile presets also spend fewer frames on a motionless scene.
+    const reading = computer.zoomed || menu.open
+    const idleHz = touch ? (quality.tier===0 || (quality.tier===1 && budget.constrained) ? 20 : 30) : 60
+    const elapsed = frames.step(now, reading, covered, game.interacting,idleHz)
     if (elapsed === null) return
-    const paused = computer.zoomed || frames.idle
+    const paused = reading || frames.idle
     if (paused !== pausedSampling) {
       resetTimer()
       if (!paused) resolution.reset()

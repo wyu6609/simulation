@@ -295,7 +295,7 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
       const visible = avatar.visible
       avatar.visible = false
       try {
-        if (sight.car) mirrors.update(camera,assembly.positions,false,false,false)
+        if (sight.car) mirrors.update(camera,assembly.positions,false,false,false,false,false,false,reducedGeometry ? 1 : Infinity)
       } finally {
         avatar.visible = visible
       }

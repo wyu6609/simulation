@@ -65,7 +65,9 @@ export function pearlOcclusion(vehicle) {
     // than reprojecting every vertex on every frame.
     const bounds=g.boundingBox.clone().applyMatrix4(mesh.matrixWorld).expandByScalar(.025)
     if (bounds.isEmpty()) return
-    const part = {mesh,bounds,needle:mesh.name.endsWith(' needle')}
+    let hinged=false
+    for(let node=mesh;node!==vehicle;node=node.parent) hinged ||= !!node.userData.panel
+    const part = {mesh,bounds,hinged,needle:mesh.name.endsWith(' needle')}
     parts.push(part)
     if (g.userData.pieces && g.index && g.index.count>=8*runSize && !mesh.material.transparent) {
       if (seen.has(g)) seen.get(g).world = null
@@ -80,15 +82,15 @@ export function pearlOcclusion(vehicle) {
   // local boxes at the two ends, so a cropped draw keeps the original order
   // and GPU buffers. Only unique rigid body batches participate. Wheels
   // share geometry across hubs, so never shorten those index buffers.
-  function outside(part,runs,i,eye,frustum) {
+  function outside(part,runs,i,eye,frustum,open) {
     // Cache only the ends we actually reach, across stationary pans.
     const box = part.boxes[i] ??= runs[i].clone().applyMatrix4(part.world).expandByScalar(.025)
-    return !frustum.intersectsBox(box) || insidePearl(eye,box,z)
+    return !frustum.intersectsBox(box) || (!open && insidePearl(eye,box,z))
   }
-  function crop(eye,frustum) {
+  function crop(eye,frustum,open=false) {
     for (const part of parts) {
       const {mesh,bounds,world}=part
-      if (!mesh.visible || !mesh.layers.mask || part.needle) continue
+      if (!mesh.visible || !mesh.layers.mask || part.needle || (open && part.hinged)) continue
       if (!frustum.intersectsBox(bounds)) {
         hidden.push(mesh)
         mesh.visible=false
@@ -100,8 +102,8 @@ export function pearlOcclusion(vehicle) {
       if (!runs) continue
       const end=Math.min(g.index.count,g.drawRange.count)
       let first=0,last=Math.ceil(end/runSize)-1
-      while (first<=last && outside(part,runs,first,eye,frustum)) first++
-      while (last>first && outside(part,runs,last,eye,frustum)) last--
+      while (first<=last && outside(part,runs,first,eye,frustum,open)) first++
+      while (last>first && outside(part,runs,last,eye,frustum,open)) last--
       if (first>last) {
         hidden.push(mesh)
         mesh.visible=false
@@ -113,10 +115,14 @@ export function pearlOcclusion(vehicle) {
     }
   }
   function apply(eye,panels,frustum) {
-    // The precomputed bounds describe the closed pose only. Restore
-    // every part before a hinge moves, even when the viewer stands still.
+    // Open panels invalidate body-sheet occluders and hinge bounds, not
+    // the rest of the rigid car. Continue exact frustum-only trimming of
+    // static parts while never cropping a potentially moving hinge.
     if (panels && (panels.hood || panels.hatch || panels.frontLeft || panels.frontRight ||
-        panels.rearLeft || panels.rearRight)) return
+        panels.rearLeft || panels.rearRight)) {
+      if (frustum) crop(eye,frustum,true)
+      return
+    }
     if (!last.equals(eye)) {
       last.copy(eye)
       blocked.length=0

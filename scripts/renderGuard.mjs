@@ -17,12 +17,14 @@ const limits = {
   low: {
     ...apartment, desk:[50,50_000], deskLandscape:[65,110_000],
     skyline:[60,48_000], belly:[53,156_000],
-    bay:[160,600_000], nose:[210,900_000], side:[220,1_050_000],
+    bay:[160,380_000], nose:[210,500_000], side:[220,720_000],
+    garagePan:[220,720_000],
   },
   'ultra-low': {
     ...apartment, desk:[50,40_000], deskLandscape:[60,68_000],
     skyline:[55,39_000], belly:[50,130_000],
-    bay:[130,395_000], nose:[200,725_000], side:[210,920_000],
+    bay:[130,330_000], nose:[200,500_000], side:[210,720_000],
+    garagePan:[220,720_000],
   },
 }
 
@@ -168,6 +170,45 @@ export async function inspectPearl(page,quality,bay) {
   })
   check(quality,'nose',rows[0])
   check(quality,'side',rows[1])
+  if (quality==='medium') return
+  const size=page.viewportSize()
+  async function pan(orientation) {
+    const row=await page.evaluate(()=>{
+      const {game,renderer,step}=window.measure
+      const player=game.state.player
+      const previous={...player}
+      let calls=0,triangles=0,frames=0
+      try {
+        Object.assign(player,{x:-1.94,z:-1.42,pitch:-.3})
+        for(let i=0;i<36;i++) {
+          player.yaw=-1.57+.85*Math.sin(i*2*Math.PI*3/36)
+          step(1000/30)
+          const render=renderer.info.render
+          if(!render.calls) throw Error('Garage pan lost a frame')
+          calls=Math.max(calls,render.calls)
+          triangles=Math.max(triangles,render.triangles)
+          frames++
+        }
+        return {calls,triangles,frames}
+      } finally {Object.assign(player,previous)}
+    })
+    check(quality,'garagePan',{...row,orientation})
+    assert.equal(row.frames,36)
+  }
+  await pan('portrait')
+  await page.setViewportSize({width:size.height,height:size.width})
+  await page.waitForFunction(()=>{
+    window.measure.step(1000/60)
+    const canvas=window.measure.renderer.domElement
+    return canvas.width>canvas.height
+  })
+  await pan('landscape')
+  await page.setViewportSize(size)
+  await page.waitForFunction(()=>{
+    window.measure.step(1000/60)
+    const canvas=window.measure.renderer.domElement
+    return canvas.width<canvas.height
+  })
 }
 
 // Run after the fixed route and garage lifetime checks. Advancing the

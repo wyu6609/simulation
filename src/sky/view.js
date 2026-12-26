@@ -70,7 +70,9 @@ export function createWindowPass(renderer, scene, exterior) {
         cache = null
       }
       const reusable = cache?.prepare(renderer, exterior, camera, size, rect)
-      integrated = reusable && hudson.userData.tier === 0
+      // Low and Safe share the same direct room path. Draw the cached
+      // panorama only where the opaque room has not already filled depth.
+      integrated = reusable && hudson.userData.tier <= 1
       if (!integrated) {
         renderer.setScissor(rect)
         renderer.setScissorTest(true)

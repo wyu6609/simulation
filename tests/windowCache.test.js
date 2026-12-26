@@ -29,7 +29,7 @@ function fixture() {
         assert.ok(mask.visible && renderer.shadowMap.needsUpdate)
         const pane = room.getObjectByName('Cached waterfront')
         if (pane?.visible) {
-          assert.equal(hudson.userData.tier,0)
+          assert.ok(hudson.userData.tier<=1)
           assert.ok(!trace.cleared && pane.material.depthTest && !pane.material.depthWrite)
           assert.ok(pane.renderOrder > 4 && !pane.material.transparent)
           assert.match(pane.material.vertexShader,/gl_Position = vec4\(position.xy,1.,1.\)/)
@@ -421,7 +421,12 @@ test('the cached far-plane draw never leaks to another camera or a standalone bl
   hudson.userData.tier = 1
   draw(.02)
   assert.equal(trace.sampled,2)
+  assert.ok(pane.parent && !pane.visible && !trace.cleared)
+  hudson.userData.tier = 2
+  hudson.userData.lowPower = false
+  draw(.025)
   assert.ok(!pane.parent && trace.cleared)
+  hudson.userData.lowPower = true
   hudson.userData.tier = 0
   draw(.03)
   assert.equal(trace.pane,pane)

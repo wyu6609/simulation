@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { lowIndex, garageRenderLod } from '../src/garage/renderLod.js'
+import { disposeRooms } from '../src/disposeRooms.js'
 
 function dense() {
   const g = new T.PlaneGeometry(.8,.8,100,100)
@@ -53,4 +54,31 @@ test('transparent, textured and moving display meshes remain unchanged',()=>{
   const lod=garageRenderLod(car); lod.apply({})
   for(const mesh of car.children) assert.equal(mesh.geometry,g)
   lod.dispose()
+})
+
+test('context loss retires inactive LOD GPU listeners once, retaining the CPU variant for recovery',()=>{
+  const car=new T.Group(), g=dense(), mat=new T.MeshStandardMaterial()
+  const a=new T.Mesh(g,mat), b=new T.Mesh(g,mat)
+  car.add(a,b)
+  const lod=garageRenderLod(car)
+  lod.apply({})
+  const variant=a.geometry
+  assert.equal(b.geometry,variant)
+  assert.notEqual(variant,g)
+  let exactReleases=0, variantReleases=0
+  g.addEventListener('dispose',()=>exactReleases++)
+  variant.addEventListener('dispose',()=>variantReleases++)
+  lod.restore()
+  // watchContext traverses the original scene after the render pass.
+  disposeRooms(car)
+  assert.deepEqual([exactReleases,variantReleases],[1,1])
+  lod.apply({})
+  assert.equal(a.geometry,variant)
+  assert.equal(variant.attributes.position,g.attributes.position)
+  lod.restore()
+  disposeRooms(car)
+  assert.deepEqual([exactReleases,variantReleases],[2,2])
+  lod.dispose()
+  disposeRooms(car)
+  assert.deepEqual([exactReleases,variantReleases],[3,3])
 })

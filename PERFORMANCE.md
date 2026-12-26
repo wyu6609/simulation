@@ -1,5 +1,60 @@
 # Walking and first-use performance
 
+## Phases 13-20: skyline, garage and slower mobile devices
+
+- **13:** Lower tiers share the original packed vertex attributes and keep a render-only simplified element buffer for eligible rigid vehicle surfaces. Preserve exact picking, paint boundaries and open-panel detail. Pressure also bounds the seated panorama and simplifies distant facade shading.
+- **14:** A spatial tree rejects missed parked-car picker runs instead of scanning each run. Camera drags defer speculative prompts; taps and keyboard interactions still query the exact surfaces. A synthetic 6,000-ray / 1,024-run workload returned the same 2,232 hits in 3.37 ms versus 72.28 ms for linear iteration. This measures the picker algorithm, not end-to-end FPS.
+- **15:** Low uses the same late opaque waterfront reprojection as Safe. The room's depth buffer rejects concealed background pixels before glass is composited.
+- **16:** On mobile Low/Safe, the first B1 visit begins at no more than 82% preset scale. Separate learned room scales persist within a visit. In Safe or Low B1, eight consecutive >75 ms active frames may lower the floor to 50% unless the available GPU timing indicates CPU-bound work.
+- **17:** Static vehicle crop ranges remain active with panels open; moving panel details and the exact picker are not cropped by the closed body.
+- **18:** Low/Safe refresh at most one dirty vehicle mirror per frame. The renderer's original target and mesh visibility are restored even if a capture fails.
+- **19:** Resting Safe and pressured Low phone views use a 20 Hz idle budget. The controls dialog uses 15 Hz and is not a governor workload. Input wakes the renderer immediately.
+- **20:** Add portrait and landscape 36-frame B1 pan limits, tighter low-tier geometry ceilings and repeated apartment/garage memory checks. Context recovery registers inactive render LOD geometry for disposal along with its shared vertex attributes, preventing stale GL listeners from surviving a context restore.
+
+The first-visit setup runs before WebGL allocation. It offers Auto and Safe, remembers the selected graphics preference, and skips the setup for explicit quality/debug/deep-link visits. Browsers unable to show a native dialog continue to the normal startup path. The hallway update adds a woven runner and framed original landscape using a small shared matte atlas, with no plant or added collision obstacle.
+
+### Phase 13 fixed-workload comparison
+
+Same 4× Chromium/SwiftShader CPU throttle, Low tier, deterministic weather, local portfolio replay, fixed 390 × 844 and 844 × 390 buffers, 12 warm-up and 24 measured frames per view. The profiler injects a sustained 55 ms pressure signal and repeats three ±0.85-radian pan cycles. Numbers below compare Phase 12 against Phase 13 using the same harness. FPS and frame intervals describe the host software-rendered workload, not a specific Android or iOS GPU.
+
+| View | Phase 12 FPS | Phase 13 FPS | Phase 12 triangles | Phase 13 triangles |
+| --- | ---: | ---: | ---: | ---: |
+| Portrait desk pan | 14.63 | 15.85 | 44,878 | 44,878 |
+| Portrait bay | 5.68 | 6.49 | 470,421 | 287,210 |
+| Portrait bay pan | 10.17 | 10.72 | 135,309 | 89,506 |
+| Portrait close side pan | 3.60 | 4.30 | 279,631 | 166,302 |
+| Landscape desk pan | 17.57 | 17.05 | 38,143 | 38,143 |
+| Landscape bay | 6.61 | 7.02 | 493,139 | 309,928 |
+| Landscape bay pan | 6.43 | 7.42 | 487,294 | 304,158 |
+| Landscape close side pan | 3.24 | 3.13 | 445,967 | 257,109 |
+
+The car's average submitted triangles fall about 34-42% across these poses, but frame-rate results are mixed, particularly at the close side view. Targets differ by view and this is a single sample per revision. No 10 FPS gain on actual older phones is established.
+
+### Phase 20 deterministic guards
+
+All three quality presets pass the expanded rendering checks. Low measured 287,210 triangles in the initial bay and Safe 256,974. Across the identical 36-frame pan route, peak triangles were 215,817 portrait and 306,975 landscape in both lower presets. Three consecutive B1 returns retained a stable object/texture count after warm-up without re-downloading the level module. Medium retains the full higher-detail vehicle. The guard controls geometry and resource ceilings; it is not a mobile GPU timing test.
+
+### Phase 20 fixed-buffer follow-up
+
+Same Phase 13 diagnostic harness, after the subsequent optimization and recovery work:
+
+| View | Phase 12 FPS | Phase 13 FPS | Phase 20 FPS | Phase 20 p95 (ms) | Phase 20 triangles |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Portrait desk | 20.45 | 18.49 | 17.38 | 87.4 | 19,798 |
+| Portrait deskPan | 14.63 | 15.85 | 14.83 | 136.9 | 44,878 |
+| Portrait bay | 5.68 | 6.49 | 6.00 | 202.2 | 287,210 |
+| Portrait bayPan | 10.17 | 10.72 | 10.76 | 163.2 | 89,506 |
+| Portrait sidePan | 3.60 | 4.30 | 3.80 | 398.5 | 166,302 |
+| Landscape desk | 13.71 | 15.72 | 13.93 | 111.5 | 44,189 |
+| Landscape deskPan | 17.57 | 17.05 | 16.87 | 112.1 | 38,143 |
+| Landscape bay | 6.61 | 7.02 | 6.46 | 184.8 | 309,928 |
+| Landscape bayPan | 6.43 | 7.42 | 6.26 | 181.4 | 304,158 |
+| Landscape sidePan | 3.24 | 3.13 | 3.71 | 332.2 | 257,109 |
+
+The fixed-buffer results are mixed. The geometry savings are preserved, but several short timing samples are slower than Phase 13; the landscape close side pan is faster. This trace intentionally fixes the resolution, uses a synthetic pressure signal, holds the low quality preset, and wakes every frame. It therefore excludes the Phase 16 adaptive garage pixel reduction and Phase 19 resting cadence. The panel-open culling change is likewise not exercised by these closed-car views. Do not infer a real-device FPS gain from these samples alone. An adaptive trace and longer repeated desk samples are the next measurement priorities.
+
+Verification: 452 unit tests, production build, 33 Chromium browser regressions (including forced WebGL loss/recovery on both floors and the touch rapid-pan workload), and deterministic Medium / Low / Safe rendering guards all passed locally.
+
 ## Phase 12: older phone budgets and browser recovery
 
 Phase 11 established that the seated lens exposes more geometry and outdoor redraws than standing at the same desk. Phase 12 extends the exact seated furniture and garment ranges to mobile Low (the full geometry remains for picking, reflections, shadows and walking). Under sustained pressure Low uses the existing compact screen mask, lighter hammock detail during swipes and slower panoramic refreshes; Safe Mode also holds distant captures longer. Room/monitor inputs remain live. Eight consecutive frames above 45 ms trigger temporary relief instead of waiting for a full percentile window. A steady 30 Hz cadence and isolated dropped frames do not trigger it. Manual Low/Safe presets remain pinned; Auto can still change tier. Idle preparation yields while constrained.

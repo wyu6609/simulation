@@ -224,3 +224,46 @@ test('repeated graphics recovery immediately limits the mobile buffer and forget
   s.restart()
   assert.equal(s.quality,1)
 })
+
+test('mobile-friendly B1 begins with a lower first-visit pixel budget and restores the apartment',()=>{
+  for(const preset of ['low','ultra-low']) {
+    const state=createResolution(true)
+    assert.equal(state.enterRoom(1,preset),true)
+    assert.equal(state.quality,.82)
+    assert.equal(state.enterRoom(0,preset),true)
+    assert.equal(state.quality,1)
+    state.enterRoom(1,preset)
+    assert.equal(state.quality,.82)
+  }
+  for(const preset of ['medium','high']) {
+    const state=createResolution(true)
+    assert.equal(state.enterRoom(1,preset),false)
+    assert.equal(state.quality,1)
+  }
+})
+test('severe sustained overload can spend fewer pixels only in Safe or mobile Low B1',()=>{
+  for(const [preset,room,expected] of [['ultra-low',0,.5],['low',1,.5],['low',0,.58],['medium',1,.68]]) {
+    const state=createResolution(true)
+    state.enterRoom(room,preset)
+    for(let i=0;i<100;i++) state.sample(.09,preset,true)
+    assert.equal(state.quality,expected)
+  }
+  const state=createResolution(true)
+  state.enterRoom(1,'low')
+  for(let i=0;i<100;i++) state.sample(.09,'low',true,3)
+  assert.equal(state.quality,.58)
+})
+
+test('mobile Safe idles at 20 Hz but responds to a new gesture immediately',()=>{
+  const state=createFrameClock(true)
+  let idle=0
+  state.step(0,false,false,false,20)
+  for(let t=1000/60;t<8000;t+=1000/60) {
+    const step=state.step(t,false,false,false,20)
+    if(t>=6000 && step!==null) idle++
+  }
+  assert.ok(idle>=38 && idle<=41)
+  state.wake(8000)
+  assert.notEqual(state.step(8000,false,false,true,20),null)
+  assert.notEqual(state.step(8016.67,false,false,true,20),null)
+})

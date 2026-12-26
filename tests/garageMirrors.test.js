@@ -1,0 +1,41 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import {createMirrors} from '../src/garage/pearl.js'
+
+test('mobile garage spreads mirror refreshes across frames and restores state after failure',()=>{
+  const body=new T.Group(),scene=new T.Scene()
+  scene.add(body)
+  for(let i=0;i<3;i++) {
+    const material=new T.ShaderMaterial({uniforms:{
+      center:{value:new T.Vector3()},aim:{value:new T.Vector3(0,0,1)},
+      reflection:{value:null},wing:{value:i!==0},crop:{value:new T.Vector4()}
+    }})
+    material.name='rear-facing-mirror'
+    const mesh=new T.Mesh(new T.PlaneGeometry(),material)
+    mesh.position.x=i*.2
+    body.add(mesh)
+  }
+  scene.updateMatrixWorld(true)
+  const prior={},eye={position:new T.Vector3(0,1,3)}
+  let target=prior,captures=0,fail=true
+  const renderer={
+    getRenderTarget:()=>target,setRenderTarget:t=>{target=t},
+    render(){assert.ok(body.children.every(x=>!x.visible));if(fail) throw Error('capture interrupted');captures++}
+  }
+  const mirrors=createMirrors(body,scene,renderer)
+  const update=()=>mirrors.update(eye,{},false,false,false,false,false,false,1)
+  assert.throws(update,/capture interrupted/)
+  assert.equal(target,prior)
+  assert.ok(body.children.every(x=>x.visible))
+  fail=false
+  for(let i=1;i<=3;i++) {
+    update()
+    assert.equal(captures,i)
+    assert.equal(target,prior)
+    assert.ok(body.children.every(x=>x.visible))
+  }
+  update()
+  assert.equal(captures,3)
+  mirrors.dispose()
+})

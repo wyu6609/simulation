@@ -75,3 +75,16 @@ test('shared wheels and transparent batches retain full index ranges in Safe Mod
     sight.restore()
   }
 })
+
+test('static car batches still get exact frustum cropping when a different panel opens',()=>{
+  const {g,car,camera,mesh}=fixture()
+  // Move the test strip from the hinge onto the rigid body.
+  car.add(mesh)
+  g.setDrawRange(0,8*runSize)
+  const sight=garageSight(car,[])
+  sight.update(camera,1)
+  sight.apply({hood:.5})
+  assert.deepEqual(g.drawRange,{start:4*runSize,count:runSize})
+  sight.restore()
+  assert.deepEqual(g.drawRange,{start:0,count:8*runSize})
+})

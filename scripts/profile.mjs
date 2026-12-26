@@ -21,6 +21,7 @@ const basement = process.env.PROFILE_GARAGE==='1'
 const portrait = process.env.PROFILE_COMPANION === '1'
 const newport = process.env.PROFILE_NEWPORT === '1'
 const mirrors = process.env.PROFILE_MIRRORS === '1'
+const hall = process.env.PROFILE_HALL === '1'
 const gpu = process.env.PROFILE_GPU === '1'
 
 // Supply a deterministic date and an optional WMO code so day, twilight,
@@ -77,6 +78,8 @@ const server = await createServer({
         // Scene construction allocates UUIDs. Seed roaming independently
         // so adding a mesh cannot change which route Loki takes.
         .replace('createCats(scene, Math.random,', 'createCats(scene, () => 0.35,')
+        .replace('resolution.enterRoom(+downstairs,quality.value)', phase12 ? 'resolution.enterRoom(+downstairs)' : 'resolution.enterRoom(+downstairs,quality.value)')
+        .replace('if (resolution.enterRoom(+downstairs,quality.value))', phase12 ? 'if (resolution.enterRoom(+downstairs))' : 'if (resolution.enterRoom(+downstairs,quality.value))')
         .replace('budget.sample(elapsed,','budget.sample('+(phase12 ? '.055,' : 'elapsed,'))
         .replace('} else if (resolution.sample(elapsed,','} else if ('+(phase12 ? 'false && ' : '')+'resolution.sample(elapsed,')
         .replace('renderer.setAnimationLoop(draw)', `
@@ -115,6 +118,8 @@ const views = basement ? {
   residences: [-1.62, .55, .62, -.10],
   promenade: [-1.55, .52, .25, -.66],
   plaza: [1.85, .50, -.05, -.88],
+} : hall ? {
+  entrance: [3.65,10.75,0,-.14], corridor: [3.65,9.7,.35,-.16],
 } : mirrors ? {
   vanity: [6.12, 5.87, -Math.PI / 2, 0],
   corner: [6.12, 5.87, -1.11, .26],
@@ -362,7 +367,7 @@ try {
       if (guard) await budget.inspectDeskSwipes(page,quality)
     }
     for (const [name, pose] of Object.entries(trips ? {} : views)) {
-      if (name === (portrait ? 'face' : newport ? 'window' : mirrors ? 'vanity' : 'lounge')) await page.keyboard.press('f')
+      if (name === (portrait ? 'face' : newport ? 'window' : hall ? 'entrance' : mirrors ? 'vanity' : 'lounge')) await page.keyboard.press('f')
       const report = await page.evaluate(async ({ pose, detail, gpu, mirrors }) => {
         const { game, renderer, scene, outside, step } = window.measure
         if (pose) {

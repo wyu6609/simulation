@@ -9,7 +9,6 @@ export function bufferSize(width, height, dpr, touch, quality, preset = touch ? 
 // The reader leaves the desktop margins visible. When it covers the entire
 // apartment on phones, only weather, clocks and ambience need a tick.
 export function createFrameClock(touch = false) {
-  const idleInterval = 1000 / (touch ? 30 : 60)
   let last, readerInterval, activeUntil, next, idle
   function reset() {
     last = undefined
@@ -18,7 +17,7 @@ export function createFrameClock(touch = false) {
   function wake(now) {
     activeUntil = now + 6000
   }
-  function step(now, zoomed, covered = false, interacting = false) {
+  function step(now, zoomed, covered = false, interacting = false, idleHz = touch ? 30 : 60) {
     const reading = covered ? 1000 : zoomed ? 1000 / 15 : 0
     // Reader transitions and tab resumes never contribute catch-up time.
     if (last === undefined || readerInterval !== reading) {
@@ -32,7 +31,7 @@ export function createFrameClock(touch = false) {
     if (interacting) wake(now)
     const wasIdle = idle
     idle = !reading && now >= activeUntil
-    const interval = reading || (idle ? idleInterval : 0)
+    const interval = reading || (idle ? 1000 / idleHz : 0)
     if (interval && now < next - 0.5) return null
     const elapsed = Math.max(0, now - last)
     // Keep fractional deadlines for refresh rates like 90 and 144 Hz.
@@ -51,11 +50,11 @@ export function createResolution(touch) {
   let percent = 100, samples, busy, cool
   let room = 0
   const roomScales = [undefined, undefined]
-  let warmup, frames, elapsed, fast, slow, headroom, quiet
+  let warmup, frames, elapsed, fast, slow, critical, headroom, quiet
   function reset() {
     samples = busy = cool = 0
     warmup = 0.45
-    frames = elapsed = fast = slow = headroom = quiet = 0
+    frames = elapsed = fast = slow = critical = headroom = quiet = 0
   }
   reset()
   function sample(dt, preset = 'medium', interacting = false, gpuMs) {
@@ -79,6 +78,7 @@ export function createResolution(touch) {
     // Protect struggling devices before the normal sampling window fills.
     // One shader compile, tab switch or isolated dropped frame cannot trip it.
     slow = dt > 0.045 ? slow + 1 : 0
+    critical = dt > .075 ? critical + 1 : 0
     if (slow < 8 && (elapsed < 1.5 || frames < 16)) return false
     const fps = frames / elapsed
     // An iPhone in Low Power Mode may only deliver 30 Hz. Look for
@@ -91,7 +91,9 @@ export function createResolution(touch) {
     fast = !gpuBound && fps > (touch ? 57 : 51) ? fast + 1 : 0
     let next = percent
     if (slow >= 8 || fps < (touch ? 28 : 25)) {
-      const floor = touch ? (preset === 'low' || preset === 'ultra-low' ? 58 : 68) : 82
+      const severe = touch && critical>=8 && !cpuBound &&
+        (preset==='ultra-low' || (room===1 && preset==='low'))
+      const floor = touch ? (severe ? 50 : preset === 'low' || preset === 'ultra-low' ? 58 : 68) : 82
       if (percent > floor) next = Math.max(floor, percent - (touch ? 16 : 9))
     } else if (touch && active60 && !cpuBound && fps < (gpuBound ? 57 : preset==='high' ? 46 : 53)) {
       const floor = preset==='high' ? 88 : preset==='medium' ? 82 : 76
@@ -100,18 +102,22 @@ export function createResolution(touch) {
       // Recover detail in a pause so resizing all targets never interrupts a drag.
       next = Math.min(100, percent + (touch ? 8 : 9))
     }
-    if (next === percent) return false
+    if (next === percent) { slow = critical = 0; return false }
     percent = next
     reset()
     return true
   }
   // Retain a learned pixel budget per location. A first visit starts at
   // the already proven scale; subsequent visits restore the local scale.
-  function enterRoom(index) {
+  function enterRoom(index,preset) {
     if (!touch || room===index) return false
     roomScales[room] = percent
     room = index
-    const next = roomScales[index] ?? percent
+    // B1 is a much denser scene. Start its first visit below the upstairs
+    // pixel ceiling on mobile-friendly presets rather than spending the
+    // first several input frames learning an obviously expensive budget.
+    const entry = index===1 && (preset==='low' || preset==='ultra-low') ? Math.min(82,percent) : percent
+    const next = roomScales[index] ?? entry
     const changed = next!==percent
     percent = next
     reset()

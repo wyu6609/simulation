@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { registerVariants } from '../disposeRooms.js'
 
 // Render-only index LOD. Keep the exact positions, packed normals, materials,
 // hinges and raycast geometry. Merge vertices within small local cells,
@@ -75,6 +76,10 @@ export function garageRenderLod(vehicle) {
         panel ??= node.userData.panel
         engine ||= node.name==='engine-bay'
       }
+      // Context loss happens between draws, when the original geometry
+      // is active. Retire the inactive variant's old Three.js GL listeners
+      // along with its shared attributes before WebGLRenderer rebuilds.
+      registerVariants(mesh,g,lod.geometry)
       parts.push({mesh,g,lod,panel,engine})
     })
   }
@@ -99,6 +104,7 @@ export function garageRenderLod(vehicle) {
   }
   function dispose() {
     restore()
+    for (const part of parts) registerVariants(part.mesh)
     for (const lod of variants.values()) lod?.geometry.dispose()
     variants.clear()
     parts.length=0
