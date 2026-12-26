@@ -7,6 +7,9 @@ import { resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 
 const stress = process.env.PROFILE_STRESS==='1'
+// Fixed pixel buffer and a synthetic 55 ms governor signal isolate
+// geometry/relief from dynamic-resolution changes in the Phase 12 A/B.
+const phase12 = stress && process.env.PROFILE_PHASE12==='1'
 const reloads = Number(process.env.PROFILE_RELOADS || 0)
 const realtime = process.env.PROFILE_REALTIME==='1'
 const walking = process.env.PROFILE_WALK==='1'
@@ -31,8 +34,8 @@ const forecast = {
 
 if (!Number.isInteger(reloads) || reloads < 0 || (reloads && (walking || trips || realtime || basement)))
   throw Error('Use PROFILE_RELOADS with a positive integer, starting in the apartment without other routes')
-if (guard && (deviceFilter !== 'phone' || !['medium','ultra-low'].includes(quality) || walking || basement))
-  throw Error('The render guard requires a phone starting in the apartment on Medium or Safe Mode')
+if (guard && (deviceFilter !== 'phone' || !['medium','low','ultra-low'].includes(quality) || walking || basement))
+  throw Error('The render guard requires a phone starting in the apartment on Medium, Low or Safe Mode')
 if (realtime && (deviceFilter!=='phone' || walking || trips || basement))
   throw Error('Use PROFILE_REALTIME alone on the phone starting in the apartment')
 if (stress && (deviceFilter!=='phone' || walking || trips || realtime || basement || reloads || gpu))
@@ -74,6 +77,8 @@ const server = await createServer({
         // Scene construction allocates UUIDs. Seed roaming independently
         // so adding a mesh cannot change which route Loki takes.
         .replace('createCats(scene, Math.random,', 'createCats(scene, () => 0.35,')
+        .replace('budget.sample(elapsed,','budget.sample('+(phase12 ? '.055,' : 'elapsed,'))
+        .replace('} else if (resolution.sample(elapsed,','} else if ('+(phase12 ? 'false && ' : '')+'resolution.sample(elapsed,')
         .replace('renderer.setAnimationLoop(draw)', `
         renderer.info.autoReset = false
         let now = performance.now()

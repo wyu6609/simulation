@@ -229,10 +229,13 @@ export function parkingDetail(vehicle) {
     return {hub,face,hardware}
   })
   let distant = false, lastSide, lastFace, lastTier, trim
-  function update(eye,low=false,tier=1) {
+  function update(eye,low=false,tier=1,constrained=false) {
     const x = eye.x, z = eye.z-vehicle.position.z
     const distance2=x*x+z*z
-    const far = low ? distance2>(distant ? 4.8 : 5.3)**2 :
+    // On a struggling Low device, omit only sub-15 cm fittings a little
+    // sooner. Keep the close inspection zone and every panel/picker intact.
+    const tight = tier===1 && constrained
+    const far = low ? distance2>(distant ? (tight ? 4.4 : 4.8) : (tight ? 4.9 : 5.3))**2 :
       tier===2 && distance2>(distant ? 6.9 : 7.6)**2
     const ultra = tier===0
     const side = Math.abs(x)>Math.abs(z)*1.8 && Math.abs(x)>1.35 ? Math.sign(x) : 0

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        quality: [ultra-low, medium]
+        quality: [ultra-low, low, medium]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

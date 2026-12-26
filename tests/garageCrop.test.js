@@ -26,7 +26,7 @@ function fixture() {
   return {g,car,camera,mesh}
 }
 
-test('Safe Mode clips the closed car to visible runs without changing picks or the next mirror',()=>{
+test('Low and Safe Mode clip the closed car to visible runs without changing picks or the next mirror',()=>{
   const {g,car,camera}=fixture()
   const sight=garageSight(car,[])
   const picker=panelPicker(car,{targets:{}},[],()=>{})
@@ -48,7 +48,14 @@ test('Safe Mode clips the closed car to visible runs without changing picks or t
   sight.restore()
   assert.equal(parkedRuns(g),full)
   assert.deepEqual(g.index.array,indices)
-  for (const [tier,panels] of [[0,{hood:.01}],[0,{rearLeft:1}],[1,{}],[2,{}],[3,{}]]) {
+  for (const [tier,constrained] of [[1,false],[2,true]]) {
+    sight.update(camera,tier,constrained)
+    sight.apply({})
+    assert.deepEqual(g.drawRange,{start:6*runSize,count:runSize})
+    sight.restore()
+    assert.deepEqual(g.drawRange,{start:0,count:8*runSize})
+  }
+  for (const [tier,panels] of [[0,{hood:.01}],[1,{rearLeft:1}],[2,{}],[3,{}]]) {
     sight.update(camera,tier)
     sight.apply(panels)
     assert.deepEqual(g.drawRange,{start:0,count:8*runSize})

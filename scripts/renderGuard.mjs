@@ -14,6 +14,11 @@ const limits = {
     ...apartment, skyline:[60,48_000], belly:[53,156_000],
     bay:[180,760_000], nose:[210,900_000], side:[220,1_150_000],
   },
+  low: {
+    ...apartment, desk:[50,50_000], deskLandscape:[65,110_000],
+    skyline:[60,48_000], belly:[53,156_000],
+    bay:[160,600_000], nose:[210,900_000], side:[220,1_050_000],
+  },
   'ultra-low': {
     ...apartment, desk:[50,40_000], deskLandscape:[60,68_000],
     skyline:[55,39_000], belly:[50,130_000],
@@ -36,9 +41,9 @@ export async function inspectApartment(page,quality,initial) {
   // shared runners and software WebGL vary in how long that work takes.
   check(quality,'desk',{...initial,boot})
   assert.ok(boot.textures<=45 && boot.geometries<=100,'Unexpected resources on initial load')
-  assert.equal(tier,quality==='medium' ? 2 : 0,'Graphics preset was overridden')
+  assert.equal(tier,quality==='medium' ? 2 : quality==='low' ? 1 : 0,'Graphics preset was overridden')
   await page.waitForFunction(()=>window.pendingIdle===0)
-  if (tier===0) {
+  if (tier<=1) {
     const size = page.viewportSize()
     async function rotate(viewport) {
       await page.setViewportSize(viewport)
@@ -168,7 +173,7 @@ export async function inspectPearl(page,quality,bay) {
 // Run after the fixed route and garage lifetime checks. Advancing the
 // simulation by several seconds before the belly pose changes cat locations.
 export async function inspectDeskSwipes(page,quality) {
-  if (quality!=='ultra-low') return
+  if (quality!=='ultra-low' && quality!=='low') return
   const size = page.viewportSize()
   async function rotate(viewport) {
     await page.setViewportSize(viewport)
@@ -211,7 +216,7 @@ export async function inspectDeskSwipes(page,quality) {
       }
     })
     console.log(JSON.stringify({quality,name:'deskSwipes-'+orientation,...result}))
-    assert.ok(result.captures>0 && result.captures<=10,'Fast desk turns repeatedly redrew the waterfront')
+    assert.ok(result.captures>0 && result.captures<=(quality==='low'?14:10),'Fast desk turns repeatedly redrew the waterfront')
     assert.equal(result.rooms,48,'A desk turn lost its live room draw')
     return result
   }

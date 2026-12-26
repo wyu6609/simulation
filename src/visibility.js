@@ -356,7 +356,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     // Each pass leaves its static draw ranges on the meshes. An unchanged
     // stationary camera can reuse them. A mirror, door, shadow bake, resize
     // or even a small change in the view invalidates this one-entry cache.
-    const seated = seatedDesk && seatedDesk(eye, camera.isPerspectiveCamera && !baking && !reflected && scene.userData.tier === 0)
+    const seated = seatedDesk && seatedDesk(eye, camera.isPerspectiveCamera && !baking && !reflected && (scene.userData.tier === 0 || (scene.userData.tier === 1 && scene.userData.seatedWindow)))
     const flags = +baking | (+reflected << 1) | (+throughBedroom << 2) | (+throughBath << 3) | (seated << 4)
     const changed = flags !== staticFlags || !staticView.equals(vp) || !staticEye.equals(eye)
     if (changed) {

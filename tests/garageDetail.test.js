@@ -168,3 +168,17 @@ test('opaque finishes share a hinge draw while retaining exact material data and
   }
   detail.dispose()
 })
+
+test('pressured Low trims distant fittings earlier but restores close inspection and recovered detail',()=>{
+  const vehicle = new T.Group(), wheels = new T.Group()
+  wheels.name = '18-inch SE wheels'
+  const g = new T.BoxGeometry(.04,.04,.04)
+  g.userData.pieces = [{end:g.index.count,assembly:'dash'}]
+  const fitting = new T.Mesh(g)
+  vehicle.add(wheels,fitting)
+  const detail = parkingDetail(vehicle)
+  for (const [z,pressure,visible] of [[5.1,false,true],[5.1,true,false],[4.6,true,false],[4.3,true,true],[5.1,true,false],[4.7,false,true],[3,true,true]]) {
+    detail({x:0,z},true,1,pressure)
+    assert.equal(fitting.visible,visible)
+  }
+})

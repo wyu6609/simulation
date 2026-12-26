@@ -45,7 +45,7 @@ function workstation(t, touch = true) {
 }
 
 test('Safe Mode at the phone seat submits fewer triangles and preserves nearest hits and blockers', t => {
-  const { camera, view, batches } = workstation(t)
+  const { camera, view, batches, scene } = workstation(t)
   const ray = new T.Raycaster()
   function sample() {
     const result = []
@@ -68,7 +68,11 @@ test('Safe Mode at the phone seat submits fewer triangles and preserves nearest 
     const full = view(1, aspect)
     const counts = full.map(g => g.drawRange.count)
     const hits = sample()
+    scene.userData.seatedWindow = true
+    const lowSeat = view(1,aspect)
+    scene.userData.seatedWindow = false
     const seated = view(0, aspect)
+    assert.deepEqual(lowSeat,seated)
     for (const [i, g] of seated.entries()) {
       assert.equal(g.attributes.position, full[i].attributes.position)
       assert.ok(g.drawRange.count > 0 && g.drawRange.count < counts[i])

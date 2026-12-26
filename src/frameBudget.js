@@ -17,10 +17,10 @@ export function initialTier({ touch, dpr=1, cores, memory, maxTexture, renderer=
 // object creation. Idle, hidden, loading and reader time are excluded.
 export function frameBudget() {
   const history = new Float32Array(90), sorted = new Float32Array(history.length)
-  let cursor, count, sum, next, pressure, headroom, cooldown, recovery, warmup, quiet
+  let cursor, count, sum, next, pressure, headroom, cooldown, recovery, warmup, quiet, severe
   let average = 0, p95 = 0, relief = 0
   function reset(delay = 0) {
-    cursor = count = sum = next = pressure = headroom = quiet = 0
+    cursor = count = sum = next = pressure = headroom = quiet = severe = 0
     average = p95 = relief = 0
     warmup = .55
     cooldown = delay
@@ -37,6 +37,10 @@ export function frameBudget() {
     quiet = interacting ? 0 : quiet + dt
     cooldown = Math.max(0,cooldown-dt)
     recovery = Math.max(0,recovery-dt)
+    // React to consecutive dropped frames without waiting for a complete
+    // p95 interval. A single compile or ordinary 30 Hz never trips this.
+    severe = dt>.045 ? severe+1 : 0
+    if ((auto || tier<=1) && severe>=8) relief = 4
     if (count === history.length) sum -= history[cursor]
     else count++
     history[cursor] = dt*1000
@@ -52,8 +56,8 @@ export function frameBudget() {
     sorted.sort()
     average = sum/count
     p95 = sorted[Math.ceil(.95*count)-1]
-    // Pinned Safe Mode can reduce background work, never change tier.
-    if ((!auto && tier !== 0) || cooldown > 0) return 0
+    // Pinned mobile-friendly presets can reduce background work, never change tier.
+    if ((!auto && tier > 1) || cooldown > 0) return 0
     // A steady OS-imposed 30 Hz cadence is not evidence of GPU overload.
     const capped = sorted[0] >= 30 && p95 <= 35.5
     const over = !capped && (average > 21 || p95 > 32)

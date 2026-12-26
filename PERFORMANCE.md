@@ -1,5 +1,52 @@
 # Walking and first-use performance
 
+## Phase 12: older phone budgets and browser recovery
+
+Phase 11 established that the seated lens exposes more geometry and outdoor redraws than standing at the same desk. Phase 12 extends the exact seated furniture and garment ranges to mobile Low (the full geometry remains for picking, reflections, shadows and walking). Under sustained pressure Low uses the existing compact screen mask, lighter hammock detail during swipes and slower panoramic refreshes; Safe Mode also holds distant captures longer. Room/monitor inputs remain live. Eight consecutive frames above 45 ms trigger temporary relief instead of waiting for a full percentile window. A steady 30 Hz cadence and isolated dropped frames do not trigger it. Manual Low/Safe presets remain pinned; Auto can still change tier. Idle preparation yields while constrained.
+
+B1 receives the same governor signal. Opaque closed-car clipping is exact in Low/Safe and available to constrained Auto Medium; open panels, shared wheels, transparent batches and the full-resolution picker retain their existing behavior. Low uses depth-first opaque shell ordering and, only under pressure, reduces distant tiny fitting detail sooner and drops discretionary exhaust vapor. Close panel inspection, paint, lighting and mirrors remain intact. Mobile drawing-buffer scale is learned independently for B1 and Floor 38, so returning from B1 restores the previously learned apartment scale rather than inheriting the garage's pixel budget.
+
+Optional compressed material loading has a shared 12-second deadline; a missing browser API, blocked decoder or late result falls back to locally generated maps without interrupting startup. On cancellation, close the decoder and dispose partial or late textures. Resize falls back to the window event if ResizeObserver is unavailable. Broken GPU timer queries disable telemetry for that context, not rendering. Context loss still preserves room and controls; repeated loss within 60 seconds selects Safe Mode and caps the Auto mobile buffer at 68% of its preset (or the already smaller scale), without overwriting the saved preference. A context that has not restored after 12 seconds offers a reload/portfolio message; later restoration can still succeed. WebGL 2 is still required.
+
+### Fixed workload comparison
+
+Compared with Phase 11 commit `41a1358`: Chromium/SwiftShader, 4× CPU throttling, fixed 390 × 844 and 844 × 390 Low buffers, local replay of the portfolio site, fixed weather. Each view ran 12 warmup and 24 measured frames. The profiler advances the simulation at 30 Hz, injects the same sustained 55 ms sample into the governor on both revisions and holds the pixel scale to isolate geometry/pressure relief. Rapid pan uses three ±0.85 rad cycles. FPS is wall-clock elapsed, triangles include all passes. One run per revision; this is a diagnostic sample, not a hardware benchmark.
+
+| View | Phase 11 FPS | Phase 12 FPS | Phase 11 triangles | Phase 12 triangles |
+| --- | ---: | ---: | ---: | ---: |
+| Portrait desk | 18.38 | 20.67 | 35,870 | 19,798 |
+| Portrait desk pan | 13.23 | 14.17 | 67,258 | 44,878 |
+| Portrait bay | 5.42 | 5.64 | 479,117 | 470,421 |
+| Portrait bay pan | 8.69 | 9.65 | 137,483 | 135,309 |
+| Portrait close side pan | 3.43 | 3.52 | 312,253 | 279,631 |
+| Landscape desk | 12.24 | 14.50 | 77,067 | 44,189 |
+| Landscape desk pan | 15.29 | 17.99 | 67,981 | 38,143 |
+| Landscape bay | 6.13 | 6.40 | 501,835 | 493,139 |
+| Landscape bay pan | 6.16 | 6.27 | 496,076 | 487,294 |
+| Landscape close side pan | 2.96 | 3.12 | 472,161 | 445,967 |
+
+Desk pans submit 33–44% fewer triangles. The slower portrait tail is not eliminated: p95 in the short portrait pan sample was 121.3 → 132.6 ms, versus 107.4 → 94.4 ms in landscape. The close RAV4 view remains the most expensive, and small garage timing changes are within likely run-to-run variance. No physical K51, iPhone or guaranteed 10 FPS gain is inferred. The fixed buffer comparison excludes additional dynamic pixel reductions. The temporarily softer or lower-rate distant view and missing fine fittings/exhaust under pressure are deliberate, limited tradeoffs.
+
+A second diagnostic used 48 measured frames per desk view, with the same replay, throttle, fixed buffers and pan amplitude (`PROFILE_DESK_ONLY=1 PROFILE_FRAMES=48`). It ran during separate UI regression work, so shared host/scheduling variability is possible:
+
+| Rapid pan | Phase 11 FPS | Phase 12 FPS | Phase 11 p95 (ms) | Phase 12 p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Low portrait | 9.26 | 12.01 | 212.0 | 151.2 |
+| Low landscape | 10.45 | 15.22 | 185.2 | 108.1 |
+| Safe portrait | 13.34 | 13.91 | 135.4 | 133.3 |
+| Safe landscape | 16.67 | 14.45 | 81.5 | 118.9 |
+
+The Low geometry reduction repeats (72,324 → 46,923 triangles in portrait and 70,626 → 37,910 in landscape). Safe Mode already had the seated subsets in Phase 11; the new paths focus on reliability and relief. Because the Safe timings were mixed, repeat the Safe comparison after the other browser workloads finish. With the same 48-frame trace, portrait pan improved 18.18 → 20.49 FPS (p95 93.5 → 86.5 ms), landscape 21.95 → 24.66 FPS (p95 72.5 → 78.4 ms). Stationary improved 27.19 → 28.55 FPS portrait and 22.97 → 23.67 landscape at identical triangle counts. The isolated run supports a modest Safe Mode average-FPS gain, but the tail and cross-run variance do not justify a universal frame-time improvement claim.
+
+To repeat against a separate checkout (with dependencies installed), use:
+
+```sh
+PROFILE_STRESS=1 PROFILE_PHASE12=1 PROFILE_QUALITY=low PROFILE_CPU=4 \
+  PROFILE_FRAMES=24 PROFILE_SITE=/path/to/portfolio-fixture node scripts/profile.mjs /path/to/checkout
+```
+
+The normal unit suite verifies the governor, room scale isolation, 30 Hz behavior, optional asset deadline and late-result release, GPU timer failure, recovery timeout, closed/open car ranges and desk visibility across orientation and reflection passes. Browser regressions inject missing optional graphics APIs, a stalled texture worker and actual WebGL context loss. The render guard now runs Low as well as Medium and Safe Mode in CI, including the measured Low landscape peak budget (110,000 triangles) and a 14-capture limit per 48-frame Low sweep. Locally, Safe Mode passed five B1 round trips (155 retained geometries, 58 textures and 66 programs on each return); Low and Medium each passed three round trips with stable retained counts. Every 48-frame Safe Mode/Low swipe kept 48 live room draws, with no additional textures on the repeated portrait path. Chromium passed all 30 browser regressions, including missing APIs, stalled decoding, single and repeated context loss, phone/desktop input, garage navigation and HUD layout. All 440 unit tests and the production build passed. Linux WebKitGTK completed the desk, garage and return with zero GL errors in both ordinary Auto and simulated touch/2 GB/4-core Auto (ResizeObserver disabled). This is an engine smoke check, not a physical iOS or Android test.
+
 ## Phase 11 follow-up: rapid camera turns from the portfolio chair
 
 The same-position comparison isolates the seated slowdown rather than treating an entire room as expensive. In the 390 × 844 portrait phone workload, the seated eye uses a 111.4° vertical field of view to fit the curved monitor; standing uses 64.1°. Standing at the same X/Z and sweeping the camera submitted about 40,000 triangles per frame (20.8 FPS), compared with 78,000 seated (13.4 FPS). Holding the standing eye closer to seated height still submitted only about 42,500. Disabling the seated monitor projection and hiding the live portfolio raised 13.4 FPS to 14.7; bypassing only the waterfront reached 21.4. These ablations point to the combination of the wide view, repeated landscape captures and foreground geometry rather than a keyboard event loop or the embedded site alone.

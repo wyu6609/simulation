@@ -12,8 +12,9 @@ export function garageSight(vehicle, parked) {
   const detail = pearlOcclusion(vehicle)
   const eye = new Vector3()
   let visible = true, crop = false
-  function update(camera,tier) {
-    crop = tier === 0
+  function update(camera,tier,constrained=false) {
+    // Exact closed-panel clipping is also safe for Low and pressured Auto Medium.
+    crop = tier <= 1 || (tier === 2 && constrained)
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     eye.copy(camera.position)

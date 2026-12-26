@@ -129,6 +129,7 @@ export function qualityMenu(renderer,scene,touch,configure,exterior) {
   })
   return {
     select, ceiling, constrain,
+    get constrained() { return scene.userData.constrained },
     get tier() { return tier },
     get value() { return levels[tier] },
     get automatic() { return select.value==='auto' },

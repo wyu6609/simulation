@@ -450,10 +450,11 @@ test('Safe Mode desk refreshes distant traffic at 4 Hz, keeping the room and tur
 
 // Exercise the actual chair swivel circle, not just a stationary camera.
 test('rapid seated turns use a bounded panoramic capture in portrait and landscape',()=>{
-  for (const tier of [0,1]) for (const [width,height] of [[336,728],[728,336]]) {
+  for (const tier of [0,1]) for (const pressure of [false,true]) for (const [width,height] of [[336,728],[728,336]]) {
     const { hudson,camera,trace,draw,pass,tower,renderer } = fixture()
     hudson.userData.tier = tier
-    hudson.userData.atDesk = tier===0
+    hudson.userData.atDesk = tier===0 || pressure
+    hudson.userData.constrained = pressure
     hudson.userData.seatedWindow = true
     trace.width = width
     trace.height = height
@@ -493,7 +494,7 @@ test('rapid seated turns use a bounded panoramic capture in portrait and landsca
       }
     }
     assert.ok(capturedTower, 'missing previously culled skyline geometry')
-    assert.ok(trace.captures <= (tier===0 ? 8 : 14), 'panorama recaptured during camera turns')
+    assert.ok(trace.captures <= (pressure ? 6 : tier===0 ? 8 : 14), 'panorama recaptured during camera turns')
     assert.equal(trace.rooms,49)
     assert.equal(trace.sampled,49)
     assert.equal(trace.direct,0)

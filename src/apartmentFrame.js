@@ -86,18 +86,20 @@ export function createApartmentFrame({
     time = seconds
     const low = quality.tier <= 1
     const balanced = touch && quality.tier === 2
-    const atDesk = touch && quality.tier === 0 && !game.state.walking && !game.state.inspectingPC
-    const deskGaze = atDesk ? gaze.set(0,0,-1).applyQuaternion(camera.quaternion) : null
+    const atDesk = touch && low && !game.state.walking && !game.state.inspectingPC
+    const paceDesk = atDesk && (quality.tier === 0 || quality.constrained)
+    const deskGaze = paceDesk ? gaze.set(0,0,-1).applyQuaternion(camera.quaternion) : null
     if (atDesk) {
       if (trackingDesk && Math.abs(priorGaze.dot(camera.quaternion)) < Math.cos(Math.max(.025,.55*dt)/2))
         lastDeskSweep = time
       priorGaze.copy(camera.quaternion)
     } else lastDeskSweep = -Infinity
     trackingDesk = atDesk
-    const sweeping = atDesk && time-lastDeskSweep<.18
+    const sweeping = paceDesk && time-lastDeskSweep<.18
     pets.update(time, dt, camera.position, low, balanced, deskGaze, sweeping)
-    exterior.userData.atDesk = atDesk
-    const seatedWindow = touch && low && !game.state.walking && !game.state.inspectingPC
+    exterior.userData.atDesk = paceDesk
+    const seatedWindow = atDesk
+    scene.userData.seatedWindow = seatedWindow
     if (exterior.userData.seatedWindow && !seatedWindow) renderWindow.releaseSeat()
     exterior.userData.seatedWindow = seatedWindow
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)

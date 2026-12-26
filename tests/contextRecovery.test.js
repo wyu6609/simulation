@@ -4,7 +4,7 @@ import { Scene, BoxGeometry, MeshBasicMaterial, Mesh, Texture } from 'three'
 import { watchContext } from '../src/contextRecovery.js'
 import { createGarage } from '../src/garage.js'
 
-function setup(lost = false) {
+function setup(lost = false,timeoutMs=12000) {
   const events = []
   const canvas = new EventTarget()
   const renderer = {
@@ -15,13 +15,14 @@ function setup(lost = false) {
   const loading = {
     step:label => events.push(label),
     finish:() => events.push('finish'),
+    error:label=>events.push(label),
   }
   const garage = { scene:new Scene(), releaseTargets:() => events.push('targets'), busy:false }
   const scene = new Scene(), outdoorScene = new Scene()
   const context = watchContext(renderer,{
-    garage, loading, scene, outdoorScene,
+    garage, loading, scene, outdoorScene, timeoutMs,
     pause:() => events.push('pause'),
-    resume:() => events.push('resume'),
+    resume:repeated=>events.push(repeated?'resume repeated':'resume'),
   })
   const lose = () => canvas.dispatchEvent(new Event('webglcontextlost',{cancelable:true}))
   const restore = () => canvas.dispatchEvent(new Event('webglcontextrestored'))
@@ -51,7 +52,7 @@ test('context recovery releases shared GPU state once per loss and keeps the sce
     restore()
     assert.equal(context.lost,false)
     assert.equal(renderer.shadowMap.needsUpdate,true)
-    assert.deepEqual(events.slice(3),['resume','finish'])
+    assert.deepEqual(events.slice(3),[i===2?'resume repeated':'resume','finish'])
     assert.equal(garage.scene.children[0],car)
     assert.deepEqual(car.position.toArray(),[2,0,-3])
     assert.equal(geometry.attributes.position.array,positions)
@@ -89,4 +90,16 @@ test('terminal pagehide aborts a pending B1 visit before touching a disposed ren
     assert.equal(garage.busy,false)
     assert.equal(garage.scene,undefined)
   }
+})
+
+test('an unrecoverable context offers guidance and a later restore still resumes',async()=>{
+  const {events,context,lose,restore}=setup(false,10)
+  lose()
+  await new Promise(resolve=>setTimeout(resolve,30))
+  assert.equal(context.lost,true)
+  assert.match(events.at(-1),/Reload or open the portfolio/)
+  restore()
+  assert.equal(context.lost,false)
+  assert.deepEqual(events.slice(-2),['resume','finish'])
+  context.dispose()
 })

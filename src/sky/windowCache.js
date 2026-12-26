@@ -107,7 +107,7 @@ export function windowCache(hudson) {
       panoramaStamp===-Infinity || Math.abs(camera.position.y-panorama.position.y)>.025
     // Initial coverage must be complete. Subsequent refreshes update one
     // half at a time so a wide draw cannot monopolize a slow phone frame.
-    if (rebuild || nextTile || now-panoramaStamp>=(tier===0 ? .5 : .25)-.0001) {
+    if (rebuild || nextTile || now-panoramaStamp>=(hudson.userData.constrained ? .75 : tier===0 ? .5 : .25)-.0001) {
       const index = rebuild ? -1 : nextTile
       panoramaStamp = -Infinity
       if (!panoramaTarget) {

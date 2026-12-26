@@ -21,31 +21,34 @@ export async function portfolio(page,site) {
 export async function compare(page,quality,throttle) {
   const count = Number(process.env.PROFILE_FRAMES || 90)
   if (!Number.isInteger(count) || count<12) throw Error('Use PROFILE_FRAMES >= 12')
+  const phase12 = process.env.PROFILE_PHASE12==='1'
+  const deskOnly = phase12 && process.env.PROFILE_DESK_ONLY==='1'
   const site = process.env.PROFILE_SITE
   await page.waitForSelector('#monitor.online')
   if (site) {
     const frame = page.frameLocator('#desktopSite')
     await frame.locator('body').filter({hasText:/William Yu/i}).waitFor()
   }
-  const info = { quality, throttle, site:site==='live'?'live':site?'replay':'blank' }
+  const info = { quality, throttle, phase12, site:site==='live'?'live':site?'replay':'blank' }
   for (const [width,height] of [[390,844],[844,390]]) {
     await page.setViewportSize({width,height})
     await page.waitForFunction(w=>document.getElementById('view').clientWidth===w,width)
     await page.evaluate(()=>window.measure.step(1000/30))
     const sample = async (name,pan=0,pose=null,hide=false) => {
-      const report = await page.evaluate(measure,{count,pan,pose,hide})
+      const report = await page.evaluate(measure,{count,pan,pose,hide,cycles:phase12?3:1})
       console.log(JSON.stringify({...info,width,name,...report}))
     }
     await sample('desk')
-    await sample('deskPan',.32)
+    await sample('deskPan',phase12?.85:.32)
     // The same mounted iframe, camera route and WebGL workload. This
     // isolates display cost, not background JS in the nested document.
-    await sample('deskPanHidden',.32,null,true)
+    if (!phase12) await sample('deskPanHidden',.32,null,true)
+    if (deskOnly) continue
     await page.evaluate(()=>window.enterB1())
     await page.waitForFunction(()=>window.measure.basement.active)
     await sample('bay')
-    await sample('bayPan',.32)
-    await sample('sidePan',.32,[-1.94,-1.42,-1.57,-.3])
+    await sample('bayPan',phase12?.85:.32)
+    await sample('sidePan',phase12?.85:.32,[-1.94,-1.42,-1.57,-.3])
     await page.keyboard.press('e')
     await page.waitForFunction(()=>!window.measure.basement.active)
   }
@@ -53,7 +56,7 @@ export async function compare(page,quality,throttle) {
 
 // One fixed 30 Hz simulation step per browser frame keeps routes and
 // resolution comparable. Measure actual wall time including missed frames.
-async function measure({count,pan,pose,hide}) {
+async function measure({count,pan,pose,hide,cycles}) {
   const {renderer,game,step} = window.measure
   const monitor = document.getElementById('monitor')
   const {player} = game.state
@@ -64,7 +67,7 @@ async function measure({count,pan,pose,hide}) {
   const intervals=[], cpu=[]
   try {
     for (let i=-12;i<count;i++) {
-      player.yaw=yaw+pan*Math.sin(i*2*Math.PI/count)
+      player.yaw=yaw+pan*Math.sin(i*2*Math.PI*cycles/count)
       const start=performance.now()
       step(1000/30)
       const elapsed=performance.now()-start

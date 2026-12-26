@@ -49,6 +49,8 @@ export function createFrameClock(touch = false) {
 // mirror visit). Ignore the period immediately following a resize or resume.
 export function createResolution(touch) {
   let percent = 100, samples, busy, cool
+  let room = 0
+  const roomScales = [undefined, undefined]
   let warmup, frames, elapsed, fast, slow, headroom, quiet
   function reset() {
     samples = busy = cool = 0
@@ -103,5 +105,27 @@ export function createResolution(touch) {
     reset()
     return true
   }
-  return { reset, restart() { percent = 100; reset() }, sample, get quality() { return percent / 100 } }
+  // Retain a learned pixel budget per location. A first visit starts at
+  // the already proven scale; subsequent visits restore the local scale.
+  function enterRoom(index) {
+    if (!touch || room===index) return false
+    roomScales[room] = percent
+    room = index
+    const next = roomScales[index] ?? percent
+    const changed = next!==percent
+    percent = next
+    reset()
+    return changed
+  }
+  return { reset, enterRoom, restart() {
+    percent = 100
+    roomScales.fill(undefined)
+    reset()
+  }, emergency() {
+    // After repeated graphics loss preserve or lower the current buffer,
+    // rather than immediately reallocating the largest Safe Mode target.
+    percent = Math.min(percent,68)
+    roomScales.fill(undefined)
+    reset()
+  }, sample, get quality() { return percent / 100 } }
 }

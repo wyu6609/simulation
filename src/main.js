@@ -236,14 +236,14 @@ async function start() {
     game.resize(w / h, w, h)
   }
   // Browser toolbars and fullscreen can trigger both events for one change.
-  const observer = new ResizeObserver(resize)
-  observer.observe(view)
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null
+  observer?.observe(view)
   window.addEventListener('resize', resize)
   let warm
   function warmUp(linked) {
     return prepareWalk(renderer, camera, scene, outdoorScene, refrigerator, quality,
       () => !disposed && !context.lost && !document.hidden && !garage.active && !garage.busy &&
-        !game.interacting && !computer.zoomed,
+        !game.interacting && !computer.zoomed && !quality.constrained,
       {
         touch, primed:linked, prepareHead:player.prepareHead,
         companionReady:() => companionGeometry?.ready,
@@ -279,21 +279,31 @@ async function start() {
       stats?.dispose()
       stats = null
     },
-    resume() {
+    resume(repeated) {
       if (disposed) return
+      // Repeated context loss is stronger evidence than hardware hints.
+      // Auto may shed allocations; pinned visitor settings stay intact.
+      if (repeated && touch && quality.automatic) {
+        if (quality.tier>0) quality.shift(-quality.tier)
+        resolution.emergency()
+        bufferPending = true
+      }
       warm = warmUp(false)
       if (overlay.checked) showStats()
       syncLoop()
+      if (repeated) budget.reset(15)
     },
   })
   document.addEventListener('visibilitychange', syncLoop)
   resize()
   warm = warmUp(primed)
   let downstairs = garage.active, pausedSampling = false
+  resolution.enterRoom(+downstairs)
   function draw(now) {
     if (document.hidden || context.lost || garage.busy || disposed) return
     if (downstairs !== garage.active) {
       downstairs = garage.active
+      if (resolution.enterRoom(+downstairs)) bufferPending = true
       resetClocks()
     }
     const covered = !downstairs && computer.zoomed && compactReader.matches
@@ -316,7 +326,7 @@ async function start() {
     // Measure all scene passes together. Use the same timer for telemetry
     // and adaptive settings so simultaneous TIME_ELAPSED queries can never overlap.
     let gpuMs
-    if ((stats || (touch && (quality.automatic || quality.tier === 0) && !paused)) && now >= nextSample) {
+    if ((stats || (touch && (quality.automatic || quality.tier <= 1) && !paused)) && now >= nextSample) {
       gpu ??= timer(renderer.getContext())
       gpuMs = gpu.start()
       nextSample = now + 145
@@ -339,7 +349,7 @@ async function start() {
     if (garage.active) {
       // Resolve door pushes before placing hands and feet relative to the eye.
       garageTime += dt
-      garage.update(camera,game.state.player,dt,low)
+      garage.update(camera,game.state.player,dt,low,budget.constrained)
       const avatar = player(camera,game.state,garageTime,dt,garage.scene)
       garage.draw(camera,avatar)
       sound.update(game.state,null,now*.001,time)
@@ -347,7 +357,7 @@ async function start() {
       time += dt
       apartmentFrame(now, dt, time)
       warm.schedule()
-      computer.project(width, height, touch && quality.tier === 0)
+      computer.project(width, height, touch && (quality.tier === 0 || (low && quality.constrained)))
     }
     const gpuTime = gpu?.stop()
     stats?.end(now, gpuTime)
@@ -365,7 +375,8 @@ async function start() {
     companionGeometry?.dispose()
     warm.dispose()
     renderer.setAnimationLoop(null)
-    observer.disconnect()
+    observer?.disconnect()
+    window.removeEventListener('resize',resize)
     stats?.dispose()
     effects.dispose()
     renderWindow.dispose()

@@ -249,11 +249,11 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
     pose(assembly.positions)
     moving = true
   }
-  function update(camera,player,dt,low=false,tier=low ? 1 : 2) {
+  function update(camera,player,dt,low=false,tier=low ? 1 : 2,constrained=false) {
     const scale = tier===0 ? .125 : low ? .25 : 1
     if (scale!==mirrorScale) {
       mirrorScale = scale
-      room.reduceOverdraw(tier===0)
+      room.reduceOverdraw(low)
       floorMap(tier===0)
       signs(tier===0)
       lighting.update(tier)
@@ -267,10 +267,10 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
       stops(assembly.positions,player)
       camera.position.x = player.x
     }
-    sight.update(camera,tier)
-    if ((sight.car && detail(player,low,tier)) || moved) picker.refresh()
+    sight.update(camera,tier,constrained)
+    if ((sight.car && detail(player,low,tier,constrained)) || moved) picker.refresh()
     const angle = Math.atan2(player.x,player.z-centerZ)
-    ignition.update(dt,angle,renderer.domElement.height,sight.car,sight.exhaust)
+    ignition.update(dt,angle,renderer.domElement.height,sight.car,sight.exhaust && !(constrained && low))
   }
   function draw(camera,avatar) {
     beginTransforms()

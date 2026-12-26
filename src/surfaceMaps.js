@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { optionalAsset } from './optionalAsset.js'
 
 // Prebaked textures are optional. Tests, devices without block compression
 // and offline clients with missing assets can regenerate the same patterns.
@@ -38,8 +39,8 @@ export function unpackSurfaces(bytes,format) {
   return groups
 }
 
-async function nativeBundle({url,size},format,progress) {
-  const response = await fetch(url)
+async function nativeBundle({url,size},format,progress,signal) {
+  const response = await fetch(url,{signal})
   if (!response.ok) throw Error('Missing surface bundle')
   let stream = response.body, received = 0
   if (typeof TransformStream==='function') {
@@ -65,44 +66,45 @@ export async function loadSurfaces(renderer, onProgress) {
   const astc = renderer.extensions.has('WEBGL_compressed_texture_astc')
   const atlas = bundles && (astc ? bundles.astc : renderer.extensions.has('EXT_texture_compression_bptc') && bundles.bc7)
   let floor = 0
-  if (atlas && typeof DecompressionStream==='function') {
-    try {
-      const format = astc ? THREE.RGBA_ASTC_4x4_Format : THREE.RGBA_BPTC_Format
-      const groups = await nativeBundle(atlas, format, f=>{
-        if (f<=floor) return
-        floor = f
-        onProgress?.(f)
-      })
-      for (const [key,maps] of groups) packed.set(key,maps)
-      onProgress?.(1)
-      return
-    } catch (error) {
-      console.warn('Using KTX2 fallback',error)
-    }
-  }
-  const requests = new AbortController()
   try {
-    // The entry chunk carries URLs only. Start the atlases alongside
-    // the loader, yielding priority to its JS and WASM on slow links.
-    const reader = import('./readSurfaces.js')
-    const assets = import.meta.glob('./materials/*.ktx2', {query:'?url',import:'default',eager:true})
-    const files = Object.entries(assets)
-    let finished = 0
-    const advance = () => {
-      if (!requests.signal.aborted) onProgress?.(floor + (1-floor)*++finished / (2*files.length+1))
-    }
-    const pending = files.map(([path,url]) => ({
-      path,
-      data:fetch(url,{signal:requests.signal,priority:'low'})
-        .then(r => r.ok ? r.arrayBuffer() : null).catch(()=>null).finally(advance),
-    }))
-    const { readSurfaces } = await reader
-    for (const [key, maps] of await readSurfaces(renderer,pending,advance)) packed.set(key,maps)
+    const groups = await optionalAsset(async signal => {
+      if (atlas && typeof DecompressionStream==='function') {
+        try {
+          const format = astc ? THREE.RGBA_ASTC_4x4_Format : THREE.RGBA_BPTC_Format
+          return await nativeBundle(atlas,format,f=>{
+            if (signal.aborted || f<=floor) return
+            floor = f
+            onProgress?.(f)
+          },signal)
+        } catch (error) {
+          if (signal.aborted) throw error
+          console.warn('Using KTX2 fallback',error)
+        }
+      }
+      if (typeof Worker!=='function' || typeof WebAssembly!=='object' || signal.aborted) return new Map()
+      // Start transfers alongside the decoder, using the same deadline.
+      const reader = import('./readSurfaces.js')
+      const assets = import.meta.glob('./materials/*.ktx2', {query:'?url',import:'default',eager:true})
+      const files = Object.entries(assets)
+      let finished = 0
+      const advance = () => {
+        if (!signal.aborted) onProgress?.(floor + (1-floor)*++finished / (2*files.length+1))
+      }
+      const pending = files.map(([path,url]) => ({
+        path,
+        data:fetch(url,{signal,priority:'low'})
+          .then(r => r.ok ? r.arrayBuffer() : null).catch(()=>null).finally(advance),
+      }))
+      const { readSurfaces } = await reader
+      if (signal.aborted) return new Map()
+      return readSurfaces(renderer,pending,advance,signal)
+    },12_000,groups=>{
+      for (const maps of groups.values()) for (const texture of Object.values(maps)) texture.dispose()
+    })
+    for (const [key,maps] of groups) packed.set(key,maps)
   } catch (error) {
     console.warn('Using local material generators',error)
   } finally {
-    // A missing decoder can fail before the transfers have settled.
-    requests.abort()
     onProgress?.(1)
   }
 }
