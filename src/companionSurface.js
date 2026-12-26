@@ -45,10 +45,10 @@ export function companionMaterial() {
     shader.fragmentShader = 'varying float vSkin;\n'+shader.fragmentShader
       .replace('#include <roughnessmap_fragment>',`
         vec4 relief = texture2D(normalMap,vNormalMapUv) - .5;
-        float roughnessFactor = mix(roughness + relief.a*.09, .59 + relief.b*.21, vSkin);
-        diffuseColor.rgb *= 1. + mix(relief.b*.042,relief.a*.051,vSkin);`)
+        float roughnessFactor = mix(roughness + relief.a*.09, .64 + relief.b*.15, vSkin);
+        diffuseColor.rgb *= 1. + mix(relief.b*.042,relief.a*.035,vSkin);`)
       .replace('#include <normal_fragment_maps>',`
-        vec2 slope = mix(relief.rg*.40, relief.ba*.065, vSkin);
+        vec2 slope = mix(relief.rg*.40, relief.ba*.05, vSkin);
         normal = normalize(normal + tbn[0]*slope.x + tbn[1]*slope.y);`)
     wrapDiffuse(shader,true,'vSkin')
   }

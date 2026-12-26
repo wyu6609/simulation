@@ -58,7 +58,9 @@ function shape(mapped, draw, fit) {
         vertices.push(x * 0.001, y * 0.001, z * 0.001)
         tissue.push(dye === skin || dye === 0xf2c4b4 ? 255 : 0)
         uv.push(i / n * repeats, (y + .24*x) / 84)
-        colors.push(tint.r * k, tint.g * k, tint.b * k)
+        // Bake a restrained warm tint and contact shading into exposed skin only.
+        const shade = dye === skin ? 1 - .035 * (1 - cos(tau * i / n)) : 1
+        colors.push(tint.r * k * shade, tint.g * k * shade, tint.b * k * shade)
         if (i < n && j < m) {
           const a = offset + j * (n + 1) + i
           indices.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1)
@@ -796,10 +798,10 @@ export function* sculptFace() {
       const tip = bell(a, 13) * bell(y + 39, 5)
       return scratch
         .copy(paint(skin))
-        .lerp(paint(0xe87479), .32 * cheek)
-        .lerp(paint(0xe5837d), .18 * bell(y + 29,9) * bell(z,14))
-        .lerp(paint(0x753a39), .31 * shadow + .32 * tip)
-        .multiplyScalar(1 - 0.16 * soft(a, 45, 70) - 0.3 * soft(-y, 92, 108))
+        .lerp(paint(0xe5978d), .38 * cheek)
+        .lerp(paint(0xe89b86), .22 * bell(y + 29,9) * bell(z,14))
+        .lerp(paint(0x87514a), .27 * shadow + .26 * tip)
+        .multiplyScalar(1 - 0.125 * soft(a, 45, 70) - 0.23 * soft(-y, 92, 108))
     },
   )
 
@@ -982,8 +984,8 @@ function* makePassengerHead(matte, prepared) {
   head.name = 'passenger-face'
   addHair(head, surfaces.hair)
   const properties = {
-    eyes: { roughness: 0.39 },
-    expression: { roughness: 0.73 },
+    eyes: { roughness: 0.36 },
+    expression: { roughness: 0.69 },
     gold: { roughness: 0.26, metalness: 0.68 },
   }
   for (const [finish, geo] of Object.entries(surfaces)) {
