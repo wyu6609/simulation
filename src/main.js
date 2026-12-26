@@ -27,7 +27,7 @@ import { kitchenCompanion } from './companion.js'
 import { createComputer, loadPortfolio } from './computer.js'
 import { createDesk } from './desk.js'
 import { createDeskLift } from './bedroomDesk.js'
-import { disposeRooms } from './disposeRooms.js'
+import { disposeRooms, releaseGeometryBuffers } from './disposeRooms.js'
 import { timer } from './gpuTimer.js'
 import { frameBudget } from './frameBudget.js'
 import { bindDisplayClock, displays } from './displays.js'
@@ -166,6 +166,9 @@ async function start() {
     probe.release()
     cabinet.release()
     mirror.release()
+    // Safe mode prioritizes a smaller concurrent GPU working set.
+    // Keep CPU arrays and shader programs; Three reuploads visible buffers on return.
+    if (touch && quality.tier===0) releaseGeometryBuffers(outdoorScene)
   })
   const game = setupControls({
     garage,

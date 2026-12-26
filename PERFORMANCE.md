@@ -1,5 +1,46 @@
 # Walking and first-use performance
 
+## Phase 30: lower resident geometry count in B1 on Safe mobile
+
+Safe touch devices release GPU geometry allocations belonging to the hidden waterfront on B1 entry. Source geometry arrays, texture storage and shader programs stay in memory; Three uploads any required buffers when the user returns. The apartment, controls and scene state are retained. Manual Low, Medium, High and non-touch devices retain their previous warm geometry policy.
+
+In three direct desk/B1 round trips before warming the apartment, the garage resident geometry count was 137 → 121. After the full apartment guard walkthrough it was 256 → 213 across all three trips, with the same 73 textures, 92 programs, initial bay calls and triangles. The return desk held 129 instead of 156 resident geometries, and all repeated swipe and resource ceilings passed. First return step ms (one software render with `gl.finish`, not total interaction latency) measured 24/5/6 before and 24/6/6 after the warmed walkthrough. The small cold run had a single 18 ms return instead of 8 ms. Reupload time on real mobile hardware can vary. Geometry counts are not a measure of physical VRAM bytes.
+
+Reproduce with `PROFILE_GUARD=1 PROFILE_TRIP_TIME=1 PROFILE_TRIP_COUNT=3 PROFILE_QUALITY=ultra-low node scripts/profile.mjs /path/to/checkout`.
+
+Integrated verification: 465 unit tests, production build, five targeted Chromium interaction/recovery tests, and three-trip Safe, Low and Medium resource guards passed. WebKitGTK software WebGL 2 completed desk-to-B1-to-desk in Safe (simulated coarse pointer) and Low with zero recorded WebGL or runtime errors. This is engine coverage, not a physical iOS device test.
+
+The separate seated Low severe-resolution experiment was rejected: 8× throttling did not reach the new 50% scale, and at 16× it reached 50% during pan but produced essentially flat average FPS (portrait 12.00 → 12.06; landscape 13.41 → 13.65), with a blurrier view and mixed stationary results. Those samples are diagnostic, not a physical-GPU stress model.
+
+## Phase 29: lower-cost B1 surface shading
+
+On Low and Safe the rough concrete and epoxy use the existing calibrated studio hemisphere approximation instead of the full specular and diffuse environment atlas lookups. The epoxy reuses its middle-frequency aggregate sample for fine grain. Painted lines, wall fixtures, contact masks, car and lamp reflections, body paint, glass and Medium/High shading stay unchanged.
+
+Two independent AB/BA paired runs per isolated shader change, 4× CPU-throttled Chromium/SwiftShader, 72 frames per view, local portfolio replay. The medians (two runs per build) below show the diagnostic wide pan improvements; the concrete change was compared to the Phase 26 trim baseline, then epoxy to the concrete candidate.
+
+| Isolated change | Orientation | FPS | Frame p95 (ms) | Mean buffer pixels |
+| --- | --- | ---: | ---: | ---: |
+| Concrete | Portrait | 21.55 → 25.23 | 93.70 → 78.50 | 96,515 → 96,515 |
+| Concrete | Landscape | 13.80 → 15.18 | 117.05 → 79.55 | 82,290 → 82,290 |
+| Epoxy | Portrait | 23.64 → 24.60 | 81.90 → 88.15 | 110,740 → 110,740 |
+| Epoxy | Landscape | 12.97 → 14.84 | 107.00 → 95.60 | 82,290 → 82,290 |
+
+Fixed Low screenshots at the bay, column and elevator show slight concrete tone and aggregate texture changes, while the floor markings and soft lamp/car reflections are retained. The concrete landscape close-side result was effectively flat and tail latency worsened. Epoxy's landscape stationary bay was 14.43 → 15.96 FPS, with p95 100.5 → 74.6 ms at 82,290 pixels; the portrait wide pan p95 worsened. The separate experiments cannot be added into a real-device FPS claim. Reproduce using the adaptive B1 profiler documented below.
+
+## Phase 28: cheaper B1 mobile mirror refreshes
+
+Use the existing render-only vehicle index LOD during actual Low/Safe mirror captures. Cached mirror frames do not swap anything; restore the original geometry even if a capture throws. Open panels, engine detail, picking geometry, capture frequency and target resolution retain their existing behavior. High and Medium mirrors are unchanged.
+
+Forced mirror invalidation at fixed portrait poses, Low (320 × 692 main buffer), Chromium software WebGL. The offscreen triangle counts below sum all mirror passes over eight frames; the number of passes, texels and draw calls is identical.
+
+| View | Captures | Earlier triangles | Candidate triangles | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Side | 1 | 381,182 | 220,762 | 42.1% |
+| Liftgate | 3 | 1,260,107 | 728,441 | 42.2% |
+| Driver/passenger wing (each) | 3 | 1,172,489 | 681,929 | 41.8% |
+
+The side and rear results repeated in a second trace. Matched Low screenshots at both wings, side and rear showed no obvious change. This measures offscreen geometry work, not a real-device FPS improvement. Reproduce with `PROFILE_GARAGE=1 PROFILE_B1_MIRRORS=1 PROFILE_DEVICE=phone PROFILE_QUALITY=low node scripts/profile.mjs /path/to/checkout`.
+
 ## Phase 27: recover from an interrupted Auto startup
 
 A tab that is restored with its session storage after an abrupt startup exit can temporarily start Auto at the smallest render tier with the existing emergency resolution ceiling (68% of that tier). The marker expires after 30 minutes, clears on a successfully submitted first frame or normal navigation, and does not change the saved graphics choice. Explicit Low/Medium/High/Safe selections never force a different tier. Auto can recover normally through its existing governor. This cannot detect process exits that discard session storage, guarantee crash prevention, or diagnose a particular iPhone failure.

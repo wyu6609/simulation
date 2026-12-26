@@ -23,6 +23,7 @@ const basement = process.env.PROFILE_GARAGE==='1'
 const portrait = process.env.PROFILE_COMPANION === '1'
 const newport = process.env.PROFILE_NEWPORT === '1'
 const mirrors = process.env.PROFILE_MIRRORS === '1'
+const b1Mirrors = basement && process.env.PROFILE_B1_MIRRORS === '1'
 const hall = process.env.PROFILE_HALL === '1'
 const gpu = process.env.PROFILE_GPU === '1'
 
@@ -53,6 +54,7 @@ const server = await createServer({
   plugins: [{
     name: 'render-workload',
     transform(code, id) {
+      if (b1Mirrors && id.endsWith('/src/garage/level.js')) return code.replace('const mirrors = createMirrors(body,scene,renderer)', 'const mirrors = createMirrors(body,scene,renderer); window.invalidateB1Mirrors = mirrors.invalidate')
       if ((trips || stress) && id.endsWith('/src/controls.js')) {
         return code.replace('async function enterGarage()', 'window.enterB1 = enterGarage; async function enterGarage()')
       }
@@ -100,7 +102,7 @@ const server = await createServer({
           game, scene, renderer, fridge:refrigerator, basement: typeof garage === 'undefined' ? null : garage,
           effects: typeof effects === 'undefined' ? null : effects, Object3D: THREE.Object3D,
           outside: typeof outdoorScene === 'undefined' ? null : outdoorScene,
-          step(ms) { renderer.info.reset(); ${walking || guard || stress ? 'frames.wake(now);' : ''} draw(now += ms) }
+          step(ms) { renderer.info.reset(); ${walking || guard || stress || (trips && process.env.PROFILE_TRIP_TIME==='1') ? 'frames.wake(now);' : ''} draw(now += ms) }
         }
       `)
     },
@@ -115,6 +117,7 @@ const browser = await chromium.launch({
 const views = basement ? {
   bay:null, nose:[0,.95,0,-.39], side:[-1.94,-1.42,-1.57,-.3], liftgate:[0,-6.7,Math.PI,-.24],
   column:[2.45,.79,.61,-.17], lobby:[-2.65,2,Math.PI,-.12],
+  ...(b1Mirrors ? {driverWing:[-1.7,-2.8,-2.8,-.15],passengerWing:[1.7,-2.8,2.8,-.15]} : {}),
 } : portrait ? {
   face: [-.9,5.37,0,-.26],
   side: [-1.9,5.05,-1.14,-.39],
@@ -334,9 +337,15 @@ try {
       // Run the door handler and E return on the same live renderer. A fresh
       // page each time would conceal retained GPU resources.
       const sample = async name => {
-        const data = await page.evaluate(guard => {
+        const data = await page.evaluate(({guard,timing}) => {
           const {renderer, basement, scene, step} = window.measure
-          for (let frame=0;frame<(guard ? 1 : 5);frame++) step(1000/60)
+          const times = [], gl = renderer.getContext()
+          for (let frame=0;frame<(guard ? 1 : 5);frame++) {
+            if (timing) gl.finish()
+            const started=performance.now()
+            step(1000/60)
+            if (timing) { gl.finish(); times.push(performance.now()-started) }
+          }
           if (guard) {
             const player = (basement.scene ?? scene).getObjectByName('Player')
             const shoes = basement.scene ? 'Air Max' : 'sock'
@@ -346,8 +355,9 @@ try {
           }
           const {render, memory, programs} = renderer.info
           return { b1:!!basement.scene, ...memory, programs:programs.length,
-            calls:render.calls, triangles:render.triangles }
-        },guard)
+            calls:render.calls, triangles:render.triangles,
+            frameMs:timing ? times : undefined }
+        },{guard,timing:process.env.PROFILE_TRIP_TIME==='1'})
         data.downloads = downloads
         console.log(JSON.stringify({device,name,...data}))
         return data
@@ -378,7 +388,7 @@ try {
     }
     for (const [name, pose] of Object.entries(trips ? {} : views)) {
       if (name === (portrait ? 'face' : newport ? 'window' : hall ? 'entrance' : mirrors ? 'vanity' : 'lounge')) await page.keyboard.press('f')
-      const report = await page.evaluate(async ({ pose, detail, gpu, mirrors }) => {
+      const report = await page.evaluate(async ({ pose, detail, gpu, mirrors, b1Mirrors }) => {
         const { game, renderer, scene, outside, step } = window.measure
         if (pose) {
           const [x, z, yaw, pitch] = pose
@@ -420,11 +430,12 @@ try {
           restore.push(() => { proto.updateMatrix = update })
         }
         const reflected = { passes: 0, texels: 0, calls: 0, triangles: 0 }
-        if (mirrors) {
+        if (mirrors || b1Mirrors) {
+          if (b1Mirrors) window.invalidateB1Mirrors()
           const render = renderer.render
           renderer.render = function (world, camera) {
             const target = this.getRenderTarget()
-            if (world !== scene || !target) return render.call(this, world, camera)
+            if (world !== (b1Mirrors ? window.measure.basement.scene : scene) || !target) return render.call(this, world, camera)
             reflected.passes++
             reflected.texels += target.scissorTest
               ? target.scissor.z * target.scissor.w : target.width * target.height
@@ -436,7 +447,7 @@ try {
           restore.push(() => { renderer.render = render })
         }
         const samples = []
-        for (let i = 0; i < (mirrors ? 8 : 6); i++) {
+        for (let i = 0; i < (mirrors || b1Mirrors ? 8 : 6); i++) {
           step(1000 / 60)
           const { calls, triangles } = renderer.info.render
           samples.push([calls, triangles])
@@ -475,12 +486,12 @@ try {
         const mean = i => Math.round(samples.reduce((sum, s) => sum + s[i], 0) / samples.length)
         return {
           matrices: detail ? Math.round(matrices / samples.length) : undefined,
-          reflected: mirrors ? reflected : undefined,
+          reflected: mirrors || b1Mirrors ? reflected : undefined,
           calls: mean(0), triangles: mean(1), gpuMs,
           buffer: [renderer.domElement.width, renderer.domElement.height],
           top: detail ? draws.sort((a, b) => b[1] - a[1]).slice(0, 18) : undefined,
         }
-      }, { pose, detail: !!process.env.PROFILE_DETAIL, gpu, mirrors })
+      }, { pose, detail: !!process.env.PROFILE_DETAIL, gpu, mirrors, b1Mirrors })
       if (process.env.PROFILE_MEMORY) {
         report.storage = await page.evaluate(async () => {
           const {scene, outside, effects} = window.measure

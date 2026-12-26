@@ -300,6 +300,16 @@ export function buildGarage(scene) {
   function reduceOverdraw(enabled) {
     rails.renderOrder = pipework.renderOrder = enabled ? 1 : 0
     slab.renderOrder = floor.renderOrder = enabled ? 2 : 0
+    if (!!floor.material.defines.B1_FLOOR !== enabled) {
+      if (enabled) floor.material.defines.B1_FLOOR = 1
+      else delete floor.material.defines.B1_FLOOR
+      floor.material.needsUpdate = true
+    }
+    if (!!slab.material.defines.B1_STONE !== enabled) {
+      if (enabled) slab.material.defines.B1_STONE = 1
+      else delete slab.material.defines.B1_STONE
+      slab.material.needsUpdate = true
+    }
   }
   return {obstacles,floor,reduceOverdraw}
 }

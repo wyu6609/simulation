@@ -18,15 +18,18 @@ test('mobile garage spreads mirror refreshes across frames and restores state af
   }
   scene.updateMatrixWorld(true)
   const prior={},eye={position:new T.Vector3(0,1,3)}
-  let target=prior,captures=0,fail=true
+  let target=prior,captures=0,fail=true,applied=0,restored=0,active=false
+  const detail={apply(){assert.ok(!active);active=true;applied++},restore(){assert.ok(active);active=false;restored++}}
   const renderer={
     getRenderTarget:()=>target,setRenderTarget:t=>{target=t},
-    render(){assert.ok(body.children.every(x=>!x.visible));if(fail) throw Error('capture interrupted');captures++}
+    render(){assert.ok(active);assert.ok(body.children.every(x=>!x.visible));if(fail) throw Error('capture interrupted');captures++}
   }
   const mirrors=createMirrors(body,scene,renderer)
-  const update=()=>mirrors.update(eye,{},false,false,false,false,false,false,1)
+  const update=()=>mirrors.update(eye,{},false,false,false,false,false,false,1,detail)
   assert.throws(update,/capture interrupted/)
   assert.equal(target,prior)
+  assert.equal(applied,restored)
+  assert.ok(!active)
   assert.ok(body.children.every(x=>x.visible))
   fail=false
   for(let i=1;i<=3;i++) {
@@ -37,5 +40,8 @@ test('mobile garage spreads mirror refreshes across frames and restores state af
   }
   update()
   assert.equal(captures,3)
+  assert.equal(applied,4)
+  assert.equal(applied,restored)
+  assert.ok(!active)
   mirrors.dispose()
 })

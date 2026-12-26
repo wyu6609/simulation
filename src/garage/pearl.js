@@ -1098,6 +1098,7 @@ function createMirrors(body, scene, renderer) {
     passenger = false,
     roof = false,
     maxCaptures = Infinity,
+    renderDetail,
   ) {
     // Cache in the vehicle's frame of reference. Idling, zooming and orbiting
     // do not require any additional passes over the car.
@@ -1128,6 +1129,8 @@ function createMirrors(body, scene, renderer) {
             other.mesh.visible = false;
           }
           capturing = true;
+          // Apply only when a stale mirror actually needs a capture.
+          renderDetail?.apply(opened);
         }
         const crop = mirrorWindow(wing, seated);
         mesh.material.uniforms.crop.value = crop;
@@ -1144,6 +1147,7 @@ function createMirrors(body, scene, renderer) {
       }
     } finally {
       if (capturing) {
+        renderDetail?.restore();
         renderer.setRenderTarget(previousTarget);
         for (const other of mirrors) other.mesh.visible = other.visibleBeforeCapture;
       }

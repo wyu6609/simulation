@@ -130,3 +130,33 @@ test('Safe Mode delays expensive shell shading without changing glass or leaving
     assert.ok(get('glass').material.transparent)
   }
 })
+
+test('only rough concrete uses the approximate studio environment on Low and Safe',()=>{
+  const scene=new T.Scene()
+  const {floor,reduceOverdraw}=buildGarage(scene)
+  const stone=scene.getObjectByName('B1 stone').material
+  for(const enabled of [true,false,true,false]){
+    reduceOverdraw(enabled)
+    const shader={...T.ShaderLib.standard,uniforms:{}}
+    stone.onBeforeCompile(shader)
+    assert.equal(shader.fragmentShader.includes('float glossY'),enabled)
+    assert.equal(shader.fragmentShader.includes('#include <lights_fragment_maps>'),!enabled)
+    assert.equal(floor.material.defines.B1_STONE,undefined)
+    assert.equal(scene.getObjectByName('B1 glass').material.defines.B1_STONE,undefined)
+  }
+})
+
+test('Low epoxy keeps car slices and lamp reflections but uses the simpler studio environment',()=>{
+  const scene=new T.Scene()
+  const {floor,reduceOverdraw}=buildGarage(scene)
+  for(const enabled of [true,false,true,false]){
+    reduceOverdraw(enabled)
+    const shader={...T.ShaderLib.standard,uniforms:{}}
+    floor.material.onBeforeCompile(shader)
+    assert.equal(shader.fragmentShader.includes('float glossY'),enabled)
+    assert.equal(shader.fragmentShader.includes('#include <lights_fragment_maps>'),!enabled)
+    assert.match(shader.fragmentShader,/carSlice/)
+    assert.match(shader.fragmentShader,/pearlLamps/)
+    assert.equal(!!floor.material.defines.B1_FLOOR,enabled)
+  }
+})

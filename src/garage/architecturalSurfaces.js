@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { studioLight } from './studioLighting.js'
 
 export const bays = [-7.4,-4,0,4,7.4]
 export const dividers = [-9.08,-5.7,-2.25,2.25,5.7,9.08]
@@ -59,6 +60,7 @@ export function concrete(grain) {
       ${fixtureAmbient}
       b1Local = b1Point;
       vMapUv = vec2(b1Local.x+b1Local.z,b1Local.y+b1Local.z*abs(b1Ny))*.53;`)
+    if (material.defines.B1_STONE) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>',studioLight)
     shader.fragmentShader = 'varying vec3 b1Local;\n'+shader.fragmentShader
       .replace('#include <map_fragment>', 'diffuseColor.rgb *= texture2D(map, vMapUv).rrr;')
       .replace('#include <opaque_fragment>', `
@@ -219,7 +221,13 @@ const reflections = `
     float textureDetail = texture2D(aggregateMap,p*.62).r - .919;
     // Epoxy retains a soft, mottled aggregate under the polished seal.
     float mottling = texture2D(aggregateMap,p*.094).r - .919;
-    float grain = texture2D(aggregateMap,p*2.).r - .919;
+    #ifdef B1_FLOOR
+      // Fine aggregate becomes subpixel in Low/Safe. Reuse the existing
+      // middle-frequency sample, preserving the larger epoxy mottling.
+      float grain = textureDetail;
+    #else
+      float grain = texture2D(aggregateMap,p*2.).r - .919;
+    #endif
     textureDetail += mottling*.46;
     color *= 1.+1.12*mottling+.95*grain;
     vec2 ray = (p-cameraPosition.xz) / max(.18,cameraPosition.y);
@@ -268,6 +276,7 @@ export function epoxy(grain,objects) {
     shader.uniforms.aggregateMap = {value:grain}
     shader.vertexShader = 'varying vec3 garagePoint;\n' + shader.vertexShader.replace(
       '#include <project_vertex>', '#include <project_vertex>\n garagePoint = (modelMatrix * vec4(transformed,1.)).xyz;')
+    if (material.defines.B1_FLOOR) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>',studioLight)
     shader.fragmentShader = reflections + shader.fragmentShader.replace(
       '#include <opaque_fragment>', 'outgoingLight = polish(outgoingLight) * mix(.031,1.,diffuseColor.a);\n #include <opaque_fragment>')
   }

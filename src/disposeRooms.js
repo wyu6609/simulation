@@ -41,3 +41,18 @@ export function disposeRooms(...roots) {
     else material(node.material)
   })
 }
+
+// Retire only GPU geometry allocations for a temporarily hidden room.
+// Three retains the source arrays and recreates buffers on its next draw.
+export function releaseGeometryBuffers(root) {
+  const seen = new Set()
+  function release(g) {
+    if (!g || seen.has(g)) return
+    seen.add(g)
+    g.dispose()
+  }
+  root.traverse(node => {
+    release(node.geometry)
+    variants.get(node)?.forEach(release)
+  })
+}

@@ -292,10 +292,13 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
       renderer.shadowMap.needsUpdate = false
       // Pearl caches mirror captures by door pose. Keep the moving body
       // out of those snapshots, then render it normally in the main pass.
+      // Low/Safe mirror targets are tiny: use their existing render-only
+      // index LOD, but keep exact picking geometry and High/Medium captures.
       const visible = avatar.visible
       avatar.visible = false
       try {
-        if (sight.car) mirrors.update(camera,assembly.positions,false,false,false,false,false,false,reducedGeometry ? 1 : Infinity)
+        if (sight.car) mirrors.update(camera,assembly.positions,false,false,false,false,false,false,reducedGeometry ? 1 : Infinity,
+          reducedGeometry ? renderLod : undefined)
       } finally {
         avatar.visible = visible
       }
