@@ -96,26 +96,75 @@ test('the companion looks from the MacBook to Snowball between typing bursts', (
   assert.ok(gaze(11).dot(typing) > 0.99)
 })
 
-test('both feet rest on the stool rail with the toes tucked below the island', () => {
+test('shortened feet rest on top of the stool ring without clipping the rail or its legs', () => {
   const scene = new THREE.Scene()
   createCompanion(scene)
   const feet = scene.getObjectsByProperty('name', 'Companion foot')
   assert.equal(feet.length, 2)
+  const { radius, tube, y } = stoolFootrest
+  // The same polygonal tube as the island batch, including its flat upper
+  // face. Test surface-to-surface clearance rather than a bounding sphere.
+  const rail = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 6, 16).rotateX(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
+  rail.position.set(islandSeat.x, y, islandSeat.z)
+  scene.add(rail)
+  scene.updateMatrixWorld(true)
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0))
   const point = new THREE.Vector3()
+  const legs = []
+  for (const a of [-1, 1]) for (const b of [-1, 1]) {
+    const { lower, upper } = stoolLeg
+    legs.push(new THREE.Line3(
+      new THREE.Vector3(islandSeat.x + a * lower[0], lower[1], islandSeat.z + b * lower[2]),
+      new THREE.Vector3(islandSeat.x + a * upper[0], upper[1], islandSeat.z + b * upper[2])))
+  }
+  const anchor = new THREE.Vector3(), axis = new THREE.Vector3()
   for (const foot of feet) {
     foot.geometry.computeBoundingBox()
-    assert.ok(Math.abs(foot.geometry.boundingBox.getSize(point).x - 0.241) < 0.001)
+    assert.ok(Math.abs(foot.geometry.boundingBox.getSize(point).x - .241 * .82) < .001,
+      '18% shorter from the ankle pivot')
+    assert.equal(foot.position.lengthSq(), 0, 'foot remains attached to the ankle hinge')
+    const tilt = point.set(-1, 0, 0).transformDirection(foot.matrixWorld).y
+    assert.ok(tilt < -.19 && tilt > -.35, 'relaxed, slightly raised heel')
     const bounds = new THREE.Box3().setFromObject(foot, true)
-    assert.ok(bounds.getSize(point).z < 0.21, 'compact seated profile')
-    const vertices = foot.geometry.attributes.position
-    let gap = Infinity
-    for (let i = 0; i < vertices.count; i++) {
-      point.fromBufferAttribute(vertices, i).applyMatrix4(foot.matrixWorld)
-      const radial = Math.hypot(point.x - islandSeat.x, point.z - islandSeat.z)
-      gap = Math.min(gap, Math.hypot(point.y - stoolFootrest.y, radial - stoolFootrest.radius) - stoolFootrest.tube)
+    assert.ok(bounds.getSize(point).z < .20, 'compact seated profile')
+    let gap = Infinity, support = null
+    for (let x = bounds.min.x; x <= bounds.max.x; x += .0015) {
+      for (let z = bounds.min.z; z <= bounds.max.z; z += .0015) {
+        ray.ray.origin.set(x, .8, z)
+        const top = ray.intersectObject(rail, false)[0]
+        if (!top) continue
+        const sole = ray.intersectObject(foot, false).at(-1)
+        if (!sole) continue
+        const clearance = sole.point.y - top.point.y
+        if (clearance < gap) {
+          gap = clearance
+          support = foot.worldToLocal(sole.point.clone())
+        }
+      }
     }
-    assert.ok(Math.abs(gap) < 0.004, `sole touches the foot ring: ${gap}`)
+    assert.ok(gap >= -.0002 && gap < .0015, `sole rests on top of the ring: ${gap}`)
+    assert.ok(support.x < -.07 && support.x > -.125, 'forefoot pad bears the weight, not the toes')
+    const vertices = foot.geometry.attributes.position
+    // The first 17 vertices are the open proximal ankle loop. It must be
+    // inside the trouser shaft, not exposed at the cuff after the new tilt.
+    const knee = foot.parent.parent
+    for (let i = 0; i <= 16; i++) {
+      anchor.fromBufferAttribute(vertices, i).applyMatrix4(foot.matrixWorld)
+      const inside = knee.worldToLocal(anchor)
+      assert.ok(inside.y > -.355 && inside.y < -.30 && Math.hypot(inside.x, inside.z) < .033,
+        'upper ankle is concealed within the trouser cuff')
+    }
+    for (let i = 0; i < vertices.count; i++) {
+      anchor.fromBufferAttribute(vertices, i).applyMatrix4(foot.matrixWorld)
+      for (const leg of legs) {
+        leg.closestPointToPoint(anchor, true, axis)
+        assert.ok(anchor.distanceTo(axis) > stoolLeg.radius + .005, 'clear of each steel leg')
+      }
+    }
   }
+  rail.geometry.dispose()
+  rail.material.dispose()
 })
 
 test('both stools share a closed foot ring meeting all four splayed legs', () => {

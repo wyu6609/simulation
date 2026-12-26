@@ -30,6 +30,8 @@ const thread = 0xb59579
 
 const goldThread = 0xffcd79
 const camel = 0xb08461
+// Sculpt proportions about the existing ankle hinge, not the mesh centre.
+const footScale = { x: .82, y: .95, z: .94 }
 
 // Body sections in millimetres, one indexed mesh per joint. The origin of
 // each moving part is its anatomical hinge, not the centre of its geometry.
@@ -417,8 +419,10 @@ function bareFoot(_, patch) {
   // Each row describes instep (x,y), heel/sole (x,y), half width. The
   // cross sections turn through the ankle so no joint seam is exposed.
   const rows = [
-    [-8,89,48,75,26], [-11,74,43,61,26], [-14,55,37,43,24],
-    [-17,35,32,23,23], [-20,20,30,9,24], [-24,10,32,-3,27],
+    // The upper ankle follows the shin into the cuff in this seated pose,
+    // rather than letting the open top ring protrude behind the trousers.
+    [-62,65,-17,89,26], [-53,51,-10,75,26], [-41,37,0,59,24],
+    [-30,24,14,40,23], [-23,17,26,18,24], [-24,10,32,-3,27],
     [-30,3,38,-12,27], [-37,0,47,-22,27], [-45,-2,51,-35,28],
     [-55,-4,47,-47,29], [-64,-7,37,-57,29], [-73,-10,19,-62,30],
     [-82,-13,-5,-61,30], [-90,-16,-32,-56,31], [-98,-18,-61,-54,34],
@@ -435,14 +439,17 @@ function bareFoot(_, patch) {
     return [lerp(top,bottom,h), lerp(high,low,h) + 12 * inside * h,
       width * sin(a) + 5 * inside, (1 - .13 * h) * (.75 + .25 * smoothstep(v,0,.105))]
   })
-  const profile = [.76,.9,.94,.88,.95,1,.98,.92,.73,0]
+  const profile = [.82,.95,1,.99,.96,.91,.86,.77,.56,0]
   for (const [z, length, radius] of [
     [-29,44,10.5], [-9.5,41,8.5], [7,35,7.6], [22,29,6.9], [35,23,6.1],
   ]) {
     function toe(a, v, polish = 0) {
-      const r = radius * profile[Math.round(v * 9)] + polish
-      const reach = v + .074 * smoothstep(v,.66,.89) * (1 - smoothstep(v,.89,1))
-      return [-146 - reach * length, -48 + 2 * sin(v * PI) + 2 * v + r * cos(a), z + r * sin(a) - v]
+      const r = radius * profile[Math.round(v * 9)]
+      // Soft oval pads with a nearly level axis. Slight distal splay opens
+      // the web spaces without bending the toes around the footrest.
+      const spread = 2.2 * (z / 35) * smoothstep(v,.18,1)
+      return [-146 - v * length, -47 + 1.7 * smoothstep(v,0,.85) + (.79 * r + polish) * cos(a),
+        z + spread + (r + polish) * sin(a)]
     }
     patch(skin, 8, 9, (u, v) => toe(u*tau, v))
     patch(0xf1c1af, 4, 2, (u, v) => toe((u-.5) * (1.28 + .38 * sin(PI*v)), (5+2*v)/9, .34))
@@ -514,8 +521,11 @@ export function* sculptBody(mapped = true) {
   yield
   const foot = shape(mapped, bareFoot, position => {
     for (let i = 0; i < position.count; i++) {
-      // Keep the ankle and sole contact unchanged while tapering the forefoot.
-      position.setZ(i, position.getZ(i) * (1 - .04 * smoothstep(-position.getX(i), .035, .145)))
+      // All three dimensions are scaled in ankle-local space. Keep the
+      // original taper and hinge; neither leg nor cuff geometry is scaled.
+      const x = position.getX(i)
+      position.setXYZ(i, x * footScale.x, position.getY(i) * footScale.y,
+        position.getZ(i) * footScale.z * (1 - .04 * smoothstep(-x, .035, .145)))
     }
   })
   yield
@@ -1006,15 +1016,17 @@ function* buildCompanion(scene, matte, face, prepared) {
     islandCat.x - islandSeat.x - 0.06,
   )
 
-  // Rest the ball of each foot on the round rail and lift the heels slightly.
-  // Work back from the sole contact to the ankle in the stool's local frame.
+  // Lightly rest the shortened forefeet on the rail. The ankles are the
+  // existing hinges; only their support targets and gentle heel lift change.
+  // The six-sided rail tube has a flat upper face at sin(60 degrees) of its radius.
   for (const limb of [left, right]) {
     const side = limb === left ? 1 : -1
-    const ankle = new T.Quaternion().setFromEuler(new T.Euler(0, 0.1 * side, 0.548 + 0.018 * side, 'YZX'))
-    const lateral = 0.10
+    const ankle = new T.Quaternion().setFromEuler(new T.Euler(0, 0.07 * side, 0.26 + 0.025 * side, 'YZX'))
+    const lateral = 0.088
     const forward = Math.sqrt(stoolFootrest.radius ** 2 - lateral ** 2)
-    target.set(0.119, 0.062 + stoolFootrest.tube, 0).applyQuaternion(ankle)
-    target.add(vec(-forward, stoolFootrest.y - islandSeat.y, lateral * side))
+    target.set(0.119 * footScale.x, 0.062 * footScale.y, 0).applyQuaternion(ankle)
+    target.add(vec(-forward, stoolFootrest.y + Math.sqrt(3) / 2 * stoolFootrest.tube -
+      islandSeat.y + .0024, lateral * side))
     pole.set(-1, 0, 0.07 * side)
     solve(limb.hip, limb.knee, limb.ankle, target, pole, ankle)
     limb.shin.scale.y = shinLength / 0.389
