@@ -240,7 +240,15 @@ async function start() {
     const [w, h] = bufferSize(width, height, density, touch, resolution.quality, quality.value)
     if (view.width !== w || view.height !== h) renderer.setSize(w, h, false)
   }
+  // A manual switch to Safe Mode should pay the same first-pan costs
+  // under the controls dialog as a direct launch under the loading UI.
+  exterior.userData.startingAtDesk = !directGarage && touch
   quality.select.addEventListener('change', () => {
+    exterior.userData.startingAtDesk = touch && !garage.active
+    // Medium and High prepared HDR shaders. After changing to a direct
+    // tier, warm just the nearby objects without restarting walk prep.
+    deskWarm?.dispose()
+    deskWarm = touch && quality.tier<=1 ? warmUp(true,{deskOnly:true}) : null
     resetTimer()
     resolution.restart()
     budget.reset()
@@ -265,13 +273,13 @@ async function start() {
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null
   observer?.observe(view)
   window.addEventListener('resize', resize)
-  let warm
-  function warmUp(linked) {
+  let warm, deskWarm
+  function warmUp(linked, {deskOnly = false} = {}) {
     return prepareWalk(renderer, camera, scene, outdoorScene, refrigerator, quality,
       () => !disposed && !context.lost && !document.hidden && !garage.active && !garage.busy &&
         !game.interacting && !computer.zoomed && !quality.constrained,
       {
-        touch, primed:linked, prepareHead:player.prepareHead,
+        touch, primed:linked, deskOnly, prepareHead:player.prepareHead,
         companionReady:() => companionGeometry?.ready,
         prepareFace:companion.prepareFace, prepareCompanion:companion.prepare,
       })
@@ -313,6 +321,8 @@ async function start() {
       renderer.setAnimationLoop(null)
       resetTimer()
       warm?.dispose()
+      deskWarm?.dispose()
+      deskWarm = null
       stats?.dispose()
       stats = null
     },
@@ -403,6 +413,8 @@ async function start() {
     } else {
       time += dt
       apartmentFrame(now, dt, time)
+      exterior.userData.startingAtDesk = false
+      deskWarm?.schedule()
       warm.schedule()
     }
     computer.project(width, height, touch && (quality.tier === 0 || (low && quality.constrained)))
@@ -432,6 +444,7 @@ async function start() {
     context.dispose()
     companionGeometry?.dispose()
     warm.dispose()
+    deskWarm?.dispose()
     renderer.setAnimationLoop(null)
     observer?.disconnect()
     window.removeEventListener('resize',resize)

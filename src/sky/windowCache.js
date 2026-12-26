@@ -3,6 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { waterfrontVisible } from '../visibility.js'
 import { deskChair, seatedEyeOffset } from '../navigation.js'
 import { deskWindowRight, windowBounds } from './windowBounds.js'
+import { behindSeatedDesk } from './deskDepth.js'
 
 // The nearest outdoor structures are over 100 m away. Reproject a padded
 // view for small head turns, never the room or window frames. Limit drift
@@ -20,12 +21,16 @@ export function windowCache(hudson) {
   const tile = new THREE.PerspectiveCamera(58,1,6,16000)
   const hiddenPanorama = []
   let panoramaStamp = -Infinity, panoramaTier, lastSweep = -Infinity, nextTile = 0
+  let pauseBetweenTiles = false
   const mapping = new THREE.Matrix4()
   const rotation = new THREE.Matrix4()
   const corner = new THREE.Vector4()
   const previous = new THREE.Quaternion(), delta = new THREE.Quaternion()
   const uvProjection = new THREE.Matrix4()
   const mask = hudson.getObjectByName('Desk depth mask')
+  let maskedCrop = false
+  const behindPanel = box => mask.userData.covers(source.position,box,false)
+  const behindWidePanel = box => mask.userData.covers(panorama.position,box,true)
   // A batch excluded by the apartment's tighter frustum can enter the
   // padded region during a turn. Never reuse a capture missing that batch.
   const batches = []
@@ -110,10 +115,14 @@ export function windowCache(hudson) {
     const width = compact ? 512 : tier===0 ? 768 : pressure ? 768 : 1024
     const height = compact ? (tier===0 ? 128 : 160) : tier===0 ? (pressure ? 192 : 256) : pressure ? 240 : 320
     const rebuild = !panoramaTarget || panoramaTier!==tier || panoramaTarget.width!==width || panoramaTarget.height!==height || now<panoramaStamp ||
-      panoramaStamp===-Infinity || Math.abs(camera.position.y-panorama.position.y)>.025
+      panoramaStamp===-Infinity || Math.abs(camera.position.y-panorama.position.y)>.001
     // Initial coverage must be complete. Subsequent refreshes update one
     // half at a time so a wide draw cannot monopolize a slow phone frame.
-    if (rebuild || nextTile || now-panoramaStamp>=(pressure ? .95 : tier===0 ? .65 : .45)-.0001) {
+    // Leave a room-only frame between the two expensive halves on slow
+    // devices. A resumed swipe or an invalid image needs no such pause.
+    const pause = pauseBetweenTiles && now-panoramaStamp < .1
+    pauseBetweenTiles = false
+    if (rebuild || (nextTile && !pause) || now-panoramaStamp>=(pressure ? .95 : tier===0 ? .65 : .45)-.0001) {
       const index = rebuild ? -1 : nextTile
       panoramaStamp = -Infinity
       if (!panoramaTarget) {
@@ -145,27 +154,31 @@ export function windowCache(hudson) {
       panoramaTarget.scissorTest = index>=0
       margin.setFromProjectionMatrix(mapping.multiplyMatrices(captureEye.projectionMatrix,captureEye.matrixWorldInverse))
       const prior = renderer.getRenderTarget(), masked = mask?.visible
+      const occlude = masked && mask.userData.capture && y>=1.22 && y<=1.30
       try {
-        if (mask) mask.visible = false
-        // The main eye culled the other side of the skyline. Include
-        // every batch in the wide frustum, even behind the desk mask.
+        if (occlude) mask.userData.capture(true)
+        else if (mask) mask.visible = false
+        // Cull only batches hidden from every seat angle. The depth
+        // mask rejects covered pixels in the remaining partial batches.
         for (const batch of batches) {
           const box = batch.userData.shoreBounds ?? batch.boundingBox
-          const visible = !box || margin.intersectsBox(box)
+          const visible = !box || (margin.intersectsBox(box) && !(occlude && behindSeatedDesk(panorama.position,box)))
           if (visible!==batch.visible) {
             (visible ? restored : hiddenPanorama).push(batch)
             batch.visible = visible
           }
         }
-        hudson.userData.prepareOutdoor?.(tileWidth,height)
+        hudson.userData.prepareOutdoor?.(tileWidth,height,occlude ? behindWidePanel : undefined)
         renderer.setRenderTarget(panoramaTarget)
         renderer.render(exterior,captureEye)
         panoramaTier = tier
         panoramaStamp = now
         nextTile = index===0 ? 1 : 0
+        pauseBetweenTiles = index===0 && (tier===0 || pressure)
       } finally {
         while (restored.length) restored.pop().visible = false
         while (hiddenPanorama.length) hiddenPanorama.pop().visible = true
+        if (occlude) mask.userData.restore()
         if (mask) mask.visible = masked
         renderer.setRenderTarget(prior)
         panoramaTarget.viewport.set(0,0,width,height)
@@ -191,6 +204,11 @@ export function windowCache(hudson) {
     const seated = hudson.userData.seatedWindow && tier<=1 &&
       Math.abs(Math.hypot(camera.position.x-deskChair.x,camera.position.z-deskChair.z)-seatedEyeOffset)<.001
     if (seated) {
+      // On a phone the first wide capture also uploads the far shore and
+      // binds its materials. Use it for the loading frame so the first
+      // finger movement never has to do all that work. A stationary eye
+      // returns to the detailed crop at the usual settling time.
+      if (hudson.userData.startingAtDesk) lastSweep = now
       // Activate on a genuine swipe, not a tiny settled head movement.
       // Keep it through reversals and short pauses, then return to the
       // sharp cropped view without changing room/monitor responsiveness.
@@ -234,9 +252,11 @@ export function windowCache(hudson) {
     // normal tolerance. Allow one walking step, never a teleport.
     const limit = minimal && hudson.userData.constrained ? Math.min(.28, Math.max(.19, 170/Math.max(size.x,size.y))) : .19
     const drift = Math.max(native ? .1 : .14, Math.min(limit,2.2*age+.003))
+    const distanceSq = camera.position.distanceToSquared(source.position)
     if (previousTier===tier && age>=0 && fresh &&
         target.width===w && target.height===h &&
-        source.position.distanceToSquared(camera.position) < drift*drift && project(camera,size,rect)) {
+        (!maskedCrop || (seated && distanceSq < .006**2)) &&
+        distanceSq < drift*drift && project(camera,size,rect)) {
       let valid = true
       for (let i=0; i<batches.length; i++) if (!included[i] && batches[i].visible) { valid = false; break }
       if (valid) {
@@ -259,7 +279,6 @@ export function windowCache(hudson) {
     // As the eye approaches the glass, the sill exposes successive strips
     // of the plaza. Anticipate at most 14 cm of travel within this frame's
     // overscan. A reversal still invalidates missing batches as usual.
-    const distanceSq = camera.position.distanceToSquared(source.position)
     const moving = previousTier===tier && age>0 && age<.15 && distanceSq>.01**2 && distanceSq<.3**2
     if (moving) forecast.copy(camera.position).sub(source.position)
       .multiplyScalar(Math.min(.14 / Math.sqrt(distanceSq), 1 / (age * hz))).add(camera.position)
@@ -274,7 +293,12 @@ export function windowCache(hudson) {
     // Match the frustum to the scissor so geometry beyond the pane
     // gets culled. Three expects top-left offsets, WebGL bottom-left.
     if (minimal) viewport.copy(target.scissor)
-    hudson.userData.prepareOutdoor?.(viewport.z,viewport.w)
+    // Small turns pivot at a fixed eye. Leave the crop unmasked once
+    // the chair swivels, so it can still be reused across longer moves.
+    maskedCrop = !!(mask?.visible && mask.userData.capture && seated &&
+      Math.abs(camera.position.x-deskChair.x)<.001 && camera.position.z<deskChair.z &&
+      camera.position.y>=1.22 && camera.position.y<=1.30 && Math.min(width,height)>=120)
+    hudson.userData.prepareOutdoor?.(viewport.z,viewport.w,maskedCrop ? behindPanel : undefined)
     if (minimal) {
       const k = width / (camera.aspect*height)
       const dx = viewport.x-lead + (yaw>0 ? -fore : fore)
@@ -291,8 +315,8 @@ export function windowCache(hudson) {
     const prior = renderer.getRenderTarget()
     const masked = mask?.visible
     try {
-      // The desk silhouette must never be baked into a moving background.
-      if (mask) mask.visible = false
+      if (maskedCrop) mask.userData.capture(false)
+      else if (mask) mask.visible = false
       renderer.setRenderTarget(target)
       if (moving || sweeping) {
         if (!moving) forecast.copy(camera.position)
@@ -312,6 +336,7 @@ export function windowCache(hudson) {
       stamp = now
     } finally {
       while (restored.length) restored.pop().visible = false
+      if (maskedCrop) mask.userData.restore()
       if (mask) mask.visible = masked
       renderer.setRenderTarget(prior)
     }
@@ -350,6 +375,7 @@ export function windowCache(hudson) {
   function releaseSeat() {
     lastSweep = panoramaStamp = -Infinity
     nextTile = 0
+    pauseBetweenTiles = false
     if (panoramaTarget) {
       frame.material.uniforms.image.value = target.texture
       panoramaTarget.dispose()

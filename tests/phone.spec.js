@@ -7,6 +7,28 @@ for (const mobile of [true, false]) {
     test.use(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {})
     // The multi-step round trips also run on single-worker software WebGL.
     test.describe.configure({ timeout: 120_000 })
+    test('Controls opens Simulation Lite in the current tab', async ({ page, context }) => {
+      const lite = 'https://wyu6609.github.io/simulation-lite/'
+      await page.addInitScript(() => {
+        localStorage.setItem('simulation:intro:v1','seen')
+        localStorage.setItem('simulation:sound','off')
+      })
+      await page.route('https://api.open-meteo.com/**', r => r.fulfill({
+        json: { current: { weather_code: 0, temperature_2m: 68, cloud_cover: 15 } },
+      }))
+      await page.route(siteURL+'**', r=>r.fulfill({contentType:'text/html',body:'Portfolio'}))
+      await context.route(lite, r=>r.fulfill({contentType:'text/html',body:'Simulation Lite'}))
+      await page.goto('./?quality=ultra-low',{waitUntil:'domcontentloaded'})
+      await page.locator('#help').click()
+      const link = page.locator('#manual').getByRole('link',{name:'Try Simulation Lite'})
+      await expect(link).toHaveAttribute('href',lite)
+      await expect(link).toBeInViewport()
+      if (mobile) await link.tap()
+      else await link.click()
+      await expect(page).toHaveURL(lite)
+      expect(context.pages()).toHaveLength(1)
+    })
+
     test('outside taps and Escape leave only the active display, never on drag or bezel taps', async ({ page }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await page.addInitScript(() => {

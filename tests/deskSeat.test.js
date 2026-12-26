@@ -3,9 +3,9 @@ import test from 'node:test'
 import * as T from 'three'
 import { createDesk } from '../src/desk.js'
 import { disposeRooms } from '../src/disposeRooms.js'
-import { deskChair, seatedEyeOffset } from '../src/navigation.js'
+import { deskChair, deskSwivel, seatedEyeOffset } from '../src/navigation.js'
 import { blocksRay } from '../src/staticRanges.js'
-import { createVisibility } from '../src/visibility.js'
+import { belowDesk, createVisibility } from '../src/visibility.js'
 
 function workstation(t, touch = true) {
   const ctx = new Proxy({}, { get: (obj, key) => obj[key] ?? (() => ({ addColorStop() {}, width: 20 })) })
@@ -41,7 +41,7 @@ function workstation(t, touch = true) {
     apply(camera)
     return batches.map(mesh => mesh.geometry)
   }
-  return { camera, scene, apply, batches, view }
+  return { camera, scene, desk, apply, batches, view }
 }
 
 test('Safe Mode at the phone seat submits fewer triangles and preserves nearest hits and blockers', t => {
@@ -119,9 +119,48 @@ test('the phone seat reuses its indices across tier, camera, mirror and shadow c
 })
 
 test('desktop Safe Mode retains the original geometry even at the exact phone eye', t => {
-  const { view } = workstation(t, false)
+  const { view, desk } = workstation(t, false)
   const full = view(1)
   view(0).forEach((g, i) => assert.equal(g, full[i]))
+  view(0, 844 / 390)
+  for (const part of desk.details) part.traverse(mesh => {
+    if (mesh.isMesh && mesh !== part) assert.ok(mesh.visible)
+  })
+})
+
+test('phone pans skip only out-of-frame or occluded desk details and restore them on other passes', t => {
+  const { camera, scene, desk, apply, view } = workstation(t)
+  const leaves = []
+  for (const part of desk.details) part.traverse(mesh => {
+    if (mesh.isMesh) leaves.push({ mesh, part, box: new T.Box3().setFromObject(mesh) })
+  })
+  const y = camera.position.y
+  scene.userData.seatedWindow = true
+  for (const aspect of [390 / 844, 844 / 390]) {
+    let saved = 0
+    for (const angle of [-.85, -.65, -.15, 0, .15, .65, .85]) {
+      const swivel = deskSwivel(angle)
+      camera.position.set(deskChair.x - seatedEyeOffset * Math.sin(swivel), y, deskChair.z - seatedEyeOffset * Math.cos(swivel))
+      camera.rotation.set(-Math.atan2(.115, .785), angle, 0, 'YXZ')
+      for (const tier of [0, 1]) {
+        view(tier, aspect)
+        const frustum = apply(camera) // reuse the unchanged pass
+        for (const { mesh, part, box } of leaves) {
+          if (mesh.visible || !part.visible && part !== mesh) continue
+          assert.notEqual(part, desk.seat)
+          assert.ok(!mesh.isInstancedMesh)
+          assert.ok(!frustum.intersectsBox(box) || belowDesk(camera.position, box, frustum))
+          if (frustum.intersectsObject(mesh)) saved++
+        }
+        apply(camera, true)
+        assert.ok(leaves.every(({ mesh }) => mesh.visible))
+        apply(camera)
+        apply(camera, false, true)
+        assert.ok(leaves.every(({ mesh, part }) => mesh === part || mesh.visible))
+      }
+    }
+    assert.ok(saved > 0, 'remove draws that the default bounding spheres would submit')
+  }
 })
 
 test('chair swivel keeps conservative desk indices without changing any visible ray or blocker',t=>{

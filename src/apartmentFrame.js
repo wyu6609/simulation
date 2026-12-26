@@ -131,7 +131,7 @@ export function createApartmentFrame({
     if (!playerPosed) player(camera, game.state, time, dt, scene, true)
     deskMask.visible = !game.state.walking && desk.screen.parent.visible && desk.portrait.parent.visible
     if (!atDesk) return effects.draw(camera,renderApartment)
-    seatedBody ??= deskView(scene.getObjectByName('Player'))
+    seatedBody ??= deskView(scene.getObjectByName('Player'), desk.cushion)
     trimBody = true
     try {
       effects.draw(camera,renderApartment)

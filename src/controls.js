@@ -674,10 +674,12 @@ export function setupControls({
     steer(stick, e.clientX - stick.cx, e.clientY - stick.cy)
     if (stick.x !== x || stick.y !== y) stick.dirty = true
   }
-  // A quick joystick release can start Chromium's fling gesture, swallowing
-  // the next button click even with touch-action: none. Keep pointer capture
-  // and steering, but cancel native gesture recognition on the stick alone.
-  joy.addEventListener('touchstart', e => e.preventDefault(), { passive: false })
+  // A quick pan or joystick release can start Chromium's native fling and
+  // swallow the next button click despite touch-action: none. Both surfaces
+  // already handle pointer events. Keep native scrolling on the portfolio.
+  for (const surface of [view,joy]) {
+    surface.addEventListener('touchstart', e => e.preventDefault(), { passive: false })
+  }
   joy.addEventListener('pointerdown', (e) => {
     if (garage.busy || stick.id !== null || e.button !== 0 || phoneOpen || phoneAmount) return
     const rect = joy.getBoundingClientRect()

@@ -70,11 +70,11 @@ export function createSkyline(scene, renderer, mobile, prepared = prepareSkyline
   // rotor uploads and weather-dependent reflections only for new captures
   // or direct draws, always sampling the current simulation time.
   let report
-  function prepareOutdoor(width,height) {
+  function prepareOutdoor(width,height,covered) {
     if (!report) return
     const time = sky.time.value
     flights(time,report)
-    boats(time,report)
+    boats(time,report,covered)
     renderer.getDrawingBufferSize(sky.resolution.value)
     capture.refresh(renderer)
     // Point light radii depend on the actual render target height.

@@ -2,6 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { createWindowPass } from '../src/sky/view.js'
+import { behindSeatedDesk, deskDepth } from '../src/sky/deskDepth.js'
+import { windowCache } from '../src/sky/windowCache.js'
+import { deskChair, seatedEyeOffset } from '../src/navigation.js'
 
 function fixture() {
   const room = new T.Scene(), exterior = new T.Scene()
@@ -523,6 +526,114 @@ test('rapid seated turns use a bounded panoramic capture in portrait and landsca
     draw(2.5, updateShore)
     assert.equal(narrowChecks,3)
     assert.equal(trace.image,crop)
+    pass.dispose()
+  }
+})
+
+test('the cached desk mask leaves edge traffic visible and never leaks into a walking capture',()=>{
+  const screen = new T.Mesh(new T.PlaneGeometry(.898,.374))
+  screen.position.set(.015,1.114,.475)
+  const mask = deskDepth({screen,portrait:screen})
+  const full = {...mask.geometry.drawRange}
+  const hudson = new T.Group(), pier = new T.Group()
+  hudson.add(mask,pier)
+  pier.boundingBox = new T.Box3(new T.Vector3(-10,-118,-180),new T.Vector3(5,-110,-156))
+  Object.assign(hudson.userData,{buildings:[pier],tier:0,seatedWindow:true,startingAtDesk:true})
+  const cache = windowCache(hudson)
+  const eye = new T.PerspectiveCamera(108,375/667,.018,48)
+  eye.position.set(.015,1.229,1.26)
+  const size = new T.Vector2(375,667), rect = new T.Vector4(0,0,375,667)
+  const boat = new T.Box3(new T.Vector3(-20,-128,-870),new T.Vector3(20,-110,-810))
+  const edge = boat.clone().translate(new T.Vector3(530,0,0))
+  let target, fail = true
+  const renderer = {
+    getRenderTarget:()=>target,
+    setRenderTarget:value=>{target=value},
+    render(){
+      assert.equal(mask.visible,hudson.userData.seatedWindow)
+      if (mask.visible) assert.equal(mask.geometry.drawRange.count,12)
+      if (hudson.userData.startingAtDesk) assert.equal(pier.visible,false)
+      if (fail) throw Error('interrupted')
+    },
+  }
+  hudson.userData.prepareOutdoor = (w,h,covered)=>{
+    if (hudson.userData.seatedWindow) {
+      assert.ok(covered(boat))
+      assert.ok(!covered(edge))
+    } else assert.equal(covered,undefined)
+  }
+  function draw(time) {
+    hudson.userData.skyTime = time
+    eye.updateMatrixWorld()
+    cache.prepare(renderer,hudson,eye,size,rect)
+  }
+  assert.throws(()=>draw(0),/interrupted/)
+  assert.ok(pier.visible && mask.visible && !target)
+  assert.deepEqual(mask.geometry.drawRange,full)
+  fail = false
+  draw(.01)
+  hudson.userData.startingAtDesk = false
+  draw(.50)
+  hudson.userData.seatedWindow = false
+  draw(.52)
+  assert.ok(pier.visible && mask.visible && !target)
+  assert.deepEqual(mask.geometry.drawRange,full)
+  cache.dispose()
+})
+
+test('every omitted shoreline box stays behind the desktop or sill over a full chair swivel',()=>{
+  const center = new T.Vector3(deskChair.x,1.229,deskChair.z)
+  const box = new T.Box3(), size = new T.Vector3(16,8,20)
+  const point = new T.Vector3()
+  let hidden=0, exposed=0
+  for (const y of [1.22,1.229,1.295,1.30]) {
+    center.y=y
+    for (let x=-230;x<=230;x+=10) for (let z=-340;z<=-60;z+=20) {
+      box.setFromCenterAndSize(point.set(x,-115,z),size)
+      if (!behindSeatedDesk(center,box)) { exposed++; continue }
+      hidden++
+      for (let i=0;i<8;i++) {
+        const dx=(i&1 ? box.min.x : box.max.x)-center.x
+        const dy=(i&2 ? box.min.y : box.max.y)-center.y
+        const dz=(i&4 ? box.min.z : box.max.z)-center.z
+        const t=(.76-y)/dy
+        for (let angle=0;angle<2*Math.PI;angle+=.15) {
+          const sx=center.x+seatedEyeOffset*Math.sin(angle)
+          const sz=center.z+seatedEyeOffset*Math.cos(angle)
+          if (y-dy*sz/dz<.13) continue
+          assert.ok(Math.abs(sx+t*dx)<1.04 && sz+t*dz>.19 && sz+t*dz<1.01)
+        }
+      }
+    }
+  }
+  assert.ok(hidden && exposed)
+})
+
+test('phone startup covers the first swipe, returns to the sharp crop and spaces heavy tiles',()=>{
+  for (const tier of [0,1]) {
+    const {hudson,camera,trace,draw,pass} = fixture()
+    Object.assign(hudson.userData, {tier, seatedWindow:true, startingAtDesk:true, constrained:tier===1})
+    camera.position.set(.015,1.295,1.26)
+    draw(0)
+    const wide = trace.image
+    assert.equal(wide.width,768)
+    hudson.userData.startingAtDesk = false
+    camera.rotation.y = .08
+    draw(.033)
+    assert.equal(trace.captures,1)
+    assert.equal(trace.image,wide)
+    draw(.85)
+    assert.notEqual(trace.image,wide)
+    assert.equal(trace.captures,2)
+    camera.rotation.y = .35
+    draw(1)
+    assert.equal(trace.image,wide)
+    assert.equal(trace.captures,3)
+    draw(1.033)
+    assert.equal(trace.captures,3)
+    draw(1.066)
+    assert.equal(trace.captures,4)
+    assert.equal(trace.rooms,6)
     pass.dispose()
   }
 })

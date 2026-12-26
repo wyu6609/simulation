@@ -319,6 +319,50 @@ test('a cached reflection can skip a level walking pose without losing contact o
   assert.ok(avatar.visible)
 })
 
+test('desk swivel trims only invisible jacket and chair sections and restores them after each view',()=>{
+  const { mesh,state,camera,frame } = setup()
+  const jacket = mesh('Driver full-zip fleece')
+  const cushion = new THREE.Mesh(new THREE.BoxGeometry(.6,.15,.65,6,6,6))
+  cushion.position.set(deskChair.x,.5,deskChair.z)
+  const mask = deskView(mesh('Player'),cushion)
+  const clip = new THREE.Matrix4(), frustum = new THREE.Frustum()
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
+  const box = new THREE.Box3()
+  let skipped = 0, drawn = 0
+  for (const yaw of [0,.4,1.2,-1.7]) for (const pitch of [-.14,-1.22]) {
+    const turn=deskSwivel(yaw)
+    state.player.x=deskChair.x-seatedEyeOffset*Math.sin(turn)
+    state.player.z=deskChair.z-seatedEyeOffset*Math.cos(turn)
+    camera.rotation.set(pitch,yaw,0,'YXZ')
+    cushion.rotation.y=turn
+    cushion.updateMatrixWorld()
+    frame()
+    mask.apply(camera)
+    assert.ok(jacket.visible && jacket.getObjectByName('Fleece collar').visible)
+    for (const part of [jacket,cushion]) {
+      const { index, attributes:{position}, drawRange:{start,count} } = part.geometry
+      clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(part.matrixWorld)
+      frustum.setFromProjectionMatrix(clip)
+      for (let i=0; i<index.count; i+=3) {
+        if (part.layers.isEnabled(0) && i>=start && i<start+count) { drawn++; continue }
+        skipped++
+        a.fromBufferAttribute(position,index.getX(i))
+        b.fromBufferAttribute(position,index.getX(i+1))
+        c.fromBufferAttribute(position,index.getX(i+2))
+        box.makeEmpty().expandByPoint(a).expandByPoint(b).expandByPoint(c)
+        assert.ok(!frustum.intersectsBox(box))
+      }
+    }
+    mask.restore()
+    assert.ok(jacket.children.every(child=>child.visible))
+    for (const part of [jacket,cushion]) {
+      assert.ok(part.layers.isEnabled(0))
+      assert.deepEqual(part.geometry.drawRange,{start:0,count:Infinity})
+    }
+  }
+  assert.ok(skipped && drawn)
+})
+
 test('desk culling keeps visible hands and restores hidden garment meshes before another camera or floor',()=>{
   const { mesh,state,camera,frame } = setup()
   const root=mesh('Player')

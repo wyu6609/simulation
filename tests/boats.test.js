@@ -15,6 +15,23 @@ function setup() {
   return { boats: scene.children, update, noiseMap }
 }
 
+test('fully covered boats skip animation work and reappear at current river time', () => {
+  const {boats,update} = setup()
+  const hidden = boats[0]
+  const first = hidden.material.uniforms.time.value
+  update(6,clear,box=>box.containsPoint(hidden.position))
+  assert.equal(hidden.visible,false)
+  assert.equal(hidden.material.uniforms.time.value,first)
+  assert.ok(boats.slice(1).some(b=>b.visible))
+  update(7,clear)
+  const control = setup()
+  control.update(7,clear)
+  assert.ok(hidden.visible)
+  assert.deepEqual(hidden.position,control.boats[0].position)
+  assert.equal(hidden.material.uniforms.time.value,control.boats[0].material.uniforms.time.value)
+  assert.deepEqual(hidden.material.uniforms.motion.value,control.boats[0].material.uniforms.motion.value)
+})
+
 test('each boat fits its hull, cabin, navigation lights and widening wake in one draw', () => {
   const { boats } = setup()
   assert.equal(boats.length, 4)

@@ -162,6 +162,39 @@ test('idle actor uploads share geometry, never draw, and leave live visibility, 
   assert.ok(renderer.info.autoReset && renderer.shadowMap.needsUpdate)
 })
 
+test('phone desk prepares the first right turn during idle time and pauses for input', t => {
+  let next
+  t.mock.method(globalThis,'setTimeout',fn=>{next=fn;return fn})
+  const step = () => {
+    const fn=next
+    next=null
+    fn({timeRemaining:()=>0})
+  }
+  for (const [tier,deskOnly] of [[0,false],[1,false],[2,false],[0,true]]) {
+    const {room,warm,calls,setReady} = fixture(tier,{touch:true,primed:true,deskOnly})
+    const names = ['PC chassis','Ninja','Shadow','Gathered window blinds']
+    for (const name of names) {
+      const root = new Group()
+      root.name = name
+      room.add(root)
+    }
+    warm.schedule()
+    step()
+    setReady(false)
+    step()
+    assert.equal(next,null)
+    assert.equal(calls.length,1)
+    setReady(true)
+    warm.schedule()
+    while(next) step()
+    assert.equal(calls.filter(call=>call[0]==='PC chassis').length,1)
+    const nearby = names.map(name=>[name,false])
+    if (deskOnly) assert.deepEqual(calls,nearby)
+    else if (tier<=1) assert.deepEqual(calls.slice(0,5),[...nearby,'stock'])
+    else assert.equal(calls[0],'stock')
+  }
+})
+
 test('idle binding discovery only visits linked shaders and skips retired handles', t => {
   let next
   t.mock.method(globalThis,'setTimeout',fn=>{next=fn;return fn})

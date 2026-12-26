@@ -239,6 +239,20 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const deskParts = desk.details ?? []
   const chassis = desk.glass?.parent
   const chassisBounds = chassis && new THREE.Box3().setFromObject(chassis)
+  // The keyboard decals, displays and case vents have thin, fixed bounds.
+  // Their default spheres can straddle the view long after a pan hides them.
+  // Only the chair swivels, and the fan blades turn in the vertex shader.
+  const deskLeaves = []
+  if (desk.touch) for (const part of deskParts) {
+    if (part === desk.seat) continue
+    part.updateWorldMatrix(true, true)
+    part.traverse(mesh => {
+      if (!mesh.isMesh || mesh.children.length || !mesh.frustumCulled ||
+          mesh.isInstancedMesh || mesh.isSkinnedMesh || mesh.morphTargetInfluences) return
+      const box = new THREE.Box3().setFromObject(mesh).expandByScalar(.0001)
+      deskLeaves.push({ part, mesh, box, visible: true })
+    })
+  }
   const hidden = []
   const buildings = exterior.userData.buildings || []
   const weatherLayer = scene.getObjectByName('Window weather')
@@ -410,6 +424,14 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
       if (part.visible && (!deskInView || (!baking && part === chassis && !inView(chassisBounds)))) {
         part.visible = false
         hidden.push(part)
+      }
+    }
+    if (seated && deskInView) for (let i = 0; i < deskLeaves.length; i++) {
+      const leaf = deskLeaves[i]
+      if (changed) leaf.visible = !leaf.part.visible || inView(leaf.box)
+      if (!leaf.visible && leaf.mesh.visible) {
+        leaf.mesh.visible = false
+        hidden.push(leaf.mesh)
       }
     }
     for (const { cat, center } of hammocks) {

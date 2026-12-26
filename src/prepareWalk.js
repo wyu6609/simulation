@@ -54,6 +54,17 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
   }
 
   function* jobs() {
+    // A short glance right from a portrait screen exposes the PC and
+    // hammock cats for the first time. Submit their programs first,
+    // then transfer the geometry in the usual bounded idle slices.
+    const desk = options.touch && quality.tier <= 1
+    if (desk) {
+      const nearby = ['PC chassis','Ninja','Shadow','Gathered window blinds']
+        .map(name => room.getObjectByName(name)).filter(Boolean)
+      for (const root of nearby) yield () => compile(root, room, false)
+      for (const root of nearby) yield* buffers(root)
+    }
+    if (options.deskOnly) return
     yield fridge.prepare
     // First walk takes priority over the hidden faces. Otherwise a fast
     // turn into the kitchen can still force shader linking on an input frame.
@@ -69,7 +80,7 @@ export function prepareWalk(renderer, camera, room, river, fridge, quality, avai
     for (const name of ['Player','Loki','Snowball',
       'Vanity mirror','Medicine cabinet','Tub slider','Laundry closet','PC chassis']) {
       const root = room.getObjectByName(name)
-      if (root) yield () => compile(root, room, offscreen)
+      if (root && !(desk && name === 'PC chassis')) yield () => compile(root, room, offscreen)
     }
     if (!early) yield* kitchen(offscreen)
     if (!offscreen) {

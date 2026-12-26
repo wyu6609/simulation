@@ -355,7 +355,11 @@ export function createBoatTraffic(scene, riverY, noiseMap, mobile = false, landi
     const range = Math.abs(speed)*ferrySchedule.period*(model===tug ? 1 : .25)
     hull.rotation.y = (speed < 0 ? PI : 0) - atan(slope)
     scene.add(hull)
-    lanes.push({ hull, start, speed, depth, slope, range, offset: lanes.length*.25 })
+    // The lane heading is fixed. Include the full wake, pitching and
+    // the virtual cabin below the water used by the reflection shader.
+    const bounds = new THREE.Box3().setFromObject(hull).expandByScalar(1)
+    bounds.min.y -= beam*1.05
+    lanes.push({ hull, start, speed, depth, slope, range, bounds, offset: lanes.length*.25 })
   }
   route('Commuter ferry', ferry, 34,9.5,86, 270,0.04,7.4,-41)
   route('Hudson water taxi', taxi, 17,5.4,64, 374,-0.04,-10.3,123)
@@ -382,7 +386,8 @@ export function createBoatTraffic(scene, riverY, noiseMap, mobile = false, landi
     u.occupied.value = stop < 4 ? 2*Math.max(0,Math.ceil((1.7-stop)/.72))
       : 2*THREE.MathUtils.clamp(1+Math.floor((stop-15.65)/1.06),0,3)
   }
-  return function update(time, { night, dusk, fog, clouds, windSpeed = 0, rain = 0 }) {
+  const footprint = new THREE.Box3()
+  return function update(time, { night, dusk, fog, clouds, windSpeed = 0, rain = 0 }, covered) {
     const tier = scene.userData.tier ?? 3
     uniforms.tier.value = tier
     uniforms.wakeSpan.value = span[tier]
@@ -392,15 +397,19 @@ export function createBoatTraffic(scene, riverY, noiseMap, mobile = false, landi
     uniforms.lighting.value.set(light, light - dusk*0.21 + night*.04, light - dusk*0.34 + night*0.12)
     const waves = 0.1 + 0.012*Math.min(12,windSpeed)
     if (shuttle) runShuttle(time,fog,waves)
-    for (const { hull, start, speed, depth, slope, range, offset } of lanes) {
+    for (const { hull, start, speed, depth, slope, range, bounds, offset } of lanes) {
       const x = THREE.MathUtils.euclideanModulo(start + time*speed + range, 2*range) - range
       const z = -depth + slope*x
+      hull.position.set(x,riverY,z)
+      if (covered && covered(footprint.copy(bounds).translate(hull.position))) {
+        hull.visible = false
+        continue
+      }
       const fade = 1 - smoothstep(Math.abs(x)/range,0.74,0.98)
       const distance = Math.hypot(x,z)
       const opacity = fade * (1 - fog*smoothstep(distance,75,530))
       hull.visible = opacity > 0.01
       if (!hull.visible) continue
-      hull.position.set(x,riverY,z)
       // Every hull and light tracks absolute time. Only subpixel foam
       // motion is sampled more slowly, with a separate phase per lane.
       const u = hull.material.uniforms
