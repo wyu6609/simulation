@@ -59,6 +59,7 @@ export function createWindowPass(renderer, scene, exterior) {
       far.updateProjectionMatrix()
     }
     const bake = renderer.shadowMap.needsUpdate
+    let integrated = false
     const backdrop = scene.background
     try {
       renderer.shadowMap.needsUpdate = false
@@ -69,14 +70,18 @@ export function createWindowPass(renderer, scene, exterior) {
         cache = null
       }
       const reusable = cache?.prepare(renderer, exterior, camera, size, rect)
-      renderer.setScissor(rect)
-      renderer.setScissorTest(true)
-      if (reusable) cache.draw(renderer)
-      else renderer.render(exterior, far)
+      integrated = reusable && hudson.userData.tier === 0
+      if (!integrated) {
+        renderer.setScissor(rect)
+        renderer.setScissorTest(true)
+        if (reusable) cache.draw(renderer)
+        else renderer.render(exterior, far)
+      }
     } finally {
-      renderer.setScissorTest(false)
+      if (!integrated) renderer.setScissorTest(false)
       renderer.shadowMap.needsUpdate = bake
     }
+    if (integrated) return cache.drawRoom(renderer, scene, camera, rect)
     // Clear the full depth buffer. Pixels outside the scissor are always
     // covered by the opaque apartment shell or its window trim.
     renderer.clearDepth()

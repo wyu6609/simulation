@@ -1,3 +1,4 @@
+import { mobileRoom } from './mobileRoom.js'
 import { BasicShadowMap, PCFSoftShadowMap } from 'three'
 import { initialTier } from './frameBudget.js'
 
@@ -42,6 +43,7 @@ export function crowdQuality(exterior) {
 
 export function qualityMenu(renderer,scene,touch,configure,exterior) {
   const crowd = crowdQuality(exterior)
+  const room = touch ? mobileRoom(scene) : null
   const select = document.querySelector('#quality')
   const hint = document.querySelector('#qualityHint')
   const safe = document.querySelector('#safeMode')
@@ -106,6 +108,7 @@ export function qualityMenu(renderer,scene,touch,configure,exterior) {
       renderer.shadowMap.needsUpdate = !!size
     }
     crowd(preset.crowd)
+    room?.(tier===0)
     configure(preset)
   }
   function choose() {

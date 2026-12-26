@@ -59,24 +59,46 @@ export function riverCapture(city, sky, river, mobile) {
 }
 
 export function hudson(capture, sky, river) {
+  // The river is one quad. Calculate its uniform weather light and
+  // homogeneous projection at the four corners, dividing only per pixel.
+  const waterLight = `
+    varying vec3 point, projected;
+    flat varying vec3 base, horizon, haze;
+    flat varying float rough, sunX;
+    uniform vec3 phase;
+    uniform float rain, gloom;
+  `
   const material = new THREE.ShaderMaterial({
     uniforms: { ...sky, reflected: { value: capture.texture }, projector: { value: capture.matrix } },
     vertexShader: `
-      varying vec3 point;
+      #include <colorspace_pars_fragment>
+      ${waterLight}
+      uniform mat4 projector;
+      uniform float windSpeed, bearing;
+      uniform vec3 mist;
       void main() {
         point = (modelMatrix * vec4(position,1.)).xyz;
+        projected = (projector * vec4(point,1.)).xyw;
+        sunX = sin(bearing);
+        rough = min(1.,windSpeed*.075 + .55*rain);
+        haze = sRGBTransferEOTF(vec4(mist,1.)).rgb;
+        base = vec3(.053,.128,.174)*phase.x + vec3(.053,.059,.098)*phase.y
+                  + vec3(.002,.009,.032)*phase.z;
+        horizon = mix(vec3(.47,.68,.85),vec3(.72,.47,.5),phase.y);
+        horizon = mix(horizon,vec3(.047,.077,.17),phase.z);
+        // Grey daylight reflected by a low cloud ceiling desaturates
+        // the water, while a passing squall darkens the open channel.
+        base = mix(base,vec3(.185,.206,.219),gloom*phase.x*(1.-.68*rain));
+        horizon = mix(horizon,vec3(.71,.73,.74),gloom*phase.x);
         gl_Position = projectionMatrix * viewMatrix * vec4(point,1.);
       }
     `,
     fragmentShader: `
-      varying vec3 point;
+      ${waterLight}
       uniform sampler2D reflected, noiseMap;
-      uniform mat4 projector;
-      uniform vec3 phase, mist;
-      uniform float time, drift, windSpeed, rain, fog, gloom, bearing, tier;
+      uniform float time, drift, fog, tier;
       void main() {
         vec3 ray = normalize(point - cameraPosition);
-        float rough = min(1.,windSpeed*.075 + .55*rain);
         // Overlapping gravity waves and short wind-streaked capillaries.
         vec2 p = vec2(point.x,point.z*1.6);
         vec2 flow = vec2(drift*2.,time*.00092);
@@ -85,20 +107,12 @@ export function hudson(capture, sky, river) {
         vec2 detail = texture2D(noiseMap, p*vec2(.0024,.0068) - flow*2. + swell*.02).rg - .5;
         vec2 slope = (swell*.23 + chop*.68 + detail*.88) * (.71+rough*.9);
         slope.y += .08*sin(dot(p,vec2(.046,.13))+time*.82);
-        vec4 clip = projector * vec4(point,1.);
-        vec2 uv = .5 + .5*clip.xy/max(.01,clip.w);
+        vec2 uv = .5 + .5*projected.xy/max(.01,projected.z);
         float edge = 1. - smoothstep(.41,.5,abs(uv.x-.5));
         float nearWater = smoothstep(.08,.7,-ray.y);
         vec2 sampleUV = uv + slope * vec2(.007,.165+nearWater*.45);
-        vec3 base = vec3(.053,.128,.174)*phase.x + vec3(.053,.059,.098)*phase.y
-                  + vec3(.002,.009,.032)*phase.z;
-        vec3 horizon = mix(vec3(.47,.68,.85),vec3(.72,.47,.5),phase.y);
-        horizon = mix(horizon,vec3(.047,.077,.17),phase.z);
-        // Grey daylight reflected by a low cloud ceiling desaturates
-        // the water, while a passing squall darkens the open channel.
-        base = mix(base,vec3(.185,.206,.219),gloom*phase.x*(1.-.68*rain));
-        horizon = mix(horizon,vec3(.71,.73,.74),gloom*phase.x);
-        float fresnel = pow(max(0.,1.+ray.y+.16*slope.y),4.);
+        float facing = max(0.,1.+ray.y+.16*slope.y);
+        float fresnel = facing*facing*facing*facing;
         vec3 water = mix(base,horizon,.19*fresnel);
         // Leave the ripples and surface lighting intact outside the
         // projected city. Explicit LOD makes conditional reads safe and
@@ -140,10 +154,9 @@ export function hudson(capture, sky, river) {
           water += vec3(.14,.061,.013)*phase.z*lights*(1.-smoothstep(0.,9.,pier))
                  * smoothstep(.04,.34,crest+.2*detail.x);
         }
-        float sun = abs(ray.x - sin(bearing) + slope.x*.13);
+        float sun = abs(ray.x - sunX + slope.x*.13);
         water += vec3(1.,.81,.57)*exp(-sun*18.)*smoothstep(.18,.5,slope.y)
                * (.05+.65*phase.y)*(1.-gloom);
-        vec3 haze = sRGBTransferEOTF(vec4(mist,1.)).rgb;
         water = mix(water,haze, (.066*gloom+fog*.77)*(1.-nearWater*.8));
         gl_FragColor = vec4(water,1.);
         #include <colorspace_fragment>

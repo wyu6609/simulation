@@ -1,3 +1,4 @@
+import { mobileLighting } from './mobileRoom.js'
 import * as THREE from 'three'
 import { fridge } from './refrigerator.js'
 import { hammocks } from './hammocks.js'
@@ -183,7 +184,8 @@ export function installBounce(scene) {
     const ground = ao.includes('floorContact')
     const cabinet = ao.includes('doors')
     attach(mesh,name,shader=>{
-      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',roomLights)
+      if (shader.defines?.MOBILE_ROOM) mobileLighting(shader,roomLights,ground)
+      else shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',roomLights)
       shader.uniforms.bounceMap = { value: atlas }
       shader.uniforms.bounceSky = { value: sunlight }
       shader.uniforms.bouncePower = { value: artificial }

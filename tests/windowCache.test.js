@@ -25,8 +25,23 @@ function fixture() {
     clearDepth:()=>{trace.cleared=true},
     render(scene,eye) {
       if (scene===room) {
-        assert.ok(!trace.clipped && trace.cleared && !trace.target)
+        assert.ok(!trace.clipped && !trace.target)
         assert.ok(mask.visible && renderer.shadowMap.needsUpdate)
+        const pane = room.getObjectByName('Cached waterfront')
+        if (pane?.visible) {
+          assert.equal(hudson.userData.tier,0)
+          assert.ok(!trace.cleared && pane.material.depthTest && !pane.material.depthWrite)
+          assert.ok(pane.renderOrder > 4 && !pane.material.transparent)
+          assert.match(pane.material.vertexShader,/gl_Position = vec4\(position.xy,1.,1.\)/)
+          pane.onBeforeRender(renderer)
+          assert.ok(trace.clipped)
+          trace.pane = pane
+          if (trace.failPane) throw Error('pane interrupted')
+          trace.sampled++
+          trace.mapping = pane.material.uniforms.mapping.value
+          pane.onAfterRender(renderer)
+          assert.ok(!trace.clipped)
+        } else assert.ok(trace.cleared)
         trace.rooms++
       } else if (scene===exterior && trace.target) {
         trace.captures++
@@ -39,7 +54,7 @@ function fixture() {
         trace.direct++
         assert.ok(trace.clipped && mask.visible)
       } else {
-        assert.ok(!trace.target && trace.clipped)
+        assert.ok(!trace.target && trace.clipped && !scene.material.depthTest)
         trace.sampled++
         trace.mapping = scene.material.uniforms.mapping.value
       }
@@ -390,4 +405,27 @@ test('Safe Mode reuses landscape captures through 20 Hz turns without stale corn
   assert.equal(trace.sampled,32)
   assert.ok(trace.captures<=19)
   assert.ok(!resized)
+})
+
+test('the cached far-plane draw never leaks to another camera or a standalone blit', () => {
+  const { hudson,renderer,trace,draw,pass } = fixture()
+  hudson.userData.tier = 0
+  trace.failPane = true
+  assert.throws(()=>draw(0), /pane interrupted/)
+  const pane = trace.pane
+  assert.ok(!trace.clipped && !pane.visible && renderer.shadowMap.needsUpdate)
+  trace.failPane = false
+  draw(.01)
+  assert.equal(trace.sampled,1)
+  assert.ok(!pane.visible && !trace.cleared)
+  hudson.userData.tier = 1
+  draw(.02)
+  assert.equal(trace.sampled,2)
+  assert.ok(!pane.parent && trace.cleared)
+  hudson.userData.tier = 0
+  draw(.03)
+  assert.equal(trace.pane,pane)
+  assert.ok(pane.parent && !pane.visible)
+  pass.dispose()
+  assert.equal(pane.parent,null)
 })

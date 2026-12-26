@@ -1,5 +1,25 @@
 # Walking and first-use performance
 
+## Phase 9 mobile shading and overdraw
+
+Safe Mode now draws the opaque foreground before the larger surfaces behind it. The apartment prioritizes the mirrors, desk screen and fridge doors on touch tier 0. B1 draws the cars before the floor and walls at tier 0. This uses the existing depth buffer. Geometry, resolution, interactions and transparent queues stay intact.
+
+- Touch tier 0 uses a linear Smith GGX visibility approximation on kitchen, fridge and floor finishes. Specular highlights can shift slightly. The monitor light stays on the floor. Tests check the kitchen and moving doors stay outside its radius and that changing quality restores standard shading.
+- A cached tier 0 waterfront frame now fills the remaining far-depth pixels inside the window scissor in the room pass. Six sampled desk, window and bedroom frames went from 13 renderer submissions to 7, with unchanged draw and triangle counts. The pane stays hidden during mirror captures.
+- All tiers move weather colors, wind roughness and homogeneous projection to the four vertices of the Hudson quad. Waves, reflection lookup, fog and the perspective divide remain per pixel. In 18 day, night and rain comparisons the largest channel difference was 1/255.
+
+A depth-counting diagnostic replayed opaque batches in draw order with additive colors. This estimates potential fragment shading, excluding transparency and secondary passes. Actual early depth rejection depends on the GPU. These counts are separate from frame time.
+
+| Safe Mode view | Phase 8 samples | Phase 9 samples | Reduction |
+| --- | ---: | ---: | ---: |
+| Desk | 396,052 | 329,471 | 16.8% |
+| Kitchen | 507,349 | 400,078 | 21.1% |
+| Fridge | 332,034 | 319,233 | 3.9% |
+| Vanity | 638,675 | 257,820 | 59.6% |
+| B1, six views combined | 3,349,638 | 2,427,059 | 27.5% |
+
+Run `PROFILE_DEVICE=phone PROFILE_QUALITY=ultra-low PROFILE_WALK=1 npm run profile` on both revisions, alternating in ABBA order. In Chromium software rendering, 1,732 scripted frames per revision took 67.884 s on `8ec3db1` and 65.500 s on Phase 9 (25.51 to 26.44 FPS). Frames above 50 ms fell from 459 to 437. These are development measurements. Physical phone FPS depends on the driver, GPU and thermal state.
+
 ## Phase 8 first-use stalls
 
 The first turn away from the fridge briefly exposes the vanity. In an instrumented Chrome trace at 24× CPU slowdown, a single reflection added 15 shader programs in that frame. On touch devices at tier 0 the vanity and cabinet now share the direct room's sRGB programs. Three r180 selects its display pipeline using the render target flag in `mirrorOutput.js`. Recheck this when upgrading Three. ACES runs before the mirror tint, so highlights in the glass can differ slightly. Higher tiers keep the linear reflection path.

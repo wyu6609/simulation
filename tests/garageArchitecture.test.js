@@ -108,3 +108,25 @@ test('B1 shares fixture buffers and preserves the pillar, bumper, sprinkler and 
     assert.ok(face.dot(a.fromBufferAttribute(normal,index.getX(i)))>0,'outward winding on collar and caps')
   }
 })
+
+test('Safe Mode delays expensive shell shading without changing glass or leaving stale draw order', () => {
+  const scene = new T.Scene()
+  const { floor, reduceOverdraw } = buildGarage(scene)
+  const original = scene.children.map(mesh => mesh.renderOrder)
+  const get = name => scene.getObjectByName('B1 '+name)
+  for (const enabled of [true,false,true,false]) {
+    reduceOverdraw(enabled)
+    if (!enabled) {
+      assert.deepEqual(scene.children.map(mesh => mesh.renderOrder),original)
+      continue
+    }
+    for (const part of [get('metal'),get('pipes')]) {
+      assert.ok(part.renderOrder > 0)
+      assert.ok(part.renderOrder < floor.renderOrder)
+      assert.ok(part.renderOrder < get('stone').renderOrder)
+      assert.ok(part.material.depthWrite && part.material.depthTest)
+    }
+    for (const part of [get('sign'),get('lamp'),get('glass')]) assert.equal(part.renderOrder,0)
+    assert.ok(get('glass').material.transparent)
+  }
+})

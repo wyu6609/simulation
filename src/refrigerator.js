@@ -1,3 +1,4 @@
+import { mobileLighting } from './mobileRoom.js'
 import * as THREE from 'three'
 import { movePlayer } from './navigation.js'
 import { finishAppliance } from './furnitureMaterial.js'
@@ -362,6 +363,7 @@ function cabinetLighting(power) {
       lit.customProgramCacheKey = () => source.customProgramCacheKey() + ':refrigerator'
       lit.onBeforeCompile = (shader, renderer) => {
         source.onBeforeCompile(shader, renderer)
+        if (shader.defines?.MOBILE_ROOM) mobileLighting(shader,THREE.ShaderChunk.lights_fragment_begin,false)
         shader.uniforms.fridgePower = power
         shader.fragmentShader = 'uniform float fridgePower;\n' + shader.fragmentShader.replace(
           '#include <lights_fragment_end>', `

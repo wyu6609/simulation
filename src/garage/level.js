@@ -265,6 +265,7 @@ export async function buildLevel(renderer,sound,stage,low=false,tier=low ? 1 : 2
     const scale = tier===0 ? .125 : low ? .25 : 1
     if (scale!==mirrorScale) {
       mirrorScale = scale
+      room.reduceOverdraw(tier===0)
       floorMap(tier===0)
       signs(tier===0)
       lighting.update(tier)

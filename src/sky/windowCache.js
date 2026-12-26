@@ -35,7 +35,7 @@ export function windowCache(hudson) {
       uniform mat4 mapping;
       varying vec3 projected;
       void main() {
-        gl_Position = vec4(position.xy,0.,1.);
+        gl_Position = vec4(position.xy,1.,1.);
         projected = (mapping * vec4(position.xy,1.,1.)).xyw;
       }`,
     fragmentShader: `
@@ -206,9 +206,40 @@ export function windowCache(hudson) {
     }
     return project(camera,size,rect)
   }
+  // On the direct Safe Mode path, the reprojected frame is the last
+  // opaque surface in the room. Its far-plane depth lets early Z reject
+  // samples behind furniture and screens, before drawing glass and rain.
+  // This clip-space triangle has no world-space bounds.
+  const pane = frame._mesh
+  pane.name = 'Cached waterfront'
+  pane.matrixAutoUpdate = pane.frustumCulled = false
+  pane.renderOrder = 100
+  pane.onBeforeRender = renderer => { if (pane.parent) renderer.setScissorTest(true) }
+  pane.onAfterRender = renderer => { if (pane.parent) renderer.setScissorTest(false) }
+  function drawRoom(renderer, scene, camera, rect) {
+    if (!pane.parent) scene.add(pane)
+    renderer.setScissor(rect)
+    pane.material.depthTest = pane.visible = true
+    try {
+      renderer.render(scene,camera)
+    } finally {
+      // Never expose this eye's capture in either bathroom reflection.
+      pane.visible = false
+      renderer.setScissorTest(false)
+    }
+  }
+  function draw(renderer) {
+    if (pane.parent) {
+      pane.removeFromParent()
+      pane.material.depthTest = false
+      pane.visible = true
+    }
+    frame.render(renderer)
+  }
   function dispose() {
+    pane.removeFromParent()
     target.dispose()
     frame.material.dispose()
   }
-  return { prepare, draw:renderer=>frame.render(renderer), dispose }
+  return { prepare, draw, drawRoom, dispose }
 }

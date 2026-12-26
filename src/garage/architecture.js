@@ -75,6 +75,7 @@ function workshop(scene,grain) {
     }
     if (paint) g.setAttribute('painted',paint)
     add(mesh,name)
+    return mesh
   }
 
   // Small elevator indicators and wall lights share the unlit sign atlas.
@@ -114,13 +115,14 @@ function workshop(scene,grain) {
     unlit(g)
   }
   function bake() {
-    instances(stone,'stone',openBox(),materials.stone)
-    instances(metal,'metal',openBox(),materials.metal)
-    instances(pipes,'pipes',collar(),materials.metal)
+    const slab = instances(stone,'stone',openBox(),materials.stone)
+    const rails = instances(metal,'metal',openBox(),materials.metal)
+    const pipework = instances(pipes,'pipes',collar(),materials.metal)
     for (const x of lightsX) for (const z of lightsZ) place(lights,x,2.925,z,2.974,.048,.194)
     instances(lights,'lamp',openBox(),materials.lamp)
     add(new T.Mesh(mergeGeometries(atlas),materials.sign),'sign')
     for (const part of atlas) part.dispose()
+    return { slab, rails, pipework }
   }
   return {box,cylinder,sign,bake}
 }
@@ -282,7 +284,7 @@ export function buildGarage(scene) {
   structure(build,obstacles)
   vestibule(build,obstacles)
   overhead(build)
-  build.bake()
+  const { slab, rails, pipework } = build.bake()
   const floor = new T.Mesh(new T.PlaneGeometry(20,16).rotateX(-half),epoxy(grain,obstacles))
   floor.name = 'B1 epoxy'
   floor.receiveShadow = true
@@ -291,5 +293,13 @@ export function buildGarage(scene) {
   for(const s of [-1,1]) {
     obstacles.push({x:0,z:s*8.07,w:20.28,d:.14},{x:s*10.07,z:0,w:.14,d:16})
   }
-  return {obstacles,floor}
+  // The shell materials are created first, so a material-sorted pass
+  // would shade the polished floor and walls even behind Pearl. Let the
+  // cars, signs and fixtures write depth first on the lowest tier. Keep
+  // the glass in Three's transparent queue and avoid a depth prepass.
+  function reduceOverdraw(enabled) {
+    rails.renderOrder = pipework.renderOrder = enabled ? 1 : 0
+    slab.renderOrder = floor.renderOrder = enabled ? 2 : 0
+  }
+  return {obstacles,floor,reduceOverdraw}
 }
