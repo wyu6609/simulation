@@ -29,18 +29,29 @@ export function lowIndex(g, cell) {
   const packedNormal=n.isBufferAttribute && n.itemSize===3 && n.normalized &&
     n.array instanceof Int16Array && n.getX===standard.getX && n.getY===standard.getY && n.getZ===standard.getZ
   const raw=packedNormal ? n.array : null
+  const xyz=p.isBufferAttribute && p.itemSize===3 && !p.normalized &&
+    p.array instanceof Float32Array && p.getX===standard.getX && p.getY===standard.getY && p.getZ===standard.getZ ? p.array : null
+  const finishes=finish?.isBufferAttribute && finish.itemSize===1 && !finish.normalized &&
+    finish.array instanceof Uint8Array && finish.getX===standard.getX ? finish.array : null
+  const rgb=color?.isBufferAttribute && color.itemSize===3 && color.normalized &&
+    color.array instanceof Uint8Array && color.getX===standard.getX && color.getY===standard.getY && color.getZ===standard.getZ ? color.array : null
   // Three's signed-normalized short maps to [-1,1]. These thresholds
   // are exactly Math.round(denormalize(v)), including -32768.
   const direction = v => v < -16383 ? -1 : v > 16383 ? 1 : 0
   // Pearl coordinates are in metres and all rigid parts fit in this
   // range. Fail open rather than alias cells for a future large model.
   for (let i=0;i<p.count;i++) {
-    const x=Math.round(p.getX(i)/cell), y=Math.round(p.getY(i)/cell), z=Math.round(p.getZ(i)/cell)
+    const j=i*3
+    const x=Math.round((xyz ? xyz[j] : p.getX(i))/cell)
+    const y=Math.round((xyz ? xyz[j+1] : p.getY(i))/cell)
+    const z=Math.round((xyz ? xyz[j+2] : p.getZ(i))/cell)
     if (Math.max(Math.abs(x),Math.abs(y),Math.abs(z))>=512) return
     const normal=raw ? (direction(raw[i*3])+1)*9+(direction(raw[i*3+1])+1)*3+direction(raw[i*3+2])+1 :
       (Math.round(n.getX(i))+1)*9+(Math.round(n.getY(i))+1)*3+Math.round(n.getZ(i))+1
-    const tint=color ? Math.round(color.getX(i)*15)*256+Math.round(color.getY(i)*15)*16+Math.round(color.getZ(i)*15) : 0
-    const key=((((finish?.getX(i) ?? 0)*4096+tint)*27+normal)*1024+x+512)*1048576+(y+512)*1024+z+512
+    const tint=rgb ? Math.round(rgb[j]/17)*256+Math.round(rgb[j+1]/17)*16+Math.round(rgb[j+2]/17) :
+      color ? Math.round(color.getX(i)*15)*256+Math.round(color.getY(i)*15)*16+Math.round(color.getZ(i)*15) : 0
+    const material=finishes ? finishes[i] : finish?.getX(i) ?? 0
+    const key=(((material*4096+tint)*27+normal)*1024+x+512)*1048576+(y+512)*1024+z+512
     if (!Number.isSafeInteger(key)) return
     // Keys can exceed 32 bits. Hash both words but compare the complete
     // safe-integer value, so collision resolution preserves old results.

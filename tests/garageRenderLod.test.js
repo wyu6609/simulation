@@ -144,3 +144,29 @@ test('packed signed normals quantize to the same render indices as generic gette
   assert.deepEqual(packed.offsets,reference.offsets)
   assert.equal(packed.geometry.attributes.normal,normal)
 })
+
+test('packed positions, byte finish and normalized color retain generic LOD indices and offsets',()=>{
+  const g=dense(), count=g.attributes.position.count
+  const finish=new Uint8Array(count), color=new Uint8Array(count*3)
+  for(let i=0;i<count;i++){
+    const v=Math.floor(i/12)%256
+    finish[i]=Math.floor(i/1010)
+    color.set([v,255-v,(v*17)%256],i*3)
+  }
+  g.setAttribute('finish',new T.BufferAttribute(finish,1))
+  g.setAttribute('color',new T.BufferAttribute(color,3,true))
+  const packed=lowIndex(g,.025)
+  assert.ok(packed)
+  const generic=g.clone()
+  for(const name of ['position','finish','color']){
+    const attr=generic.attributes[name]
+    for(const key of ['getX','getY','getZ'].slice(0,attr.itemSize))
+      attr[key]=function(i){return T.BufferAttribute.prototype[key].call(this,i)}
+  }
+  const reference=lowIndex(generic,.025)
+  assert.ok(reference)
+  assert.deepEqual(packed.geometry.index.array,reference.geometry.index.array)
+  assert.deepEqual(packed.offsets,reference.offsets)
+  for(let v=0;v<256;v++)assert.equal(Math.round(v/17),Math.round(v/255*15))
+  assert.equal(packed.geometry.attributes.color,g.attributes.color)
+})

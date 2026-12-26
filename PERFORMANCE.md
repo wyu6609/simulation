@@ -1,5 +1,15 @@
 # Walking and first-use performance
 
+## Phase 42: Exact packed position, finish and color LOD reads
+
+Extend the cold render-index builder's exact fast paths to ordinary Float32 XYZ positions, Uint8 finish IDs and normalized Uint8 RGB. The existing 15-level color quantization is identical to rounding a byte divided by 17 (all 256 values tested). Other layouts and custom getters fall back to the original path. Source geometry, colors, materials, picking and visual detail do not change.
+
+The Node profiler now constructs each model with its own checkout's Three.js instance; applying a baseline prototype check to attributes from another checkout can incorrectly disable a packed fast path. Using the corrected `node --expose-gc scripts/lodProfile.mjs /path/to/baseline`, both comparisons returned exactly the same 65 alternate arrays, with 527,798 original triangles and 265,689 alternate triangles. Preparation medians were 23.94 to 20.59 ms and 25.51 to 18.98 ms (14% and 26% lower). A same-module control produced 23.74 to 20.68 and 23.77 to 20.85 ms.
+
+Browser ABBA, 4x CPU-throttled Chromium phone Low, uncached: `PROFILE_TRIPS=1 PROFILE_ENTRY_TIME=1 PROFILE_DEVICE=phone PROFILE_QUALITY=low PROFILE_CPU=4 npm run profile`. Six entries per revision: mean LOD preparation 191.2 to 151.3 ms (20.8% lower), mean whole entry handler 1929.5 to 1811.2 ms (6.1% lower). This is a cold-rebuild improvement, not an FPS measurement.
+
+Verification: 482 unit tests, production build, nine Chromium/WebKit/Firefox cases, two production cache tests and Low three-trip resource/desk-swipe guard passed.
+
 ## Phase 41: Exact packed-normal LOD preparation
 
 The parked car uses signed-normalized Int16 normals. During render-only vertex clustering, use the exact integer thresholds for rounding a normalized short to -1, 0 or 1. Float, interleaved, custom and other nonstandard attributes retain the generic Three getters. The source geometry, normals, indices, LOD representative keys and crop offsets are unchanged.
