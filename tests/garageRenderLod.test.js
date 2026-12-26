@@ -120,3 +120,27 @@ test('index welding never joins quantized cells with different finish IDs or nor
   g.attributes.position.setX(0,100)
   assert.equal(lowIndex(g,.025),undefined)
 })
+
+test('packed signed normals quantize to the same render indices as generic getters',()=>{
+  const g=dense(), pos=g.attributes.position
+  const values=[-32768,-32767,-16385,-16384,-16383,-1,0,1,16383,16384,16385,32767]
+  const raw=new Int16Array(pos.count*3)
+  // Adjacent cells repeat the same boundary values, so the alternate
+  // index is useful while including both sides of every rounding edge.
+  for(let i=0;i<pos.count;i++){
+    const k=Math.floor(i/101/20)
+    for(let j=0;j<3;j++) raw[3*i+j]=values[(k*3+j)%values.length]
+  }
+  const normal=new T.BufferAttribute(raw,3,true)
+  g.setAttribute('normal',normal)
+  const packed=lowIndex(g,.025)
+  assert.ok(packed)
+  // Override getters without changing values to exercise the generic path.
+  const generic=g.clone(), n=generic.attributes.normal
+  for(const key of ['getX','getY','getZ']) n[key]=function(i){return T.BufferAttribute.prototype[key].call(this,i)}
+  const reference=lowIndex(generic,.025)
+  assert.ok(reference)
+  assert.deepEqual(packed.geometry.index.array,reference.geometry.index.array)
+  assert.deepEqual(packed.offsets,reference.offsets)
+  assert.equal(packed.geometry.attributes.normal,normal)
+})

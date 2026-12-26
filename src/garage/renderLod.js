@@ -25,12 +25,20 @@ export function lowIndex(g, cell) {
     remap=new Uint32Array(p.count)
   } catch { return }
   const mask=capacity-1, finish=g.attributes.finish, color=g.attributes.color
+  const standard=T.BufferAttribute.prototype
+  const packedNormal=n.isBufferAttribute && n.itemSize===3 && n.normalized &&
+    n.array instanceof Int16Array && n.getX===standard.getX && n.getY===standard.getY && n.getZ===standard.getZ
+  const raw=packedNormal ? n.array : null
+  // Three's signed-normalized short maps to [-1,1]. These thresholds
+  // are exactly Math.round(denormalize(v)), including -32768.
+  const direction = v => v < -16383 ? -1 : v > 16383 ? 1 : 0
   // Pearl coordinates are in metres and all rigid parts fit in this
   // range. Fail open rather than alias cells for a future large model.
   for (let i=0;i<p.count;i++) {
     const x=Math.round(p.getX(i)/cell), y=Math.round(p.getY(i)/cell), z=Math.round(p.getZ(i)/cell)
     if (Math.max(Math.abs(x),Math.abs(y),Math.abs(z))>=512) return
-    const normal=(Math.round(n.getX(i))+1)*9+(Math.round(n.getY(i))+1)*3+Math.round(n.getZ(i))+1
+    const normal=raw ? (direction(raw[i*3])+1)*9+(direction(raw[i*3+1])+1)*3+direction(raw[i*3+2])+1 :
+      (Math.round(n.getX(i))+1)*9+(Math.round(n.getY(i))+1)*3+Math.round(n.getZ(i))+1
     const tint=color ? Math.round(color.getX(i)*15)*256+Math.round(color.getY(i)*15)*16+Math.round(color.getZ(i)*15) : 0
     const key=((((finish?.getX(i) ?? 0)*4096+tint)*27+normal)*1024+x+512)*1048576+(y+512)*1024+z+512
     if (!Number.isSafeInteger(key)) return

@@ -1,5 +1,17 @@
 # Walking and first-use performance
 
+## Phase 41: Exact packed-normal LOD preparation
+
+The parked car uses signed-normalized Int16 normals. During render-only vertex clustering, use the exact integer thresholds for rounding a normalized short to -1, 0 or 1. Float, interleaved, custom and other nonstandard attributes retain the generic Three getters. The source geometry, normals, indices, LOD representative keys and crop offsets are unchanged.
+
+Two independent Node comparisons using `node --expose-gc scripts/lodProfile.mjs /path/to/baseline` verified byte-identical alternate indices for all 65 swapped meshes (527,798 original triangles, 265,689 render triangles). Median uncached preparation was 36.23 to 25.36 ms and 36.52 to 25.97 ms (29-30% lower). The regression compares exact index and offset arrays against the generic getters around the signed-normalized rounding thresholds.
+
+Browser ABBA, 4x CPU-throttled Chromium phone Low: `PROFILE_TRIPS=1 PROFILE_ENTRY_TIME=1 PROFILE_DEVICE=phone PROFILE_QUALITY=low PROFILE_CPU=4 npm run profile`, without dev cache opt-in. Across six entries per revision, average LOD work fell from 220.2 to 179.3 ms (18.5% lower); whole entry handlers averaged 1905.5 to 1885.5 ms (1.0% lower). With cache enabled, the first-entry LOD averages were 242 to 220.5 ms and one candidate second visit was a cache miss (cause not isolated); subsequent hits worked. This is a cold-rebuild CPU optimization, not a guarantee of cache availability or physical phone FPS.
+
+Verification: 481 unit tests, production build, nine Chromium/WebKit/Firefox cases, two production Chromium garage-cache persistence/repair/denied-storage cases, and Low three-trip resource/desk-swipe guard passed.
+
+A lazy moving-panel picker refresh trial saved only about 8 ms over 600 simulated frames when aim checks were sparse, with no reliable gain if every frame queried. It was not adopted.
+
 ## Phase 40: Nearest-hit bounds for the B1 panel picker
 
 The full-resolution panel picker now retains each rigid mesh's inverse matrix and conservative world-space bounding box in a per-visit WeakMap. A ray that misses the padded world bounds, or enters beyond a nearer exact triangle hit, skips local triangle tests. If the ray starts inside a box, retain the mesh; if a matrix or local box changes, refresh its cached transform. Singular transforms fall back to the original local test. Ray order, exact triangle intersections, material sidedness, barriers, draw ranges and panel activation are unchanged.
