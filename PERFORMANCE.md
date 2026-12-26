@@ -1,5 +1,11 @@
 # Walking and first-use performance
 
+## Phase 37: Cross-engine regression and rejected visibility experiment
+
+The production preview passed all nine tests in Chromium, WebKit and Firefox on the same Windows host: the first-visit Safe Mode selection, seated camera drag, portrait-to-landscape resize, stand/sit and B1 return, plus two startup-failure cases per engine (missing WebGL2 and failed context allocation). No interactive test was skipped. This exercises the engine behavior, not real mobile GPU, memory or thermal limits.
+
+A separate experimental static-range hierarchy retained identical draws and triangles but did not reliably reduce submission work. Four runs per viewport (ABBA, Low, 8x CPU throttle, SwiftShader, 96-frame fixed desk pan) gave portrait mean frame intervals of 38.91 to 39.34 ms, and landscape 41.72 to 41.49 ms. Visibility CPU time averaged 0.825 to 0.845 ms in portrait, and 0.82 to 0.895 ms in landscape. Rejected; no scene or quality changes were shipped.
+
 ## Phase 36: bounded garage render-index cache
 
 Read one revisioned IndexedDB record alongside B1 build stages, only for initial Low/Safe garage visits in production. Store the generated alternate index arrays and crop offsets, never the source vertex arrays, materials, meshes, GL objects or entire garage. The cache revision includes the parked model, batching, detail and LOD generators and Three's lockfile. The ordered source layout, counts, attribute formats and sampled bytes must match before hydration. Reject sparse/oversized records, incorrect offset ranges, degenerate or out-of-range indices. The shared storage helper fails open after its 80 ms read budget, on private/denied storage or quota errors. A mismatched record regenerates from the exact source; later High-to-Low switches still use the uncached path. Teardown and context recovery continue to dispose all live garage resources.

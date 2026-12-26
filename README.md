@@ -96,6 +96,10 @@ Add `PROFILE_CPU_SPLIT=1` to the desk stress workload for mean CPU submission ti
 
 Set `PROFILE_DETAIL=1` to identify the largest meshes or `PROFILE_SHOTS=/tmp/apartment` to save comparison screenshots. On a computer with Chrome and WebGL timer queries, `PROFILE_GPU=1` also samples GPU time. This excludes browser compositing and input latency. To compare against another checkout with its dependencies installed, run `npm run profile -- ../other-checkout`.
 
+## Cross-browser regression
+
+After `npm ci`, install the three browser engines with `npx playwright install chromium webkit firefox`. Run `npm run build` followed by `npm run test:compat`. The suite checks first-visit Safe Mode, seated camera input, orientation changes, B1 travel and WebGL2 startup failure on all three engines. Interactive cases explicitly skip if their test host cannot allocate WebGL2; the fallback checks still run. Firefox uses a narrow viewport rather than unsupported mobile emulation. These engine tests do not certify physical iOS or Android devices, GPU drivers, memory limits or thermal performance.
+
 ## Hudson view
 
 The skyline and river follow the same Jersey City forecast, local sunrise and sunset as the apartment. Landmark heights use metres. The neighborhoods and distances between landmarks are composed for the view from the apartment. The original painted bands remain available as source artwork and are no longer downloaded by the app.
