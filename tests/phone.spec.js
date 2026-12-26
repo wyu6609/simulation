@@ -7,8 +7,7 @@ for (const mobile of [true, false]) {
     test.use(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {})
     // The multi-step round trips also run on single-worker software WebGL.
     test.describe.configure({ timeout: 120_000 })
-    test('Controls opens Simulation Lite in the current tab', async ({ page, context }) => {
-      const lite = 'https://wyu6609.github.io/simulation-lite/'
+    test('Controls keeps performance settings without the Simulation Lite prompt', async ({ page }) => {
       await page.addInitScript(() => {
         localStorage.setItem('simulation:intro:v1','seen')
         localStorage.setItem('simulation:sound','off')
@@ -17,16 +16,72 @@ for (const mobile of [true, false]) {
         json: { current: { weather_code: 0, temperature_2m: 68, cloud_cover: 15 } },
       }))
       await page.route(siteURL+'**', r=>r.fulfill({contentType:'text/html',body:'Portfolio'}))
-      await context.route(lite, r=>r.fulfill({contentType:'text/html',body:'Simulation Lite'}))
       await page.goto('./?quality=ultra-low',{waitUntil:'domcontentloaded'})
       await page.locator('#help').click()
-      const link = page.locator('#manual').getByRole('link',{name:'Try Simulation Lite'})
-      await expect(link).toHaveAttribute('href',lite)
-      await expect(link).toBeInViewport()
-      if (mobile) await link.tap()
-      else await link.click()
-      await expect(page).toHaveURL(lite)
-      expect(context.pages()).toHaveLength(1)
+      const menu = page.locator('#manual')
+      await expect(menu.locator('#safeMode')).toBeVisible()
+      await expect(menu.locator('#showPerformance')).toBeVisible()
+      await expect(menu.getByRole('link',{name:'Try Simulation Lite'})).toHaveCount(0)
+      await expect(menu.getByText('Running slowly?')).toHaveCount(0)
+    })
+
+    test('a desk pan pauses media once and keeps the portfolio ready for the first tap', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await page.addInitScript(() => {
+        localStorage.setItem('simulation:intro:v1', 'seen')
+        localStorage.setItem('simulation:sound', 'off')
+      })
+      await page.route('https://api.open-meteo.com/**', r => r.fulfill({
+        json: { current: { weather_code: 0, temperature_2m: 68, cloud_cover: 15 } },
+      }))
+      await page.route(siteURL + '**', r => r.fulfill({
+        contentType: 'text/html', body: `<!doctype html>
+          <style>body { height: 300vh } button { position: fixed; inset: 0; width: 100%; height: 100% }</style>
+          <button>Play</button>
+          <script>
+            window.pauses = 0
+            const button = document.querySelector('button')
+            button.onclick = () => { button.textContent = 'Playing' }
+            addEventListener('message', e => {
+              if (e.source !== parent || e.data !== 'simulation:stand') return
+              window.pauses++
+              button.textContent = 'Paused'
+            })
+          </script>`,
+      }))
+      await page.goto('./?quality=ultra-low', {waitUntil:'domcontentloaded'})
+      const monitor = page.locator('#monitor')
+      await expect(monitor).toHaveClass(/online/, ready)
+      const site = page.frame({ url: siteURL })
+      const player = site.getByRole('button')
+      const center = await monitor.evaluate(el => el.style.transform)
+      const tapScreen = async () => {
+        const { x,y,width,height } = await monitor.boundingBox()
+        if (mobile) await page.touchscreen.tap(x+width/2,y+height/2)
+        else await page.mouse.click(x+width/2,y+height/2)
+        await expect(player).toHaveText('Playing')
+      }
+      await site.evaluate(() => window.scrollTo(0,250))
+      await tapScreen()
+      await page.mouse.move(15,180)
+      await page.mouse.down()
+      await page.mouse.move(17,180)
+      await expect(player).toHaveText('Playing')
+      await page.mouse.move(115,180,{steps:5})
+      await page.mouse.up()
+      await expect(player).toHaveText('Paused')
+      await expect.poll(() => monitor.evaluate(el => el.style.transform)).not.toBe(center)
+      await page.keyboard.press('r')
+      await expect.poll(() => monitor.evaluate(el => el.style.transform)).toBe(center)
+      expect(await site.evaluate(() => [window.pauses,scrollY])).toEqual([1,250])
+      await tapScreen()
+      await page.locator('#view').focus()
+      await page.keyboard.down('ArrowRight')
+      await page.keyboard.down('ArrowRight')
+      await page.keyboard.up('ArrowRight')
+      await expect(player).toHaveText('Paused')
+      expect(await site.evaluate(() => [window.pauses,scrollY])).toEqual([2,250])
+      await expect(page.locator('#pose')).toHaveAccessibleName('Stand up')
     })
 
     test('outside taps and Escape leave only the active display, never on drag or bezel taps', async ({ page }) => {

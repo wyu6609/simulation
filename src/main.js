@@ -362,7 +362,7 @@ async function start() {
     // The native iframe scrolls independently. On touch and lighter desktop
     // presets, slow only the settled 3D backdrop. Input wakes it immediately.
     const reading = computer.zoomed || menu.open ||
-      ((touch || quality.tier <= 1) && game.readingPhone && !game.interacting)
+      ((touch || quality.tier <= 1) && !game.interacting && (game.readingPhone || computer.readingDesk))
     const idleHz = touch ? (quality.tier===0 || (quality.tier===1 && budget.constrained) ? 20 : 30) : 60
     const elapsed = frames.step(now, reading, covered, game.interacting,idleHz,touch && quality.tier <= 1 && !quality.automatic)
     if (elapsed === null) return

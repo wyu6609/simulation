@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { deskView } from './player/deskView.js'
+import { deskSweep } from './deskSweep.js'
 import { prepareTransforms } from './sceneTransforms.js'
 import { createWeather } from './weather.js'
 import { createPrecipitation } from './precipitation.js'
@@ -60,8 +61,7 @@ export function createApartmentFrame({
   pets, desk, deskMask, textures, updateNetwork, stationFlow, environment, light, probe,
   mirror, cabinet, sound, effects, quality, touch,
 }) {
-  const gaze = new THREE.Vector3(), priorGaze = new THREE.Quaternion()
-  let trackingDesk = false, lastDeskSweep = -Infinity
+  const gaze = new THREE.Vector3(), sweep = deskSweep()
   let seatedBody, trimBody = false
   const beginTransforms = prepareTransforms(scene, () => {
     visibility.afterPose()
@@ -89,13 +89,8 @@ export function createApartmentFrame({
     const atDesk = touch && low && !game.state.walking && !game.state.inspectingPC
     const paceDesk = atDesk && (quality.tier === 0 || quality.constrained)
     const deskGaze = paceDesk ? gaze.set(0,0,-1).applyQuaternion(camera.quaternion) : null
-    if (atDesk) {
-      if (trackingDesk && Math.abs(priorGaze.dot(camera.quaternion)) < Math.cos(Math.max(.025,.55*dt)/2))
-        lastDeskSweep = time
-      priorGaze.copy(camera.quaternion)
-    } else lastDeskSweep = -Infinity
-    trackingDesk = atDesk
-    const sweeping = paceDesk && time-lastDeskSweep<.18
+    if (!atDesk) sweep.reset()
+    const sweeping = atDesk && sweep.update(camera.quaternion, time, .18) && paceDesk
     pets.update(time, dt, camera.position, low, balanced, deskGaze, sweeping)
     exterior.userData.atDesk = paceDesk
     const seatedWindow = atDesk

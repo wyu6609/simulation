@@ -4,7 +4,8 @@ import * as T from 'three'
 import { createWindowPass } from '../src/sky/view.js'
 import { behindSeatedDesk, deskDepth } from '../src/sky/deskDepth.js'
 import { windowCache } from '../src/sky/windowCache.js'
-import { deskChair, seatedEyeOffset } from '../src/navigation.js'
+import { deskChair, seatedEyeOffset, deskSwivel } from '../src/navigation.js'
+import { deskSweep } from '../src/deskSweep.js'
 
 function fixture() {
   const room = new T.Scene(), exterior = new T.Scene()
@@ -454,6 +455,69 @@ test('Safe Mode desk refreshes distant traffic at 4 Hz, keeping the room and tur
   hudson.userData.atDesk = false
   draw(1.16)
   assert.equal(trace.captures,7)
+})
+
+test('ordinary seated pans reuse the panorama at 30, 60 and 120 Hz while slow pans keep the sharp crop',()=>{
+  for (const tier of [0,1]) for (const hz of [30,60,120]) for (const speed of [.4,.9,1.4]) {
+    const {hudson,camera,trace,draw,pass} = fixture()
+    Object.assign(hudson.userData,{tier,atDesk:tier===0,seatedWindow:true,startingAtDesk:true})
+    trace.width=318
+    trace.height=668
+    camera.aspect=trace.width/trace.height
+    camera.fov=110
+    camera.updateProjectionMatrix()
+    function pose(yaw) {
+      const swivel=deskSwivel(yaw)
+      camera.position.set(deskChair.x-seatedEyeOffset*Math.sin(swivel),1.229,deskChair.z-seatedEyeOffset*Math.cos(swivel))
+      camera.rotation.set(-.147,yaw,0,'YXZ')
+    }
+    pose(0)
+    draw(0)
+    const wide=trace.image
+    hudson.userData.startingAtDesk=false
+    draw(.77)
+    const crop=trace.image
+    assert.notEqual(wide,crop)
+    const initial=trace.captures
+    let checks=0
+    const updateShore=()=>{ checks++ }
+    for(let i=1;i<=2*hz;i++){
+      // A steady sweep with reversals at +/- .72 radians.
+      const t=i/hz
+      pose(.72*Math.asin(Math.sin(speed*t/.72)))
+      draw(.77+t,updateShore)
+      if (speed===.4 || t>=.08) assert.equal(trace.image,speed===.4 ? crop : wide)
+    }
+    if (speed===.4) assert.equal(checks,2*hz)
+    else {
+      assert.ok(checks<=Math.ceil(.08*hz))
+      assert.ok(trace.captures-initial <= (tier===0 ? 8 : 12))
+    }
+    assert.equal(trace.rooms,2+2*hz)
+    assert.equal(trace.direct,0)
+    draw(3.2)
+    assert.equal(trace.image,crop)
+    pass.dispose()
+  }
+})
+
+test('desk motion ignores jitter and quaternion sign flips and forgets prior seats and time resets',()=>{
+  const sweep=deskSweep(), orientation=new T.Quaternion(), axis=new T.Vector3(0,1,0)
+  function sample(yaw,t,sign=1) {
+    orientation.setFromAxisAngle(axis,yaw)
+    if (sign<0) orientation.set(0,-orientation.y,0,-orientation.w)
+    return sweep.update(orientation,t,.18)
+  }
+  for (let i=0;i<120;i++) assert.equal(sample(i%2 ? .012 : -.012,i/120,i%3 ? 1 : -1),false)
+  assert.equal(sample(.2,1),true)
+  assert.equal(sample(.2,1.17),true)
+  assert.equal(sample(.2,1.19),false)
+  assert.equal(sample(.4,1.2),true)
+  sweep.reset()
+  assert.equal(sample(1,1.21),false)
+  assert.equal(sample(.8,1.22),true)
+  assert.equal(sample(.6,0),false)
+  assert.equal(sample(.6,.01),false)
 })
 
 // Exercise the actual chair swivel circle, not just a stationary camera.

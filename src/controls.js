@@ -490,6 +490,7 @@ export function setupControls({
     if (e.code === 'KeyG' && !e.repeat && walking && !resting) return changePose()
     if (!walking && !e.repeat && (e.code === 'KeyZ' || (e.code === 'KeyR' && computer.zoomed)))
       computer.toggleZoom()
+    if (!walking && !e.repeat && e.code.startsWith('Arrow')) computer.beginPan()
     if (e.code === 'KeyR') {
       player.yaw = garage.active ? garage.spawn.yaw : resting?.view.yaw ?? 0
       player.pitch = garage.active ? garage.spawn.pitch : resting?.view.pitch ?? (walking ? -0.13 : seat.pitch)
@@ -623,6 +624,7 @@ export function setupControls({
     if (!drag.moved) {
       if (Math.hypot(dx, dy) < 5) return
       drag.moved = true
+      if (!walking && !drag.phone && !drag.zoom) computer.beginPan()
       view.classList.remove('action')
     }
     if (drag.phone || drag.zoom) return

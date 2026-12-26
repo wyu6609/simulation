@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { waterfrontVisible } from '../visibility.js'
 import { deskChair, seatedEyeOffset } from '../navigation.js'
+import { deskSweep } from '../deskSweep.js'
 import { deskWindowRight, windowBounds } from './windowBounds.js'
 import { behindSeatedDesk } from './deskDepth.js'
 
@@ -20,7 +21,8 @@ export function windowCache(hudson) {
   const panorama = new THREE.PerspectiveCamera(58,1,6,16000)
   const tile = new THREE.PerspectiveCamera(58,1,6,16000)
   const hiddenPanorama = []
-  let panoramaStamp = -Infinity, panoramaTier, lastSweep = -Infinity, nextTile = 0
+  const sweep = deskSweep()
+  let panoramaStamp = -Infinity, panoramaTier, nextTile = 0
   let pauseBetweenTiles = false
   const mapping = new THREE.Matrix4()
   const rotation = new THREE.Matrix4()
@@ -208,12 +210,9 @@ export function windowCache(hudson) {
       // binds its materials. Use it for the loading frame so the first
       // finger movement never has to do all that work. A stationary eye
       // returns to the detailed crop at the usual settling time.
-      if (hudson.userData.startingAtDesk) lastSweep = now
-      // Activate on a genuine swipe, not a tiny settled head movement.
-      // Keep it through reversals and short pauses, then return to the
-      // sharp cropped view without changing room/monitor responsiveness.
-      if (elapsed>0 && turn < Math.cos(Math.min(.3,Math.max(.025,.55*elapsed))/2)) lastSweep = now
-      if (now-lastSweep<(hudson.userData.constrained ? .7 : .35) && now>=lastSweep) return preparePanorama(renderer,exterior,camera,size,now,tier)
+      const hold = hudson.userData.constrained ? .7 : .35
+      if (sweep.update(camera.quaternion, now, hold, hudson.userData.startingAtDesk))
+        return preparePanorama(renderer,exterior,camera,size,now,tier)
     } else releaseSeat()
     // Crop reuse depends on the exact narrow-eye visibility mask.
     updateShore?.()
@@ -373,7 +372,8 @@ export function windowCache(hudson) {
     frame.render(renderer)
   }
   function releaseSeat() {
-    lastSweep = panoramaStamp = -Infinity
+    sweep.reset()
+    panoramaStamp = -Infinity
     nextTile = 0
     pauseBetweenTiles = false
     if (panoramaTarget) {

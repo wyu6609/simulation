@@ -183,10 +183,13 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
       }, 9000)
     }
   }
-  function stand() {
-    // Hiding an iframe doesn't suspend its nested YouTube player. Leave
-    // the portfolio mounted and let it pause the active player itself.
+  // The portfolio understands this signal as a request to pause its video.
+  // Keep the original page, scroll position and native tap target in place.
+  function pauseMedia() {
     if (ready && active()) frame.contentWindow?.postMessage('simulation:stand', siteOrigin)
+  }
+  function stand() {
+    pauseMedia()
     seated = phone = onFoot = false
     projected = false
     cancelAnimationFrame(introFrame)
@@ -356,6 +359,12 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     stand,
     showPhone,
     readOnFoot,
+    beginPan() {
+      if (seated && opened && !zoomed) pauseMedia()
+    },
+    get readingDesk() {
+      return seated && ready && opened && !monitor.hidden && document.activeElement === frame
+    },
     get readingOnFoot() { return onFoot },
     phoneModel: phoneScreen?.parent,
     onExit(handler) { requestExit = handler },
