@@ -165,6 +165,64 @@ export async function inspectPearl(page,quality,bay) {
   check(quality,'side',rows[1])
 }
 
+// Run after the fixed route and garage lifetime checks. Advancing the
+// simulation by several seconds before the belly pose changes cat locations.
+export async function inspectDeskSwipes(page,quality) {
+  if (quality!=='ultra-low') return
+  const size = page.viewportSize()
+  async function rotate(viewport) {
+    await page.setViewportSize(viewport)
+    await page.waitForFunction(({width,height})=>{
+      const {renderer,step} = window.measure
+      step(1000/60)
+      const canvas=renderer.domElement
+      return canvas.clientWidth===width && (canvas.width>canvas.height)===(width>height)
+    },viewport)
+  }
+  async function deskSwipes(orientation) {
+    const result = await page.evaluate(()=>{
+      const { game, step, outside, scene, renderer } = window.measure
+      const player = game.state.player
+      const yaw = player.yaw, pitch = player.pitch
+      const render = renderer.render
+      let captures=0, rooms=0, captureTriangles=0
+      renderer.render = function(world,eye) {
+        const before = renderer.info.render.triangles
+        const result = render.call(this,world,eye)
+        if (world===outside) {
+          captures++
+          captureTriangles+=renderer.info.render.triangles-before
+        }
+        if (world===scene && !eye.layers.isEnabled(1)) rooms++
+        return result
+      }
+      try {
+        for (let i=-16;i<48;i++) {
+          if (i===0) captures=rooms=captureTriangles=0
+          player.yaw=yaw+.85*Math.sin(i*2*Math.PI*3/48)
+          step(1000/30)
+        }
+        return {captures,rooms,captureTriangles,textures:renderer.info.memory.textures}
+      } finally {
+        renderer.render=render
+        player.yaw=yaw
+        player.pitch=pitch
+        for (let i=0;i<15;i++) step(1000/30)
+      }
+    })
+    console.log(JSON.stringify({quality,name:'deskSwipes-'+orientation,...result}))
+    assert.ok(result.captures>0 && result.captures<=10,'Fast desk turns repeatedly redrew the waterfront')
+    assert.equal(result.rooms,48,'A desk turn lost its live room draw')
+    return result
+  }
+  const first = await deskSwipes('portrait')
+  const repeated = await deskSwipes('portrait-repeat')
+  assert.ok(repeated.textures<=first.textures,'Repeated desk swipes retained extra textures')
+  await rotate({width:size.height,height:size.width})
+  await deskSwipes('landscape')
+  await rotate(size)
+}
+
 export function checkReturn(warm,back) {
   for (const key of ['geometries','textures','programs']) {
     assert.ok(back[key]<=warm[key], 'Retained '+key+' grew from '+warm[key]+' to '+back[key]+' after a B1 round trip')

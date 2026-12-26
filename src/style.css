@@ -218,6 +218,16 @@ h1 {
   paint-order: stroke fill;
   text-shadow: 0 2px #271d36;
 }
+/* Silkscreen 700 advances: 7.35em for SIMULATION, 9.22em for
+   DAYDREAM SIM, including the original -0.065em tracking. Compress only
+   the title glyphs and their inline footprint; preserve the line box. */
+.identity h1 span {
+  display: inline-block;
+  white-space: nowrap;
+  transform: scaleX(0.795);
+  transform-origin: left center;
+  margin-right: -1.871em;
+}
 .identity p {
   margin-top: 6px;
   font-size: clamp(11px, 0.93vw, 14px);

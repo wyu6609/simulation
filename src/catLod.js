@@ -87,7 +87,7 @@ export function catDetail(mesh, distant) {
     }
   }
   const toCoat = new THREE.Vector3()
-  return (eye, low = false, balanced = false, deskGaze) => {
+  return (eye, low = false, balanced = false, deskGaze, sweeping = false) => {
     // Hysteresis prevents bobbing and small camera moves switching meshes.
     const close = mesh.geometry === far
     const limit = low ? (close ? 1.1 : 1.4) : balanced ? (close ? 1.8 : 2.1) : (close ? 2.5 : 2.9)
@@ -100,7 +100,10 @@ export function catDetail(mesh, distant) {
       toCoat.subVectors(mesh.parent.position,eye)
       toCoat.y += .15
       const focused = toCoat.normalize().dot(deskGaze) > (close ? .906 : .857)
-      mesh.geometry = focused || distanceSq < .55**2 ? near : far
+      // A fast pass over a hammock isn't sustained focus. Keep the
+      // lower index detail for the brief swivel and restore it once the
+      // gaze settles. Very close faces and real interactions stay full.
+      mesh.geometry = (focused && !sweeping) || distanceSq < .55**2 ? near : far
     } else {
       mesh.geometry = distanceSq > limit * limit ? far : near
     }

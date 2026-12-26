@@ -60,7 +60,8 @@ export function createApartmentFrame({
   pets, desk, deskMask, textures, updateNetwork, stationFlow, environment, light, probe,
   mirror, cabinet, sound, effects, quality, touch,
 }) {
-  const gaze = new THREE.Vector3()
+  const gaze = new THREE.Vector3(), priorGaze = new THREE.Quaternion()
+  let trackingDesk = false, lastDeskSweep = -Infinity
   let seatedBody, trimBody = false
   const beginTransforms = prepareTransforms(scene, () => {
     visibility.afterPose()
@@ -87,8 +88,18 @@ export function createApartmentFrame({
     const balanced = touch && quality.tier === 2
     const atDesk = touch && quality.tier === 0 && !game.state.walking && !game.state.inspectingPC
     const deskGaze = atDesk ? gaze.set(0,0,-1).applyQuaternion(camera.quaternion) : null
-    pets.update(time, dt, camera.position, low, balanced, deskGaze)
+    if (atDesk) {
+      if (trackingDesk && Math.abs(priorGaze.dot(camera.quaternion)) < Math.cos(Math.max(.025,.55*dt)/2))
+        lastDeskSweep = time
+      priorGaze.copy(camera.quaternion)
+    } else lastDeskSweep = -Infinity
+    trackingDesk = atDesk
+    const sweeping = atDesk && time-lastDeskSweep<.18
+    pets.update(time, dt, camera.position, low, balanced, deskGaze, sweeping)
     exterior.userData.atDesk = atDesk
+    const seatedWindow = touch && low && !game.state.walking && !game.state.inspectingPC
+    if (exterior.userData.seatedWindow && !seatedWindow) renderWindow.releaseSeat()
+    exterior.userData.seatedWindow = seatedWindow
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate)
     updateNetwork(time)
     desk.update(time, quality.tier===0)

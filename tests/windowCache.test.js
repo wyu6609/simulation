@@ -447,3 +447,88 @@ test('Safe Mode desk refreshes distant traffic at 4 Hz, keeping the room and tur
   draw(1.16)
   assert.equal(trace.captures,7)
 })
+
+// Exercise the actual chair swivel circle, not just a stationary camera.
+test('rapid seated turns use a bounded panoramic capture in portrait and landscape',()=>{
+  for (const tier of [0,1]) for (const [width,height] of [[336,728],[728,336]]) {
+    const { hudson,camera,trace,draw,pass,tower,renderer } = fixture()
+    hudson.userData.tier = tier
+    hudson.userData.atDesk = tier===0
+    hudson.userData.seatedWindow = true
+    trace.width = width
+    trace.height = height
+    camera.aspect = width/height
+    camera.updateProjectionMatrix()
+    tower.boundingBox = new T.Box3(new T.Vector3(190,3,-300),new T.Vector3(200,10,-290))
+    const render = renderer.render
+    let capturedTower = false, panorama
+    renderer.render = (scene, eye) => {
+      if (trace.target?.width === (tier===0 ? 768 : 1024)) {
+        capturedTower ||= tower.visible
+        panorama = trace.target
+      }
+      return render(scene,eye)
+    }
+    function pose(yaw,pitch=0) {
+      camera.rotation.set(pitch,yaw,0,'YXZ')
+      camera.position.set(.015-.195*Math.sin(yaw),1.295,1.455-.195*Math.cos(yaw))
+    }
+    pose(0)
+    draw(0)
+    const crop = trace.image
+    for (let i=1;i<=48;i++) {
+      // Three complete left-right swipes, adding vertical movement.
+      pose(.85*Math.sin(i*2*Math.PI*3/48),.2*Math.cos(i*.4))
+      draw(i/30)
+      assert.ok(!tower.visible,'panorama leaked culling state into room')
+      assert.equal(trace.image,panorama)
+      // Every visible ray through the lounge glass must land safely in
+      // the captured image, even when the screen rectangle hits a wall.
+      for (const x of [-3.48,-2,-1,0,1,2,3.45]) for (const y of [.01,1,2,2.9]) {
+        const clip = new T.Vector4(x,y,0,1)
+          .applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix)
+        if (clip.w<=0 || Math.abs(clip.x)>clip.w || Math.abs(clip.y)>clip.w) continue
+        const uv = new T.Vector4(clip.x/clip.w,clip.y/clip.w,1,1).applyMatrix4(trace.mapping)
+        assert.ok(uv.w>0 && Math.abs(uv.x/uv.w)<1 && Math.abs(uv.y/uv.w)<1,'visible glass ray outside panorama')
+      }
+    }
+    assert.ok(capturedTower, 'missing previously culled skyline geometry')
+    assert.ok(trace.captures <= (tier===0 ? 8 : 14), 'panorama recaptured during camera turns')
+    assert.equal(trace.rooms,49)
+    assert.equal(trace.sampled,49)
+    assert.equal(trace.direct,0)
+    assert.ok(panorama.width*panorama.height <= (tier===0 ? 200000 : 420000))
+    // Settle at the desk: restore the sharp crop at the original rate.
+    pose(0)
+    draw(2.1)
+    assert.equal(trace.image,crop)
+    let released = false
+    panorama.addEventListener('dispose',()=>{ released=true })
+    // Standing while looking away cannot rely on another waterfront draw.
+    pass.releaseSeat()
+    assert.ok(released)
+    hudson.userData.seatedWindow = false
+    hudson.userData.atDesk = false
+    camera.position.set(-1.8,1.62,.4)
+    draw(2.2)
+    assert.equal(trace.image,crop)
+    pass.dispose()
+  }
+})
+
+test('interrupted panoramic capture restores renderer state and retries',()=>{
+  const { hudson,camera,trace,draw,mask,tower,renderer,pass } = fixture()
+  hudson.userData.tier = 0
+  hudson.userData.atDesk = hudson.userData.seatedWindow = true
+  camera.position.set(.015,1.295,1.26)
+  draw(0)
+  camera.rotation.y = .4
+  trace.fail = true
+  assert.throws(()=>draw(1/30),/capture failed/)
+  assert.ok(mask.visible && !tower.visible && !trace.target && !trace.clipped && renderer.shadowMap.needsUpdate)
+  trace.fail = false
+  draw(2/30)
+  assert.equal(trace.image.width,768)
+  assert.equal(trace.rooms,2)
+  pass.dispose()
+})

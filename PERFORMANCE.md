@@ -1,5 +1,27 @@
 # Walking and first-use performance
 
+## Phase 11 follow-up: rapid camera turns from the portfolio chair
+
+The same-position comparison isolates the seated slowdown rather than treating an entire room as expensive. In the 390 × 844 portrait phone workload, the seated eye uses a 111.4° vertical field of view to fit the curved monitor; standing uses 64.1°. Standing at the same X/Z and sweeping the camera submitted about 40,000 triangles per frame (20.8 FPS), compared with 78,000 seated (13.4 FPS). Holding the standing eye closer to seated height still submitted only about 42,500. Disabling the seated monitor projection and hiding the live portfolio raised 13.4 FPS to 14.7; bypassing only the waterfront reached 21.4. These ablations point to the combination of the wide view, repeated landscape captures and foreground geometry rather than a keyboard event loop or the embedded site alone.
+
+The low-tier chair now switches to a fixed off-axis capture of the lounge window during rapid turns. All glass rays from the swivel circle map to the same image, even when reversing. In Safe Mode the 768 × 256 target refreshes at 2 Hz during the sweep; Low uses 1024 × 320 at 4 Hz. After the first complete capture, refresh the two halves on consecutive frames to spread the geometry cost. A 350 ms quiet interval restores the original sharp cropped path. The room, camera, inputs and live portfolio remain at input rate. Temporary wider-frustum visibility changes and render state are restored on errors; the target is released on standing, leaving Low/Safe Mode, context loss, and B1 entry.
+
+The exact-centre desk index subset remains for small head turns. A second conservative subset covers the entire chair swivel circle, pruning only faces known to be back-facing or hidden behind the desktop/monitor throughout the circle. The two nearby hammock cats use the existing reduced-detail index buffer during fast Safe Mode swipes, restoring normal gaze detail after 180 ms of quiet or immediately on petting or pickup. No walking or desktop graphics settings are reduced.
+
+Comparison with `b683ea6` using Chromium 158, SwiftShader, 4× CPU throttling, a fixed 336 × 728 drawing buffer, fixed weather, the live portfolio replay and three ±0.85 rad turns per 48-frame trace. Two runs per revision, 16 warmup frames each:
+
+| Portrait seated rapid pan | Before | After |
+| --- | ---: | ---: |
+| Pooled FPS | 14.3 | 19.4 |
+| Mean CPU submission (ms) | 8.43 | 6.35 |
+| Mean submitted triangles/frame | 77,299 | 45,980 |
+| Waterfront renders/48 frames | 30 | 6 |
+| Frames taking ≥50 ms (96 total) | 74 | 39 |
+
+These are software-renderer timings, not predictions for a real LG K51. The lower-rate, temporarily softer panorama and cat detail are deliberate Safe Mode tradeoffs during fast motion; detail returns at rest. Full-window initialization can still produce a brief expensive frame. The existing monitor DOM and physical keyboard remain unchanged.
+
+The deterministic mobile rendering guard runs portrait and landscape rapid turns after the existing room and garage route, requires all 48 live room draws, limits outdoor captures to 10 per 48 frames, and checks that repeated portrait swipes do not accumulate textures. Geometry tests compare visible desk intersections through a swivel and verify the alternate buffers dispose. Window tests cover the full lounge opening, portrait/landscape, Low/Safe Mode, new batches, errors and cleanup.
+
 ## Phase 10 follow-up on repeat visits and seated CPU time
 
 The apartment looks up two independently versioned IndexedDB entries in parallel with surface loading. On a new database the creator skips the empty read. The cat lookup gets 80 ms once setup yields. The separate 80 ms character deadline starts when the room is ready for its companion, so a busy main thread cannot spend that budget building cats and furniture. A complete `characters` entry restores the seated companion and the player's reflected head, including both detail levels, expression targets, skin weights and blink data. This skips creating the character worker on a hit. It costs another 2,110,316 bytes of typed arrays plus metadata. Direct B1 starts skip this lookup.

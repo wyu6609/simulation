@@ -354,6 +354,7 @@ try {
           throw Error('GPU resources accumulated across garage visits')
         prior = back
       }
+      if (guard) await budget.inspectDeskSwipes(page,quality)
     }
     for (const [name, pose] of Object.entries(trips ? {} : views)) {
       if (name === (portrait ? 'face' : newport ? 'window' : mirrors ? 'vanity' : 'lounge')) await page.keyboard.press('f')

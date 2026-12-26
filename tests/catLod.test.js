@@ -163,3 +163,28 @@ test('peripheral hammock cats keep interactive detail on focus, pickup and retur
     assert.equal(mesh.geometry,full[i])
   }
 })
+
+test('a fast desk sweep does not repeatedly restore full hammock geometry; stopping and petting do',()=>{
+  const scene = new THREE.Scene()
+  const pets = createCats(scene,()=>.35)
+  const eye = new THREE.Vector3(.015,1.229,1.26)
+  const hammockCats = pets.cats.filter(c=>c.hammock)
+  const originals = hammockCats.map(cat=>rig(cat).geometry)
+  for (const [i,cat] of hammockCats.entries()) {
+    const mesh = rig(cat), full = originals[i]
+    const towards = cat.root.position.clone().sub(eye).normalize()
+    pets.update(.1,.1,eye,true,false,towards,true)
+    const far = mesh.geometry
+    assert.notEqual(far,full)
+    for (let i=2;i<12;i++) {
+      pets.update(i*.1,.1,eye,true,false,towards,true)
+      assert.equal(mesh.geometry,far)
+    }
+    pets.update(1.2,.1,eye,true,false,towards,false)
+    assert.equal(mesh.geometry,full)
+    pets.update(1.3,.1,eye,true,false,towards,true)
+    cat.pet()
+    pets.update(1.4,.1,eye,true,false,towards,true)
+    assert.equal(mesh.geometry,full)
+  }
+})

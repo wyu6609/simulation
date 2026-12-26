@@ -536,7 +536,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     finishPose()
     updateWorld.call(this, force)
   }
-  function update(time, dt = 0, eye, low, balanced, paced, deskGaze) {
+  function update(time, dt = 0, eye, low, balanced, paced, deskGaze, sweeping) {
     const rate = paced ? 12 : 24
     // Stagger distant resting poses. Keep contact, travel and reactions
     // at input rate, and integrate the full elapsed time for gaze easing.
@@ -569,7 +569,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
         meowAge === 1 && !pose.scratch && !pose.thanks
       animate(time, dt, eye, t, pose, defer)
       if (defer) {
-        setDetail(eye, low, balanced, deskGaze)
+        setDetail(eye, low, balanced, deskGaze, sweeping)
         return
       }
       if (pose === landing && !impact) blend = poseBlend(bones, 0.16)
@@ -583,7 +583,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     tongue.scale.setScalar(Math.max(0.001, lick, 0.39 * open))
     if (blend?.(dt)) blend = null
     expression(t,1-lids.scale.y,jaw,position,markJaw)
-    setDetail(held || love > 0 ? null : eye, low, balanced, returning || lowering ? null : deskGaze)
+    setDetail(held || love > 0 ? null : eye, low, balanced, returning || lowering ? null : deskGaze, sweeping)
   }
   function animate(time, dt, eye, t, pose, defer = false) {
     const atHome = !lowering && !returning
@@ -787,9 +787,9 @@ export function createCats(scene, random = Math.random, pocket, bedroomPocket, c
   }
   return {
     cats,
-    update(time, dt, eye, low, balanced, deskGaze) {
+    update(time, dt, eye, low, balanced, deskGaze, sweeping) {
       const paced = scene.userData.tier === 0 && scene.userData.constrained
-      for (const cat of cats) cat.update(time, dt, eye, low, balanced, paced, cat.hammock ? deskGaze : null)
+      for (const cat of cats) cat.update(time, dt, eye, low, balanced, paced, cat.hammock ? deskGaze : null, sweeping)
     },
   }
 }

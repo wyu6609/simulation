@@ -1,12 +1,12 @@
 import * as THREE from 'three'
 import { windowCache } from './windowCache.js'
-import { bedroom } from '../bedroomLayout.js'
+import { windowBounds } from './windowBounds.js'
 
 // Project the full wall of glass to a conservative scissor rectangle. Clip
 // against the eye plane before dividing, including at grazing angles.
 const opening = [
-  [-3.5, -.04], [bedroom.right + .05, -.04],
-  [bedroom.right + .05, 2.95], [-3.5, 2.95],
+  [windowBounds.left, windowBounds.bottom], [windowBounds.right, windowBounds.bottom],
+  [windowBounds.right, windowBounds.top], [windowBounds.left, windowBounds.top],
 ].map(([x, y]) => new THREE.Vector4(x, y, 0, 1))
 const projected = opening.map(() => new THREE.Vector4())
 const vp = new THREE.Matrix4()
@@ -94,6 +94,7 @@ export function createWindowPass(renderer, scene, exterior) {
       renderer.autoClear = true
     }
   }
+  renderWindow.releaseSeat = () => cache?.releaseSeat()
   renderWindow.dispose = () => {
     exterior.getObjectByName('Hudson')?.userData.disposeReflection?.()
     cache?.dispose()

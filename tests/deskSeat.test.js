@@ -119,3 +119,56 @@ test('desktop Safe Mode retains the original geometry even at the exact phone ey
   const full = view(1)
   view(0).forEach((g, i) => assert.equal(g, full[i]))
 })
+
+test('chair swivel keeps conservative desk indices without changing any visible ray or blocker',t=>{
+  const { camera, view, batches, scene, apply } = workstation(t)
+  const ray = new T.Raycaster()
+  const y = camera.position.y
+  const rays = []
+  for (const x of [-.98,-.7,-.4,0,.4,.7,.98]) for (const yy of [-.95,-.6,-.3,0,.4,.85]) rays.push(new T.Vector2(x,yy))
+  function sample() {
+    const out = []
+    for (const point of rays) {
+      ray.setFromCamera(point,camera)
+      for (const mesh of batches) {
+        const first = ray.intersectObject(mesh,false)[0]
+        assert.equal(blocksRay(mesh,ray,[]),!!first)
+        out.push(first?.distance)
+      }
+    }
+    return out
+  }
+  const full = view(1)
+  const still = view(0)
+  let swivel
+  for (const aspect of [390/844,844/390]) for (const turn of [-1.4,-.85,-.45,.45,.85,1.4]) {
+    camera.position.set(deskChair.x-seatedEyeOffset*Math.sin(turn),y,deskChair.z-seatedEyeOffset*Math.cos(turn))
+    camera.rotation.set(-.2,turn,0,'YXZ')
+    view(1,aspect)
+    const expected = sample()
+    const subset = view(0,aspect)
+    if (!swivel) swivel=subset
+    for (const [i,g] of subset.entries()) {
+      assert.equal(g,swivel[i])
+      assert.notEqual(g,full[i])
+      assert.notEqual(g,still[i])
+      assert.equal(g.attributes.position,full[i].attributes.position)
+      assert.ok(g.index.count<full[i].index.count)
+    }
+    // Occlusion-pruned faces may be hidden by a different desk batch.
+    // Compare the nearest hit across the whole desk assembly.
+    const actual = sample()
+    for (let i=0;i<actual.length;i+=batches.length) {
+      const a=Math.min(...actual.slice(i,i+batches.length).map(x=>x??Infinity))
+      const b=Math.min(...expected.slice(i,i+batches.length).map(x=>x??Infinity))
+      assert.equal(a,b)
+    }
+  }
+  apply(camera,true)
+  for (const [i,mesh] of batches.entries()) assert.equal(mesh.geometry,full[i])
+  apply(camera)
+  for (const [i,mesh] of batches.entries()) assert.equal(mesh.geometry,swivel[i])
+  const disposed = [...full,...still,...swivel].map(g=>t.mock.method(g,'dispose').mock)
+  disposeRooms(scene)
+  assert.ok(disposed.every(mock=>mock.callCount()===1))
+})

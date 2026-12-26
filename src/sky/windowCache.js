@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { waterfrontVisible } from '../visibility.js'
+import { deskChair, seatedEyeOffset } from '../navigation.js'
+import { deskWindowRight, windowBounds } from './windowBounds.js'
 
 // The nearest outdoor structures are over 100 m away. Reproject a padded
 // view for small head turns, never the room or window frames. Limit drift
@@ -11,6 +13,13 @@ export function windowCache(hudson) {
   const target = new THREE.WebGLRenderTarget(1,1)
   target.texture.colorSpace = THREE.SRGBColorSpace
   const source = new THREE.PerspectiveCamera(58,1,6,16000)
+  // A separate, lazily allocated wide capture keeps the original crop
+  // sharp at rest and never reallocates either texture during swipes.
+  let panoramaTarget
+  const panorama = new THREE.PerspectiveCamera(58,1,6,16000)
+  const tile = new THREE.PerspectiveCamera(58,1,6,16000)
+  const hiddenPanorama = []
+  let panoramaStamp = -Infinity, panoramaTier, lastSweep = -Infinity, nextTile = 0
   const mapping = new THREE.Matrix4()
   const rotation = new THREE.Matrix4()
   const corner = new THREE.Vector4()
@@ -42,17 +51,24 @@ export function windowCache(hudson) {
       uniform sampler2D image;
       varying vec3 projected;
       void main() {
-        gl_FragColor = texture2D(image,.5+.5*projected.xy/projected.z);
+        vec2 uv = .5+.5*projected.xy/projected.z;
+        // A conservative screen rectangle can extend past the actual
+        // opening at grazing angles. Never smear a clamped edge over it.
+        if (projected.z <= 0. || any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)))) discard;
+        gl_FragColor = texture2D(image,uv);
         #include <colorspace_fragment>
       }`,
   }))
   let priorTime, stamp = -Infinity, previousTier, hasEye = false, reused = false
-  function project(camera, size, rect) {
+  function mapRays(camera, eye, projection) {
     // A camera ray has no translation. Keep the perspective divide until
     // after interpolation to preserve straight lines during rotation.
-    mapping.multiplyMatrices(uvProjection,rotation.extractRotation(source.matrixWorldInverse))
+    mapping.multiplyMatrices(projection,rotation.extractRotation(eye.matrixWorldInverse))
       .multiply(rotation.extractRotation(camera.matrixWorld))
       .multiply(camera.projectionMatrixInverse)
+  }
+  function project(camera, size, rect) {
+    mapRays(camera,source,uvProjection)
     // Only these four rays bound the blit. Leave a texel inside each
     // captured edge for bilinear filtering, including after a fast pan.
     const crop = target.scissor
@@ -81,6 +97,80 @@ export function windowCache(hudson) {
     target.scissor.set(target.viewport.x+x,target.viewport.y+y,w-x-right,h-y-top)
     target.scissorTest = !!(target.viewport.x || target.viewport.y || x || y || right || top)
   }
+  // At the desk the eye travels on a 19.5 cm circle. A single fixed
+  // off-axis frustum covers every ray through the lounge glass,
+  // from every position on that circle, independent of yaw, pitch or FOV.
+  // Capture the widest possible pane direction at the closest seat Z.
+  function preparePanorama(renderer, exterior, camera, now, tier) {
+    const width = tier===0 ? 768 : 1024, height = tier===0 ? 256 : 320
+    const rebuild = !panoramaTarget || panoramaTier!==tier || now<panoramaStamp ||
+      panoramaStamp===-Infinity || Math.abs(camera.position.y-panorama.position.y)>.025
+    // Initial coverage must be complete. Subsequent refreshes update one
+    // half at a time so a wide draw cannot monopolize a slow phone frame.
+    if (rebuild || nextTile || now-panoramaStamp>=(tier===0 ? .5 : .25)-.0001) {
+      const index = rebuild ? -1 : nextTile
+      panoramaStamp = -Infinity
+      if (!panoramaTarget) {
+        panoramaTarget = new THREE.WebGLRenderTarget(width,height)
+        panoramaTarget.texture.colorSpace = THREE.SRGBColorSpace
+      } else if (panoramaTarget.width!==width || panoramaTarget.height!==height) panoramaTarget.setSize(width,height)
+      const { near, far } = panorama
+      const scale = near/(deskChair.z-seatedEyeOffset)*1.025
+      const { left, bottom, top } = windowBounds
+      const y = rebuild ? camera.position.y : panorama.position.y
+      panorama.position.set(deskChair.x,y,deskChair.z)
+      panorama.projectionMatrix.makePerspective(
+        (left-deskChair.x-seatedEyeOffset)*scale, (deskWindowRight-deskChair.x+seatedEyeOffset)*scale,
+        (top-y+.03)*scale, (bottom-y-.03)*scale, near,far)
+      panorama.projectionMatrixInverse.copy(panorama.projectionMatrix).invert()
+      panorama.updateMatrixWorld()
+      let captureEye = panorama
+      const tileWidth = index<0 ? width : width/2
+      const x = index<0 ? 0 : index*tileWidth
+      if (index>=0) {
+        tile.position.copy(panorama.position)
+        tile.projectionMatrix.makeScale(2,1,1).setPosition(1-2*index,0,0).multiply(panorama.projectionMatrix)
+        tile.projectionMatrixInverse.copy(tile.projectionMatrix).invert()
+        tile.updateMatrixWorld()
+        captureEye = tile
+      }
+      panoramaTarget.viewport.set(x,0,tileWidth,height)
+      panoramaTarget.scissor.copy(panoramaTarget.viewport)
+      panoramaTarget.scissorTest = index>=0
+      margin.setFromProjectionMatrix(mapping.multiplyMatrices(captureEye.projectionMatrix,captureEye.matrixWorldInverse))
+      const prior = renderer.getRenderTarget(), masked = mask?.visible
+      try {
+        if (mask) mask.visible = false
+        // The main eye culled the other side of the skyline. Include
+        // every batch in the wide frustum, even behind the desk mask.
+        for (const batch of batches) {
+          const box = batch.userData.shoreBounds ?? batch.boundingBox
+          const visible = !box || margin.intersectsBox(box)
+          if (visible!==batch.visible) {
+            (visible ? restored : hiddenPanorama).push(batch)
+            batch.visible = visible
+          }
+        }
+        hudson.userData.prepareOutdoor?.(tileWidth,height)
+        renderer.setRenderTarget(panoramaTarget)
+        renderer.render(exterior,captureEye)
+        panoramaTier = tier
+        panoramaStamp = now
+        nextTile = index===0 ? 1 : 0
+      } finally {
+        while (restored.length) restored.pop().visible = false
+        while (hiddenPanorama.length) hiddenPanorama.pop().visible = true
+        if (mask) mask.visible = masked
+        renderer.setRenderTarget(prior)
+        panoramaTarget.viewport.set(0,0,width,height)
+        panoramaTarget.scissor.copy(panoramaTarget.viewport)
+        panoramaTarget.scissorTest = false
+      }
+    }
+    frame.material.uniforms.image.value = panoramaTarget.texture
+    mapRays(camera,panorama,panorama.projectionMatrix)
+    return true
+  }
   function prepare(renderer, exterior, camera, size, rect) {
     const { skyTime:now, tier } = hudson.userData
     const native = tier === 2, minimal = tier === 0
@@ -92,6 +182,16 @@ export function windowCache(hudson) {
     priorTime = now
     hasEye = true
     previous.copy(camera.quaternion)
+    const seated = hudson.userData.seatedWindow && tier<=1 &&
+      Math.abs(Math.hypot(camera.position.x-deskChair.x,camera.position.z-deskChair.z)-seatedEyeOffset)<.001
+    if (seated) {
+      // Activate on a genuine swipe, not a tiny settled head movement.
+      // Keep it through reversals and short pauses, then return to the
+      // sharp cropped view without changing room/monitor responsiveness.
+      if (elapsed>0 && turn < Math.cos(Math.min(.3,Math.max(.025,.55*elapsed))/2)) lastSweep = now
+      if (now-lastSweep<.35 && now>=lastSweep) return preparePanorama(renderer,exterior,camera,now,tier)
+    } else releaseSeat()
+    frame.material.uniforms.image.value = target.texture
     // Only Medium can switch paths without linking another set of
     // landscape shaders. On phones, refresh the crop when the projected
     // corners leave it, even for a fast swipe or a sliver of glass.
@@ -239,10 +339,20 @@ export function windowCache(hudson) {
     }
     frame.render(renderer)
   }
+  function releaseSeat() {
+    lastSweep = panoramaStamp = -Infinity
+    nextTile = 0
+    if (panoramaTarget) {
+      frame.material.uniforms.image.value = target.texture
+      panoramaTarget.dispose()
+      panoramaTarget = null
+    }
+  }
   function dispose() {
     pane.removeFromParent()
+    releaseSeat()
     target.dispose()
     frame.material.dispose()
   }
-  return { prepare, draw, drawRoom, dispose }
+  return { prepare, draw, drawRoom, releaseSeat, dispose }
 }

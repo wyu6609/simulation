@@ -23,12 +23,22 @@ function hidden(x, y, z, eye, screen) {
   return 0
 }
 
-function seatedGeometry(full, eye, screen) {
+function seatedGeometry(full, eye, screen, radius = 0) {
   const { position } = full.attributes
   const p = position.array, ids = full.index.array
   const occluded = new Uint8Array(position.count)
+  // Bound the entire swivel circle by its four corners. Projection onto
+  // either opaque plane preserves convexity, so a vertex hidden by the
+  // same plane from every corner is hidden from every real seated eye.
+  const eyes = radius ? [-radius,radius].flatMap(dx=>[-radius,radius].map(dz=>
+    new Vector3(eye.x+dx,eye.y,eye.z+dz))) : [eye]
   for (let i = 0; i < position.count; i++) {
-    occluded[i] = hidden(p[i*3], p[i*3+1], p[i*3+2], eye, screen)
+    let mask = 3
+    for (const sample of eyes) {
+      mask &= hidden(p[i*3],p[i*3+1],p[i*3+2],sample,screen)
+      if (!mask) break
+    }
+    occluded[i] = mask
   }
   const a = new Vector3(), b = new Vector3(), c = new Vector3()
   const kept = new ids.constructor(ids.length)
@@ -41,7 +51,9 @@ function seatedGeometry(full, eye, screen) {
     c.fromArray(p, 3*z).sub(a)
     // Keep grazing faces within a tenth of a millimetre of edge-on.
     const normal = b.cross(c)
-    if (normal.dot(a.sub(eye)) > .0001 * normal.length()) continue
+    // The worst facing over a horizontal circle is its centre dot
+    // product minus the projected normal length times the radius.
+    if (normal.dot(a.sub(eye)) > radius*Math.hypot(normal.x,normal.z) + .0001 * normal.length()) continue
     kept[count++] = x
     kept[count++] = y
     kept[count++] = z
@@ -60,9 +72,16 @@ export function createSeatedDesk(desk, ranges, deskAngle) {
   const batches = desk.solids.filter(mesh => mesh.material.side === FrontSide &&
     (mesh.name === 'Desk' || mesh.name === 'Desk hammocks'))
     .map(mesh => ({ mesh, full: mesh.geometry }))
-  let active = false
+  const axis = new Vector3(deskChair.x,eye.y,deskChair.z)
+  let active = 0
   return (position, eligible) => {
-    const use = eligible && position.distanceToSquared(eye) < 1e-12
+    // Use the exact eye's smaller subset while looking straight ahead.
+    // Swivelling previously reverted to the complete desk index buffer
+    // on every turn, even though most triangles were still invisible.
+    const atCenter = position.distanceToSquared(eye)<1e-12
+    const onCircle = Math.abs(position.y-eye.y)<1e-6 &&
+      Math.abs(Math.hypot(position.x-axis.x,position.z-axis.z)-seatedEyeOffset)<1e-6
+    const use = !eligible ? 0 : atCenter ? 1 : onCircle ? 2 : 0
     if (active === use) return active
     active = use
     for (const batch of batches) {
@@ -72,9 +91,11 @@ export function createSeatedDesk(desk, ranges, deskAngle) {
         // trim both sides of the desk without introducing extra draws.
         batch.seated = seatedGeometry(full, eye, screen)
         ranges.set(batch.seated, staticRanges(batch.seated, deskAngle, 6))
-        registerVariants(mesh, full, batch.seated)
+        batch.swivel = seatedGeometry(full,axis,screen,seatedEyeOffset)
+        ranges.set(batch.swivel,staticRanges(batch.swivel,deskAngle,6))
+        registerVariants(mesh,full,batch.seated,batch.swivel)
       }
-      mesh.geometry = use ? batch.seated : full
+      mesh.geometry = use===1 ? batch.seated : use===2 ? batch.swivel : full
     }
     return active
   }
