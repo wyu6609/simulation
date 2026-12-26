@@ -349,9 +349,10 @@ async function start() {
     const covered = computer.zoomed && compactReader.matches
     // A controls modal is deliberate reading time, not graphics overload.
     // Older mobile presets also spend fewer frames on a motionless scene.
-    // The in-hand website scrolls at browser speed. Once the hand settles,
-    // only the 3D backdrop needs the visible reader's 15 Hz cadence.
-    const reading = computer.zoomed || menu.open || (touch && game.readingPhone && !game.interacting)
+    // The native iframe scrolls independently. On touch and lighter desktop
+    // presets, slow only the settled 3D backdrop. Input wakes it immediately.
+    const reading = computer.zoomed || menu.open ||
+      ((touch || quality.tier <= 1) && game.readingPhone && !game.interacting)
     const idleHz = touch ? (quality.tier===0 || (quality.tier===1 && budget.constrained) ? 20 : 30) : 60
     const elapsed = frames.step(now, reading, covered, game.interacting,idleHz,touch && quality.tier <= 1 && !quality.automatic)
     if (elapsed === null) return

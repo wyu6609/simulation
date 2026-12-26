@@ -8,7 +8,7 @@ Built with Three.js. Characters from [Pearl Garage](https://github.com/wyu6609/p
 
 ## Phone and desk
 
-Use **E** or **Phone View** to raise the phone. Browse the portfolio directly on its screen, or choose **Enlarge** for a larger reader. Tap outside the phone or choose **Put away** to return to your previous view. Click or tap the background outside the desk monitor to stand up. On desktop, **Esc** also exits the current display. Dragging still turns the camera. The desk and phone share the same page throughout your session. While walking, **G** returns you to the desk.
+Use **E** or **Phone View** to raise the phone. Browse the portfolio directly on its screen, or choose **Enlarge** for a larger reader. Tap outside the phone or choose **Put away** to return to your previous view. Click or tap the background outside the desk monitor to stand up. On desktop, **Esc** also exits the current display. Dragging still turns the camera. The desk and phone share the same page throughout your session. Press **Z** at the desk or while walking to read the portfolio. Press **Z** again to return to the same view. In Phone View, **Z** toggles **Enlarge** without putting the phone away. While walking, **G** returns you to the desk.
 
 Walk up to the swivel chair or face it from the aisle. **Sit at desk** replaces **Desk View** and **Phone View** while the chair is in reach. Press **F** or tap the prompt to sit down and resume the monitor session. Walk away to restore both shortcuts.
 

@@ -252,7 +252,7 @@ export function setupControls({
     refreshPhone()
   }
   function togglePhone() {
-    if (prompt === deskPrompt && !restButton.hidden) return
+    if (computer.readingOnFoot || (prompt === deskPrompt && !restButton.hidden)) return
     if (manual.open || inspectingPC || garage.busy || carry.cat || carry.busy || transition || restMotion || resting === restSpots.bed) return
     clear()
     remark.cancel()
@@ -414,7 +414,10 @@ export function setupControls({
   function exitDisplay() {
     if (manual.open || byId('intro')?.open || garage.busy || inspectingPC) return false
     if (phoneOpen) togglePhone()
-    else if (!walking && !phoneAmount) changePose()
+    else if (computer.readingOnFoot) {
+      computer.stand()
+      checkPanel = true
+    } else if (!walking && !phoneAmount) changePose()
     else return false
     return true
   }
@@ -454,9 +457,21 @@ export function setupControls({
     if (manual.open || garage.busy || carry.busy || !handled.includes(e.code)) return
     if (inspectingPC && !e.code.startsWith('Arrow')) return
     e.preventDefault()
+    if (computer.readingOnFoot) {
+      if (!e.repeat && (e.code === 'KeyZ' || e.code === 'KeyR')) exitDisplay()
+      return
+    }
     if (e.code === 'KeyE' && !e.repeat) return togglePhone()
     if (phoneOpen || phoneAmount) {
-      if (phoneOpen && !e.repeat && e.code === 'KeyZ') computer.toggleZoom()
+      if (phoneOpen && phoneAmount === 1 && e.code === 'KeyZ' && !e.repeat) computer.toggleZoom()
+      return
+    }
+    if (walking && e.code === 'KeyZ') {
+      if (e.repeat || resting || restMotion || transition || carry.cat || pose.disabled) return
+      clear()
+      showPrompt(null)
+      doorExit.hidden = true
+      computer.readOnFoot()
       return
     }
     if (e.code === 'KeyF' && !e.repeat && !computer.zoomed) {
@@ -691,7 +706,7 @@ export function setupControls({
     }
   }
   function updateApartmentPrompt(dt) {
-    const busy = !walking || !!transition || !!restMotion || manual.open || !!resting || !!carry.cat || pose.disabled || phoneOpen || !!phoneAmount
+    const busy = !walking || !!transition || !!restMotion || manual.open || !!resting || !!carry.cat || pose.disabled || phoneOpen || !!phoneAmount || computer.readingOnFoot
     let door = null
     for (const { pocket, panel, open, close } of doors) {
       pocket.update(dt, player, catPositions, reduced.matches)
@@ -816,7 +831,7 @@ export function setupControls({
         camera.updateProjectionMatrix()
       }
     }
-    if (garage.active && !phoneOpen && !phoneAmount) updateGaragePrompt(dt)
+    if (garage.active && !phoneOpen && !phoneAmount && !computer.zoomed) updateGaragePrompt(dt)
   }
   resize(viewWidth / viewHeight)
   const initial = new URLSearchParams(location.search).get('view')

@@ -309,9 +309,10 @@ export function createPlayerBody(scene, prepared) {
         const tilt = 0.14 * speed * forward * sin(2 * PI * swing)
         leg(limb, side, stride, lift, tilt, standing, height, resting)
       }
-      arm(limb, side, step * 2 * PI, release, reach, time, state.carry)
+      // The grip sets the entire right arm, including the finger morphs.
+      if (phoneAmount && limb === right) holdPhone(camera, phoneAmount)
+      else arm(limb, side, step * 2 * PI, release, reach, time, state.carry)
     }
-    if (phoneAmount) holdPhone(camera,phoneAmount)
     return root
   }
   update.phoneScreen = phone.screen

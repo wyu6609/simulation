@@ -5,8 +5,9 @@ const siteURL = 'https://www.yuwilliam.com/'
 for (const mobile of [true, false]) {
   test.describe(mobile ? 'touch phone' : 'desktop phone', () => {
     test.use(mobile ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {})
+    // The multi-step round trips also run on single-worker software WebGL.
+    test.describe.configure({ timeout: 120_000 })
     test('outside taps and Escape leave only the active display, never on drag or bezel taps', async ({ page }) => {
-      test.setTimeout(100_000)
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await page.addInitScript(() => {
         localStorage.setItem('simulation:intro:v1', 'seen')
@@ -19,6 +20,7 @@ for (const mobile of [true, false]) {
         contentType: 'text/html', body: `<!doctype html><button>Portfolio</button>
           <script>addEventListener('keydown', e => {
             if (e.key === 'Escape') parent.postMessage('simulation:escape', '*')
+            if (e.code === 'KeyZ') parent.postMessage('simulation:zoom', '*')
           })</script>`,
       }))
       await page.goto('./?quality=low', {waitUntil:'domcontentloaded'})
@@ -31,6 +33,10 @@ for (const mobile of [true, false]) {
       const seated = () => expect(pose).toHaveAccessibleName('Stand up')
       const standing = () => expect(pose).toHaveAccessibleName('Desk View')
       await expect(monitor).toHaveClass(/online/, ready)
+      await expect(zoom).toHaveAccessibleName('Read portfolio')
+      await expect(zoom.locator('.enlarge')).toBeVisible()
+      await expect(zoom.locator('kbd')).toHaveText('Z')
+      await expect(zoom.locator('kbd')).toBeVisible({visible: !mobile})
       const before = await monitor.evaluate(el => el.style.transform)
       await page.mouse.move(15, 180)
       await page.mouse.move(55, 180)
@@ -44,7 +50,27 @@ for (const mobile of [true, false]) {
       await expect.poll(() => monitor.evaluate(el => el.style.transform)).toBe(before)
       await sky()
       await standing()
+      await page.keyboard.press('z')
+      await expect(monitor).toHaveClass(/zoomed/)
+      await expect(zoom).toHaveAccessibleName('Resume walking')
+      await expect(phone).toBeHidden()
+      await page.keyboard.press('z')
+      await expect(monitor).toBeHidden()
+      await standing()
+      await page.keyboard.press('z')
+      await zoom.click()
+      await expect(monitor).toBeHidden()
+      await standing()
       await phone.click()
+      await expect(monitor).toHaveClass(/phone-mode/)
+      await expect(zoom).toHaveAccessibleName('Enlarge')
+      await expect(zoom.locator('kbd')).toBeVisible({visible: !mobile})
+      await page.frameLocator('#desktopSite').getByRole('button').focus()
+      await page.keyboard.press('z')
+      await expect(monitor).toHaveClass(/zoomed/)
+      await expect(zoom).toHaveAccessibleName('Back to phone')
+      await page.keyboard.press('z')
+      await expect(monitor).not.toHaveClass(/zoomed/)
       await expect(monitor).toHaveClass(/phone-mode/)
       const box = await monitor.boundingBox()
       await tap(box.x + box.width / 2, box.y + box.height * .027)
@@ -86,7 +112,7 @@ for (const mobile of [true, false]) {
       }
     })
 
-    test('navigate on glass, enlarge, pause on exit and resume the same portfolio', async ({ page, context }) => {
+    test('navigate on glass, enlarge, pause on exit and resume the same portfolio', async ({ page, context, browserName }) => {
       const errors = []
       page.on('pageerror', e => errors.push(e.message))
       await page.addInitScript(() => {
@@ -146,7 +172,9 @@ for (const mobile of [true, false]) {
       await expect(monitor).not.toHaveClass(/zoomed/)
       await expect(search).toHaveValue('waterfront')
       await page.mouse.move(x, box.y + box.height / 2)
-      await page.mouse.wheel(0, 280)
+      // Mobile WebKit has no mouse wheel input in Playwright.
+      if (mobile && browserName === 'webkit') await search.evaluate(() => window.scrollBy(0, 280))
+      else await page.mouse.wheel(0, 280)
       const scrollY = () => search.evaluate(() => window.scrollY)
       await expect.poll(scrollY).toBeGreaterThan(0)
       const offset = await scrollY()

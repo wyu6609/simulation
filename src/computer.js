@@ -114,11 +114,14 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     if (event.origin !== siteOrigin || event.source !== frame.contentWindow ||
         monitor.hidden || frame.hasAttribute('inert')) return
     if (event.data === 'simulation:click') sound.click()
-    if (event.data === 'simulation:escape' && document.activeElement === frame) requestExit?.()
+    if (document.activeElement !== frame) return
+    if (event.data === 'simulation:escape') requestExit?.()
+    if (event.data === 'simulation:zoom') toggleZoom()
   })
   const perspective = supportsPerspective()
   let seated = false,
     phone = false,
+    onFoot = false,
     zoomed = false,
     opened = false,
     ready = false,
@@ -144,7 +147,7 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     0,0,1,0,0,0,0,1)
   const mobileProjection = {width:phoneDisplay.pixelsX,height:phoneDisplay.pixelsY}
   let projected = false
-  const active = () => seated || phone
+  const active = () => seated || phone || onFoot
   function frameInput() {
     const enabled = ready && active() && opened
     setLeafInert(frame,!enabled)
@@ -184,7 +187,7 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     // Hiding an iframe doesn't suspend its nested YouTube player. Leave
     // the portfolio mounted and let it pause the active player itself.
     if (ready && active()) frame.contentWindow?.postMessage('simulation:stand', siteOrigin)
-    seated = phone = false
+    seated = phone = onFoot = false
     projected = false
     cancelAnimationFrame(introFrame)
     clearTimeout(delayed)
@@ -218,6 +221,16 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     // Let the first WebGL draw finish compiling shaders before starting
     // the cursor. Startup time must not consume the click animation.
     introFrame = requestAnimationFrame(playIntro)
+  }
+  function readOnFoot() {
+    if (active()) return
+    onFoot = true
+    opened = false
+    monitor.classList.remove('online', 'waiting', 'slow')
+    monitor.querySelector('.opening').textContent = 'Opening portfolio…'
+    zoom.hidden = false
+    navigate()
+    setZoom(true)
   }
   function showPhone() {
     stand()
@@ -260,7 +273,8 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     game.classList.toggle('reading', on)
     game.classList.toggle('phone-reading', on && phone)
     zoom.setAttribute('aria-pressed', String(on))
-    zoom.querySelector('span').textContent = on ? (phone ? 'Back to phone' : 'Back to desk') : (phone ? 'Enlarge' : 'Read portfolio')
+    zoom.querySelector('span').textContent = onFoot ? 'Resume walking'
+      : on ? (phone ? 'Back to phone' : 'Back to desk') : (phone ? 'Enlarge' : 'Read portfolio')
     if (on) monitor.hidden = false
     if (on) {
       zoom.focus({ preventScroll: true })
@@ -271,6 +285,7 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     }
   }
   function toggleZoom() {
+    if (onFoot) return requestExit?.()
     if (active()) setZoom(!zoomed)
   }
   zoom.addEventListener('click', toggleZoom)
@@ -340,6 +355,8 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     sit,
     stand,
     showPhone,
+    readOnFoot,
+    get readingOnFoot() { return onFoot },
     phoneModel: phoneScreen?.parent,
     onExit(handler) { requestExit = handler },
     open,

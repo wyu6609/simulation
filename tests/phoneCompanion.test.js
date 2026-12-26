@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { createPlayerBody } from '../src/player/body.js'
+import { deskView } from '../src/player/deskView.js'
 import { createCompanion, kitchenCompanion } from '../src/companion.js'
 import { islandSeat } from '../src/island.js'
 import { phoneDisplay } from '../src/player/smartphone.js'
@@ -27,6 +28,33 @@ test('handheld phone shares the existing avatar, stays hidden at rest and follow
   state.phoneAmount=0
   update(camera,state,1,.016,scene,true)
   assert.equal(p.visible,false)
+})
+
+test('a pocketed phone skips desk bounds tests and the held arm returns to its seated pose',()=>{
+  const scene=new T.Scene(), camera=new T.PerspectiveCamera(65,1.5,.018,48)
+  const update=createPlayerBody(scene)
+  const state={player:{x:0,z:1.63},walking:false,gait:{pace:0,steps:0,stride:0},phoneAmount:0}
+  camera.position.set(0,1.295,1.63)
+  camera.updateMatrixWorld()
+  const frame=()=>{update(camera,state,.4,1/60,scene,true); scene.updateMatrixWorld(true)}
+  frame()
+  const screen=update.phoneScreen, root=screen.parent.parent
+  const hand=root.getObjectByName('Right hand')
+  const rest=hand.matrixWorld.clone()
+  const mask=deskView(root)
+  screen.geometry.boundingBox=null
+  mask.apply(camera)
+  mask.restore()
+  assert.equal(screen.geometry.boundingBox,null)
+  for(const amount of [.3,1,.6,0]) {
+    state.phoneAmount=amount
+    frame()
+    mask.apply(camera)
+    mask.restore()
+    assert.ok(screen.geometry.boundingBox)
+    assert.equal(screen.parent.visible,amount>0)
+    assert.equal(hand.matrixWorld.equals(rest),amount===0)
+  }
 })
 
 test('companion greets a nearby visitor with one transient heart and returns to her typing idle',()=>{

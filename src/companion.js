@@ -1077,7 +1077,7 @@ function* buildCompanion(scene, matte, face, prepared) {
   function update(time) {
     lastTime = time
     const age = time-reactionTime
-    const greeting = smoothstep(age,0,.23)*(1-smoothstep(age,1.2,1.85))
+    const greeting = age < 1.85 ? smoothstep(age,0,.23)*(1-smoothstep(age,1.2,1.85)) : 0
     const glance = islandGlance(time)
     const pause = typingPause(time)
     const typing = typingActivity(time, pause)*(1-greeting)

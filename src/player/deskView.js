@@ -11,7 +11,7 @@ export function deskView(root) {
   function apply(camera) {
     view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
     for (const part of parts) {
-      if (!part.visible) continue
+      if (!part.visible || part.parent?.visible === false) continue
       const geometry = part.geometry
       // Three includes morph targets in the local bounds of the hands.
       if (!geometry.boundingBox) geometry.computeBoundingBox()
