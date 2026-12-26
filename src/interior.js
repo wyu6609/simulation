@@ -14,6 +14,7 @@ import { createFloor } from './floor.js'
 import { layout } from './entryLayout.js'
 import { addCatStation } from './catStation.js'
 import { createClock } from './clock.js'
+import { addHallDecor } from './hallDecor.js'
 import { islandSeat } from './island.js'
 
 // Reuse these untextured templates for the architecture and the moving parts.
@@ -665,6 +666,7 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
   createCatPole({ box, cyl, rod, ball, shadow, block })
   zone('Apartment')
   print(landingRight - 0.032, 1.58, 7.88, 0.71, 0.88, -1, 3)
+  addHallDecor(scene,box)
   // Matching white two-panel entry with a brushed metal lever and peephole.
   const entry = exitX
   box(0x766e63, entry, 1.148, exitWall - 0.029, 1.268, 2.296, 0.07)

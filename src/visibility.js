@@ -212,6 +212,8 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
     [scene.getObjectByName('Walnut floor'), 12], [scene.getObjectByName('Desk shadows'), 2],
   ].filter(([mesh]) => mesh?.geometry?.attributes?.position)
     .map(([mesh, span]) => ({ mesh, trim: staticRanges(mesh.geometry, undefined, span) }))
+  const hallDecor = scene.getObjectByName('Hallway runner and landscape')
+  const hallBounds = hallDecor && new THREE.Box3().setFromObject(hallDecor).expandByScalar(.0001)
   const prints = scene.getObjectByName('Framed print glazing')
   const panels = printBounds(prints)
   const blinds = scene.getObjectByName('Gathered window blinds')
@@ -364,6 +366,7 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
       staticEye.copy(eye)
       staticFlags = flags
       if (prints) prints.visible = baking || panels.some(inView)
+      if (hallDecor) hallDecor.visible = baking || inView(hallBounds)
       if (blinds) blinds.visible = baking || inView(blindBounds)
       if (laptop) laptop.visible = baking || (lounge && loungeView(laptopBounds))
     }
