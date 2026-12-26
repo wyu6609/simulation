@@ -6,7 +6,7 @@ import { prepareTransforms } from '../sceneTransforms.js'
 import { parkedHybrid } from './startup.js'
 import { garageRenderLod } from './renderLod.js'
 import { parkingDetail } from './parkingDetail.js'
-import { parkedRuns, runSize } from './parkedRuns.js'
+import { parkedRuns, parkedRunTree, candidateRuns, runSize } from './parkedRuns.js'
 import * as THREE from 'three'
 import { buildGarage } from './architecture.js'
 import { buildNeighbors } from './neighbors.js'
@@ -91,7 +91,7 @@ export function panelPicker(vehicle,assembly,blockers,onChange) {
     new THREE.Vector3(x,.91,z),new THREE.Vector3(w,1.82,d)))
   const prev = new THREE.Ray(), bounds = new THREE.Box3()
   const point = new THREE.Vector3(), extent = new THREE.Vector3(4.5,5.8,7.2)
-  const meshes = []
+  const meshes = [], candidates=[], branches=[]
   const local = new THREE.Ray(), inverse = new THREE.Matrix4()
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
   // A given panel can only have two actions. Reuse them on pointer moves.
@@ -110,6 +110,7 @@ export function panelPicker(vehicle,assembly,blockers,onChange) {
   function collect(o) {
     if (!o.isMesh || o.userData.distantTrim || !o.material.visible || (!o.userData.plate && o.material.map?.isCanvasTexture)) return
     parkedRuns(o.geometry)
+    parkedRunTree(o.geometry)
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox()
     meshes.push(o)
   }
@@ -132,8 +133,9 @@ export function panelPicker(vehicle,assembly,blockers,onChange) {
       local.copy(ray).applyMatrix4(inverse.copy(mesh.matrixWorld).invert())
       if (!local.intersectsBox(g.boundingBox)) continue
       const pos = g.attributes.position, index = g.index?.array, side = mesh.material.side
-      for (let i=0, count=boxes?.length ?? 1;i<count;i++) {
-        if (boxes && !local.intersectsBox(boxes[i])) continue
+      candidateRuns(g,local,candidates,branches)
+      for (let j=0;j<candidates.length;j++) {
+        const i=candidates[j]
         const end = boxes ? Math.min(index.length,(i+1)*runSize) : index?.length ?? pos.count
         for (let k=i*runSize;k<end;k+=3) {
           a.fromBufferAttribute(pos,index ? index[k] : k)

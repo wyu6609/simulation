@@ -445,6 +445,13 @@ export function setupControls({
   }
   function updateGaragePrompt(dt) {
     if (manual.open) return showPrompt(null)
+    // Dragging is not an interaction with a panel. Hide the transient
+    // aim hint and resolve it once after release; actual taps/F still pick
+    // the full model immediately.
+    if (drag?.moved) {
+      checkPanel = true
+      return showPrompt(null)
+    }
     // Avoid a full vehicle raycast on every idle frame. Refresh at up to
     // 15 Hz during a turn, and resolve actual taps and key presses afresh.
     // The final pose is applied after input, even for instant motion.
