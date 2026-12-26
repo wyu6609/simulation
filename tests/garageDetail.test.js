@@ -209,3 +209,28 @@ test('picker broad phase keeps nearer panels when starting inside a box and foll
   picker.refresh()
   assert.equal(picker.hit(ray)?.label,'Open driver door')
 })
+
+test('batched trim retains identical positions with different packed normals or finish IDs',()=>{
+  const vehicle=new T.Group(), hinge=new T.Group(), wheels=new T.Group()
+  wheels.name='18-inch SE wheels'
+  hinge.userData.panel='frontLeft'
+  vehicle.add(wheels,hinge)
+  const m0=new T.MeshStandardMaterial({color:0x444444,side:T.DoubleSide})
+  const m1=new T.MeshStandardMaterial({color:0x555555,side:T.DoubleSide})
+  for(const [material,normal] of [[m0,[0,32767,0]],[m0,[0,0,32767]],[m0,[0,32767,0]],[m1,[0,32767,0]]]){
+    const g=new T.BufferGeometry()
+    g.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,0,1,0],3))
+    g.setAttribute('normal',new T.BufferAttribute(new Int16Array([...normal,...normal,...normal]),3,true))
+    g.setIndex([0,1,2])
+    g.userData.pieces=[{end:3,assembly:'nose'}]
+    hinge.add(new T.Mesh(g,material))
+  }
+  const detail=parkingDetail(vehicle)
+  assert.equal(hinge.children.length,1)
+  const g=hinge.children[0].geometry
+  assert.equal(g.attributes.position.count,9)
+  assert.deepEqual(Array.from(g.index.array),[0,1,2,3,4,5,0,1,2,6,7,8])
+  assert.deepEqual(Array.from(g.attributes.finish.array),[0,0,0,0,0,0,1,1,1])
+  assert.deepEqual(Array.from(g.attributes.normal.array.slice(9,18)),[0,0,32767,0,0,32767,0,0,32767])
+  detail.dispose()
+})

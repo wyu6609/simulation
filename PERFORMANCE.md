@@ -1,5 +1,17 @@
 # Walking and first-use performance
 
+## Phase 44: Distribute exact parked-trim hashes across the vertex tuple
+
+Mix all three packed normal components into the existing position/finish hash, then avalanche before open-addressing lookup. Exact position, normal and finish comparisons still decide equality; representative order, draw ranges and mesh/material ownership are unchanged. A collision regression covers coincident coordinates with different normals and finish IDs. SHA-256 comparisons of all generated mesh attributes, indices, component ranges and local transforms matched the previous Low and full-detail parked vehicle, both with panels closed and opened.
+
+Two balanced eight-pair Node comparisons of Low parked-detail preparation (GC outside timing) measured median 45.63 to 44.26 ms and 47.61 to 41.11 ms. A final run verifying both detail tiers and open poses measured 48.04 to 36.06 ms. Reproduce with `node --expose-gc scripts/parkedDetailProfile.mjs /path/to/baseline`. These are isolated preparation measurements.
+
+The new opt-in `PROFILE_ENTRY_STAGES=1 PROFILE_ENTRY_TIME=1 PROFILE_TRIPS=1 PROFILE_DEVICE=phone PROFILE_QUALITY=low PROFILE_CPU=4 npm run profile` adds synchronous shell, neighbors, freeze, assembly, parked-detail, sight and lighting timers beside the existing body and LOD timers. Across two ABBA pairs (six entries per revision), parked-detail mean fell from 193 to 173.2 ms (10.3%); four warm entries fell from 181.5 to 149.5 ms (17.6%). Cold detail means 216 to 220.5 ms. Whole entry handlers averaged 1911.5 to 1840.8 ms (3.7% lower), with cold handlers essentially unchanged. Draw/triangle counts were identical in the fixed bay view. Not a physical mobile FPS claim.
+
+Rejected experiments: mobile Low foreground-first order gave mixed portrait/landscape pan results (28.62 to 28.17 FPS and 31.82 to 32.15); allowing the emergency seated Low scale to reach 50% cut pixels by 25.7% but did not improve both orientations in the 4x 90-ms-training replay (55.76 to 53.63 and 51.64 to 52.26 FPS). Neither ships. Exact LOD color lookup/chunk-loop and scratch reuse, and branch-based parked-normal packing, did not provide sufficiently consistent CPU savings and are also excluded.
+
+Verification: 484 unit tests, production build, 11 available cross-browser cases (seven opt-in or unsupported ETC2 skips), two production cache cases and Low resource/desk-swipe guard passed.
+
 ## Phase 43: Native ETC2 surfaces for older GPUs and repeated cross-engine visits
 
 Build a third optional native surface bundle for ETC2-capable devices without ASTC or BC7. Use the same Basis transcoder and target selection as Three's UASTC worker: RGB uses 8-byte ETC2 blocks, alpha-bearing maps retain 16-byte RGBA/EAC blocks. Preserve every mip, texture color space and original source. Only the selected native bundle is fetched; missing gzip streaming, failed bundle transfer or parsing retains the existing KTX2 worker fallback and local generators. Extra published asset: 413,111 bytes, not downloaded by ASTC/BC7 clients.
@@ -8,8 +20,8 @@ Reproduce after building both revisions: `node scripts/etc2Profile.mjs /path/to/
 
 The opt-in `SIMULATION_LONG_COMPAT=1 npm run test:compat` workload adds four same-page B1 visits per browser, with garage orientation changes, return to the desk, context/error checks and post-warm attached mesh/texture estimate bounds. This complements the ordinary cross-engine smoke tests. Attached estimates are not total GPU/process memory and do not prove immunity to OS tab termination.
 
-Verification: 483 unit tests, production build, 14 browser cases passed (including all three long round-trip runs and Chromium ETC2 native/fallback), four ETC2 cases skipped because the WebKit/Firefox host lacks the required APIs, both production cache cases and Low resource/desk-swipe guard passed.$
-$
+Verification: 483 unit tests, production build, 14 browser cases passed (including all three long round-trip runs and Chromium ETC2 native/fallback), four ETC2 cases skipped because the WebKit/Firefox host lacks the required APIs, both production cache cases and Low resource/desk-swipe guard passed.
+
 ## Phase 42: Exact packed position, finish and color LOD reads
 
 Extend the cold render-index builder's exact fast paths to ordinary Float32 XYZ positions, Uint8 finish IDs and normalized Uint8 RGB. The existing 15-level color quantization is identical to rounding a byte divided by 17 (all 256 values tested). Other layouts and custom getters fall back to the original path. Source geometry, colors, materials, picking and visual detail do not change.

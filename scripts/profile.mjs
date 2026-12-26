@@ -69,6 +69,25 @@ const server = await createServer({
         if (id.endsWith('/src/apartmentFrame.js')) return code
       }
       if (entryTiming && id.endsWith('/src/garage/level.js')) {
+        if (process.env.PROFILE_ENTRY_STAGES==='1') {
+          // Time synchronous preparation only, not the painted loading-stage
+          // yields or the separately measured vehicle body and LOD work.
+          const stages=[
+            ['const room = buildGarage(scene)','const neighbors = buildNeighbors(scene)','shell'],
+            ['const neighbors = buildNeighbors(scene)','scene.updateMatrixWorld(true)','neighbors'],
+            ['scene.updateMatrixWorld(true)', "await stage('Preparing the RAV4', 62)",'freeze'],
+            ['const vehicle = new THREE.Group()','const detail = parkingDetail(vehicle)','assembly'],
+            ['const detail = parkingDetail(vehicle)','const renderLod = garageRenderLod(vehicle)','detail'],
+            ['const sight = garageSight(vehicle,neighbors.parked)', "await stage('Lighting the garage', 85)",'sight'],
+            ['const lighting = lightBay(scene,renderer,tier)','const roots = scene.children.slice()','lighting'],
+          ]
+          code=code.replace('const room = buildGarage(scene)','window.measure.entryStages={};let _stage44;const room = buildGarage(scene)')
+          for (const [begin,end,label] of stages) {
+            if(!code.includes(begin)||!code.includes(end))throw Error('Missing entry stage: '+label)
+            code=code.replace(begin,'_stage44=performance.now();'+begin)
+            code=code.replace(end,'window.measure.entryStages.'+label+'=performance.now()-_stage44;'+end)
+          }
+        }
         const marker='  const {body,updateDashboard} = makePearl(low)'
         if (!code.includes(marker)) throw Error('Missing body preparation marker')
         code=code.replace(marker,'  const bodyStart=performance.now();\n'+marker+';\n  window.measure.entryBodyMs=performance.now()-bodyStart')
@@ -407,7 +426,7 @@ try {
             if (!window.measure.basement.active) throw Error('B1 entry failed')
             const entryMs=performance.now()-start,bodyMs=window.measure.entryBodyMs
             if (!Number.isFinite(bodyMs)) throw Error('Missing body preparation timing')
-            return {entryMs,bodyMs,lodMs:window.measure.entryLodMs,lodCache:window.measure.entryLodCache}
+            return {entryMs,bodyMs,lodMs:window.measure.entryLodMs,lodCache:window.measure.entryLodCache,stages:window.measure.entryStages}
           })
           console.log(JSON.stringify({device,name:'garageEntry'+i,...timing,throttle}))
         } else await page.evaluate(()=>window.enterB1())

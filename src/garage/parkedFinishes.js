@@ -95,7 +95,10 @@ function writer(material) {
         const j = src*3
         let hash = Math.imul(words[j],73856093) ^ Math.imul(words[j+1],19349663) ^
           Math.imul(words[j+2],83492791) ^ Math.imul(id,2654435761)
-        hash = (hash ^ (hash>>>16)) & 131071
+        // Include normal seams in the hash; the exact tuple still decides equality.
+        hash ^= Math.imul(n[j],0x9e3779b1) ^ Math.imul(n[j+1],0x85ebca6b) ^ Math.imul(n[j+2],0xc2b2ae35)
+        hash = Math.imul(hash ^ (hash>>>16),0x7feb352d)
+        hash = (hash ^ (hash>>>15)) & 131071
         while (table[hash]) {
           const existing = table[hash]-1, k = existing*3
           if (finish[existing]===id &&
