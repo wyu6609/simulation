@@ -53,12 +53,14 @@ export function validCats(data) {
   }
 }
 
-// Start alongside material setup. A blocked or slow storage service cannot
-// hold the loading screen indefinitely. No reads or writes in the frame loop.
-export function readCatCache(revision) {
+// Open alongside material setup. Budget only time the app spends waiting
+// for storage after setup yields, even on a slow first browser launch.
+export function readCatCache(revision, setup = Promise.resolve()) {
   return new Promise(resolve => {
-    let db, ended = false
-    const deadline = setTimeout(miss, 80)
+    let db, deadline, ended = false
+    setup.then(() => {
+      if (!ended) deadline = setTimeout(miss, 80)
+    }, miss)
     function miss() {
       ended = true
       clearTimeout(deadline)
@@ -90,6 +92,7 @@ export function readCatCache(revision) {
           read.onerror = miss
           read.onsuccess = () => {
             if (ended) return
+            ended = true
             clearTimeout(deadline)
             const record = read.result
             if (record?.revision === revision && validCats(record.data)) {

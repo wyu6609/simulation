@@ -131,6 +131,35 @@ test('a changed generator replaces the same record and failed writes preserve fa
   assert.equal(closes,4)
 })
 
+test('slow startup does not consume the storage timeout or close an early writable result', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const db = storage(t)
+  for (const early of [true, false]) {
+    let finish, closed = false, writes = 0
+    const setup = new Promise(resolve => { finish = resolve })
+    const read = {}
+    const table = { get: () => read, put() { writes++ } }
+    const request = { result:{
+      transaction: () => ({ objectStore: () => table }),
+      close() { closed = true },
+    } }
+    db.open = () => request
+    const pending = readCatCache('current', setup)
+    request.onsuccess()
+    if (early) read.onsuccess()
+    t.mock.timers.tick(200)
+    finish()
+    await setup
+    t.mock.timers.tick(early ? 200 : 79)
+    if (!early) read.onsuccess()
+    const result = await pending
+    assert.equal(closed, false)
+    result.save({})
+    assert.equal(writes, 1)
+    assert.equal(closed, true)
+  }
+})
+
 test('unavailable, blocked and slow storage fall back and close late connections', async t => {
   const db = storage(t)
   db.open = () => { throw new Error('disabled') }

@@ -67,15 +67,15 @@ async function start() {
   function report() {
     loading.step(built < 20 ? 'Setting up the apartment' : 'Building the waterfront', 10+built+Math.round(30*fraction))
   }
-  loading.step('Setting up the apartment', 10)
+  const setup = loading.stage('Setting up the apartment', 10)
   // A hot-reloading dev server can change generators between page visits.
-  const catCache = import.meta.env.PROD ? readCatCache(__CAT_REVISION__) : null
+  const catCache = import.meta.env.PROD ? readCatCache(__CAT_REVISION__, setup) : null
   const surfaces = loadSurfaces(renderer, done => { fraction = done; report() })
   const screens = displays(clock)
   const pocket = createPocket()
   const bedroomPocket = createBedroomPocket()
   sound.setListener(camera, pocket, bedroomPocket)
-  await loading.stage('Setting up the apartment', 10 + Math.round(30*fraction))
+  await setup
   const pets = createCats(scene, Math.random, pocket, bedroomPocket, await catCache)
   const directGarage = new URLSearchParams(location.search).get('view') === 'garage'
   const companionGeometry = directGarage ? null : prepareCompanionGeometry()
