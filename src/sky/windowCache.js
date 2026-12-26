@@ -177,7 +177,7 @@ export function windowCache(hudson) {
     mapRays(camera,panorama,panorama.projectionMatrix)
     return true
   }
-  function prepare(renderer, exterior, camera, size, rect) {
+  function prepare(renderer, exterior, camera, size, rect, updateShore) {
     const { skyTime:now, tier } = hudson.userData
     const native = tier === 2, minimal = tier === 0
     const alignment = hasEye ? previous.dot(camera.quaternion) : 1
@@ -197,6 +197,8 @@ export function windowCache(hudson) {
       if (elapsed>0 && turn < Math.cos(Math.min(.3,Math.max(.025,.55*elapsed))/2)) lastSweep = now
       if (now-lastSweep<(hudson.userData.constrained ? .7 : .35) && now>=lastSweep) return preparePanorama(renderer,exterior,camera,size,now,tier)
     } else releaseSeat()
+    // Crop reuse depends on the exact narrow-eye visibility mask.
+    updateShore?.()
     frame.material.uniforms.image.value = target.texture
     // Only Medium can switch paths without linking another set of
     // landscape shaders. On phones, refresh the crop when the projected

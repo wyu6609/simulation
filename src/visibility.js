@@ -319,9 +319,34 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
   const bathroomView = box => inView(box) && throughOpening(eye, box, bathroomDoor) &&
     (eye.x >= foyer.min.x || throughOpening(eye, box, foyer))
 
+  // The wide seated panorama supplies its own frustum for every refresh.
+  // In that path the narrow eye need not update the shoreline batches.
+  function updateShore() {
+    // Only the fixed shoreline bounds depend solely on the eye and
+    // projection. Doors, actors and the window test stay live above.
+    if (exterior.visible && (shoreCount !== buildings.length || !shoreView.equals(vp) || !shoreEye.equals(eye))) {
+      shoreView.copy(vp)
+      shoreEye.copy(eye)
+      shoreCount = buildings.length
+      // Share the window's sight lines, never the 48 m interior far clip.
+      // Plane 4 is Three's normalized far plane. Extend the copy to match
+      // the Hudson camera without changing indoor or mirror visibility.
+      const far = shoreFrustum.copy(frustum).planes[4]
+      far.constant = 16000 - far.normal.dot(eye)
+      for (const block of buildings) {
+        block.visible = waterfrontVisible(eye, block.boundingBox, shoreFrustum)
+        if (!block.visible || !block.isGroup) continue
+        for (const part of block.children) {
+          const bounds = part.userData.shoreBounds
+          if (bounds) part.visible = waterfrontVisible(eye, bounds, shoreFrustum)
+        }
+      }
+    }
+  }
+
   // Positions are already baked into world coordinates. Check the tighter
   // boxes here since the default spheres span several rooms on long meshes.
-  function apply(camera, baking = false, reflected = false) {
+  function apply(camera, baking = false, reflected = false, deferShore = false) {
     while (hidden.length) hidden.pop().visible = true
     camera.updateMatrixWorld()
     eye.copy(camera.position)
@@ -424,29 +449,10 @@ export function createVisibility(scene, desk, exterior, pocket, cats = [], bedro
       (inBedroom || throughDoors(loungeWindow)) &&
       (reflected || windowInSight(eye,frustum,inBedroom,throughBedroom))
     if (weatherLayer) weatherLayer.visible = exterior.visible
-    // Only the fixed shoreline bounds depend solely on the eye and
-    // projection. Doors, actors and the window test stay live above.
-    if (exterior.visible && (shoreCount !== buildings.length || !shoreView.equals(vp) || !shoreEye.equals(eye))) {
-      shoreView.copy(vp)
-      shoreEye.copy(eye)
-      shoreCount = buildings.length
-      // Share the window's sight lines, never the 48 m interior far clip.
-      // Plane 4 is Three's normalized far plane. Extend the copy to match
-      // the Hudson camera without changing indoor or mirror visibility.
-      const far = shoreFrustum.copy(frustum).planes[4]
-      far.constant = 16000 - far.normal.dot(camera.position)
-      for (const block of buildings) {
-        block.visible = waterfrontVisible(camera.position, block.boundingBox, shoreFrustum)
-        if (!block.visible || !block.isGroup) continue
-        for (const part of block.children) {
-          const bounds = part.userData.shoreBounds
-          if (bounds) part.visible = waterfrontVisible(camera.position, bounds, shoreFrustum)
-        }
-      }
-    }
+    if (!deferShore || baking || reflected) updateShore()
     return frustum
   }
   const blockers = [structure, ...structure.children, ...desk.solids]
   if (desk.cushion) blockers.push(desk.base, desk.cushion)
-  return { apply, blockers, afterPose }
+  return { apply, blockers, afterPose, updateShore }
 }

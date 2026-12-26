@@ -61,11 +61,11 @@ function fixture() {
     },
   }
   const pass = createWindowPass(renderer,room,exterior)
-  function draw(time) {
+  function draw(time, updateShore) {
     hudson.userData.skyTime = time
     camera.updateMatrixWorld()
     trace.cleared = false
-    pass(camera)
+    pass(camera, updateShore)
   }
   return { hudson, mask, camera, tower, renderer, trace, draw, pass }
 }
@@ -467,7 +467,8 @@ test('rapid seated turns use a bounded panoramic capture in portrait and landsca
     camera.updateProjectionMatrix()
     tower.boundingBox = new T.Box3(new T.Vector3(190,3,-300),new T.Vector3(200,10,-290))
     const render = renderer.render
-    let capturedTower = false, panorama
+    let capturedTower = false, panorama, narrowChecks = 0
+    const updateShore = () => { narrowChecks++; tower.visible = false }
     renderer.render = (scene, eye) => {
       if (trace.target?.width === (pressure && width*height<145000 ? 512 : tier===0 || pressure ? 768 : 1024)) {
         capturedTower ||= tower.visible
@@ -480,12 +481,14 @@ test('rapid seated turns use a bounded panoramic capture in portrait and landsca
       camera.position.set(.015-.195*Math.sin(yaw),1.295,1.455-.195*Math.cos(yaw))
     }
     pose(0)
-    draw(0)
+    draw(0, updateShore)
+    assert.equal(narrowChecks,1)
     const crop = trace.image
     for (let i=1;i<=48;i++) {
       // Three complete left-right swipes, adding vertical movement.
       pose(.85*Math.sin(i*2*Math.PI*3/48),.2*Math.cos(i*.4))
-      draw(i/30)
+      draw(i/30, updateShore)
+      assert.equal(narrowChecks,1)
       assert.ok(!tower.visible,'panorama leaked culling state into room')
       assert.equal(trace.image,panorama)
       // Every visible ray through the lounge glass must land safely in
@@ -506,7 +509,8 @@ test('rapid seated turns use a bounded panoramic capture in portrait and landsca
     assert.ok(panorama.width*panorama.height <= (pressure && width*height<145000 ? 81920 : tier===0 ? 200000 : 420000))
     // Settle at the desk: restore the sharp crop at the original rate.
     pose(0)
-    draw(2.4)
+    draw(2.4, updateShore)
+    assert.equal(narrowChecks,2)
     assert.equal(trace.image,crop)
     let released = false
     panorama.addEventListener('dispose',()=>{ released=true })
@@ -516,7 +520,8 @@ test('rapid seated turns use a bounded panoramic capture in portrait and landsca
     hudson.userData.seatedWindow = false
     hudson.userData.atDesk = false
     camera.position.set(-1.8,1.62,.4)
-    draw(2.5)
+    draw(2.5, updateShore)
+    assert.equal(narrowChecks,3)
     assert.equal(trace.image,crop)
     pass.dispose()
   }

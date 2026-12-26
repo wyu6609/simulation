@@ -90,7 +90,7 @@ test('the desk and sill hide separate shoreline sections and restore them when t
   const partial = { boundingBox: bounds(-8, -120, -140, 8, -113, -110) }
   const far = { boundingBox: bounds(-8, -120, -200, 8, -113, -185) }
   exterior.userData.buildings = [near, partial, far]
-  const { apply } = createVisibility(scene, { solids: [solid] }, exterior)
+  const { apply, updateShore } = createVisibility(scene, { solids: [solid] }, exterior)
   const camera = new T.PerspectiveCamera(110, 390 / 844, 0.018, 3000)
   camera.position.set(deskChair.x, 1.229, deskChair.z - seatedEyeOffset)
   camera.rotation.x = -0.5
@@ -102,11 +102,13 @@ test('the desk and sill hide separate shoreline sections and restore them when t
   assert.ok(solid.visible, 'include hidden desk objects in the shadow bake')
   // Move clear of the desk. The far edge of one block just clears the sill.
   camera.position.x = 2.3
-  apply(camera)
+  apply(camera, false, false, true)
+  assert.ok(!far.visible, "wide capture can leave narrow flags unchanged")
+  updateShore()
   assert.ok(!near.visible && partial.visible && far.visible)
   camera.position.y = 1.62
-  apply(camera)
-  assert.ok(near.visible && partial.visible && far.visible)
+  apply(camera, true, false, true)
+  assert.ok(near.visible && partial.visible && far.visible, "shadow bake retains eager visibility")
   // At both apartment clip distances the pier and its child batches
   // remain eligible. The returned frustum must keep its indoor range.
   const pier = new T.Group()

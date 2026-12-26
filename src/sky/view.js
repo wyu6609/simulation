@@ -47,7 +47,7 @@ export function createWindowPass(renderer, scene, exterior) {
   const rect = new THREE.Vector4()
   const size = new THREE.Vector2()
   let cache, hudson
-  function renderWindow(camera) {
+  function renderWindow(camera, updateShore) {
     renderer.getDrawingBufferSize(size)
     windowRect(camera, size.x, size.y, rect)
     if (!rect.z || !rect.w) return renderer.render(scene, camera)
@@ -69,7 +69,8 @@ export function createWindowPass(renderer, scene, exterior) {
         cache.dispose()
         cache = null
       }
-      const reusable = cache?.prepare(renderer, exterior, camera, size, rect)
+      if (!cache) updateShore?.()
+      const reusable = cache?.prepare(renderer, exterior, camera, size, rect, updateShore)
       // Low and Safe share the same direct room path. Draw the cached
       // panorama only where the opaque room has not already filled depth.
       integrated = reusable && hudson.userData.tier <= 1

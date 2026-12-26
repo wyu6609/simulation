@@ -764,3 +764,10 @@ PROFILE_GPU=1 node scripts/profile.mjs
 ```
 
 The mirror profile reports reflection totals over eight sampled frames at each of six camera angles. The normal profile reports mean per-frame counts. Use `PROFILE_DETAIL=1` for matrix updates and mesh detail. The GPU option requires Chrome with the WebGL disjoint timer query extension.
+
+
+## Phase 52: avoid redundant narrow skyline culling in seated panorama mode
+
+The Low/Safe touch panorama already evaluates its own expanded camera before a refresh. The apartment frame now defers the narrow shoreline visibility traversal until an actual crop or direct render needs it. Walking, reflection, shadow bake and other apartment visibility retain their existing behavior. No geometry, cache coverage, camera movement or quality preset changed.
+
+ABBA comparison on Chromium/SwiftShader, 8x CPU throttle, Low fixed buffer, 96 pan frames per orientation, blank embedded portfolio: mean narrow/all-visibility stage time fell from 0.745 to 0.530 ms (portrait) and 0.750 to 0.470 ms (landscape). Safe fell from 0.650 to 0.520 and 0.680 to 0.485 ms respectively. Submitted draws and triangles were identical. Four fixed-buffer RGB screenshots at +/-0.68 rad in both orientations had zero differing pixels. At 4x with the actual adaptive governor, Low visibility averaged 0.325 to 0.220 and 0.385 to 0.295 ms, but FPS was mixed (45.65 to 45.12 portrait, 54.48 to 52.96 landscape). These are host diagnostics; the reduced CPU task is reproducible, not an established sustained FPS gain. The tests exercise panorama reuse/refresh, crop fallback, direct rendering, and shadow bake.
