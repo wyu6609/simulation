@@ -1,3 +1,4 @@
+import { optionalAnimation } from './uiCompat.js'
 import { ensureDialog } from './dialog.js'
 import * as THREE from 'three'
 import { facingCloset, facingLaundry } from './entryLayout.js'
@@ -354,7 +355,7 @@ export function setupControls({
     resize(camera.aspect)
     if (!walking && !returning && !reduceMotion) {
       // Cut back to the desk, avoiding a camera path through walls.
-      view.animate([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260 })
+      optionalAnimation(view,[{ opacity: 0.25 }, { opacity: 1 }], { duration: 260 })
     }
     controls.classList.toggle('walking', walking)
     updatePoseButton()

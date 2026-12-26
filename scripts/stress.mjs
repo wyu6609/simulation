@@ -103,6 +103,7 @@ export async function measure({count,pan,pose,hide,cycles,adaptive=false}) {
   try {
     for (let i=-12;i<count;i++) {
       player.yaw=yaw+pan*Math.sin(i*2*Math.PI*cycles/count)
+      if (i===0 && window.cpuSplit) window.cpuSplit.data={}
       const start=performance.now()
       step(adaptive ? previousWall : 1000/30)
       const elapsed=performance.now()-start
@@ -138,6 +139,7 @@ export async function measure({count,pan,pose,hide,cycles,adaptive=false}) {
     cpu:round(cpu.reduce((a,b)=>a+b,0)/count),cpuP95:p95(cpu),
     calls:round(calls/count),triangles:Math.round(triangles/count),
     buffer:[renderer.domElement.width,renderer.domElement.height],
+    ...(window.cpuSplit ? {split:Object.fromEntries(Object.entries(window.cpuSplit.data).map(([k,v])=>[k,round(v/count)]))}:{}),
     ...(adaptive ? {firstBuffer,meanPixels:Math.round(pixels.reduce((a,b)=>a+b,0)/count),
       minPixels:Math.min(...pixels),maxPixels:Math.max(...pixels),meanScale:round(scaleSum/count),
       tierFrames:tiers,reliefFrames:relief} : {})}

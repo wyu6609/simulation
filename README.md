@@ -92,6 +92,8 @@ While materials decode, the app builds the skyline and river. On a cache miss a 
 
 For an adaptive desk/garage workload run `PROFILE_STRESS=1 PROFILE_ADAPTIVE=1 PROFILE_QUALITY=low PROFILE_CPU=4 PROFILE_FRAMES=48 npm run profile`. Unlike the fixed pressure probe, this feeds real callback intervals into the governor and reports mean/min/max drawing-buffer pixels, pressure and tier frames. Add `PROFILE_DESK_ONLY=1` to isolate the desk or `PROFILE_GARAGE_ONLY=1` to isolate B1. Compare the same browser, fixture, throttle and device dimensions; the result is not a physical phone measurement.
 
+Add `PROFILE_CPU_SPLIT=1` to the desk stress workload for mean CPU submission time by scene stage. Room, outdoor and transform timings overlap their enclosing stages; do not sum those nested values. This opt-in instrumentation is dev-only and does not measure GPU execution or iframe compositing.
+
 Set `PROFILE_DETAIL=1` to identify the largest meshes or `PROFILE_SHOTS=/tmp/apartment` to save comparison screenshots. On a computer with Chrome and WebGL timer queries, `PROFILE_GPU=1` also samples GPU time. This excludes browser compositing and input latency. To compare against another checkout with its dependencies installed, run `npm run profile -- ../other-checkout`.
 
 ## Hudson view

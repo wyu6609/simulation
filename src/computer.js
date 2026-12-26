@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { optionalAnimation, setLeafInert } from './uiCompat.js'
 
 const WIDTH = 1440
 const HEIGHT = 600
@@ -87,7 +88,7 @@ export function loadPortfolio(touch) {
   const outer = document.getElementById('portfolio')
   const preview = import.meta.env.DEV && import.meta.env.VITE_DESK_SITE
   const siteOrigin = new URL(preview || outer.href).origin
-  frame.inert = true
+  setLeafInert(frame,true)
   if (preview) frame.allow = 'fullscreen; geolocation ' + siteOrigin
   let resolveLoad
   const loaded = new Promise(resolve => { resolveLoad = resolve })
@@ -108,7 +109,7 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
   // The live portfolio is cross-origin. Accept clicks only from this display.
   window.addEventListener('message', (event) => {
     if (event.origin !== siteOrigin || event.source !== frame.contentWindow || event.data !== 'simulation:click') return
-    if (!monitor.hidden && !frame.inert) sound.click()
+    if (!monitor.hidden && !frame.hasAttribute('inert')) sound.click()
   })
   const perspective = supportsPerspective()
   let seated = false,
@@ -144,14 +145,14 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     monitor.classList.remove('waiting', 'slow')
     monitor.classList.add('online')
     cursor.hidden = true
-    frame.inert = false
+    setLeafInert(frame,false)
     frame.tabIndex = 0
   }
   function open() {
     if (!seated || opened) return
     opened = true
     cancelAnimationFrame(introFrame)
-    animation?.cancel()
+    animation?.cancel?.()
     cursor.hidden = true
     if (ready) reveal()
     else {
@@ -170,12 +171,12 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     projected = false
     cancelAnimationFrame(introFrame)
     clearTimeout(delayed)
-    animation?.cancel()
+    animation?.cancel?.()
     cursor.hidden = true
     setZoom(false)
     monitor.hidden = true
     zoom.hidden = true
-    frame.inert = true
+    setLeafInert(frame,true)
     frame.tabIndex = -1
   }
   function sit() {
@@ -188,7 +189,7 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     if (visited) return open()
     monitor.classList.remove('online', 'waiting', 'slow')
     monitor.querySelector('.opening').textContent = 'Opening portfolio…'
-    frame.inert = true
+    setLeafInert(frame,true)
     frame.tabIndex = -1
     // The one-time cursor click is independent of the walking camera.
     // Still honor a visitor's explicit system-wide accessibility preference.
@@ -200,7 +201,7 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
   function playIntro() {
     cursor.hidden = false
     // Animate in the local browser window so the click stays on its target.
-    animation = cursor.animate(
+    animation = optionalAnimation(cursor,
       [
         { transform: 'translate(1010px,184px)', opacity: 0, offset: 0 },
         { transform: 'translate(1010px,184px)', opacity: 1, offset: 0.2 },
@@ -213,6 +214,7 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
       ],
       { duration: 2250, fill: 'both', easing: 'ease-in-out' },
     )
+    if (!animation) return open()
     animation.onfinish = open
   }
   function setZoom(on) {
@@ -224,9 +226,13 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     zoom.setAttribute('aria-pressed', String(on))
     zoom.querySelector('span').textContent = on ? 'Back to desk' : 'Read portfolio'
     if (on) monitor.hidden = false
-    view.inert = on
-    const focusTarget = on ? zoom : view
-    focusTarget.focus({ preventScroll: true })
+    if (on) {
+      zoom.focus({ preventScroll: true })
+      setLeafInert(view,true)
+    } else {
+      setLeafInert(view,false)
+      view.focus({ preventScroll: true })
+    }
   }
   function toggleZoom() {
     if (seated) setZoom(!zoomed)

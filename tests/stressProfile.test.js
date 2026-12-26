@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { measure } from '../scripts/stress.mjs'
+import { cpuSplit } from '../scripts/cpuSplit.mjs'
+import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 
 test('adaptive stress feeds real wall intervals and preserves pan activity for the governor',async t=>{
   let now=0
@@ -34,7 +37,9 @@ test('adaptive stress feeds real wall intervals and preserves pan activity for t
     if(previousRaf===undefined) delete globalThis.requestAnimationFrame
     else globalThis.requestAnimationFrame=previousRaf
   })
-  const result=await measure({count:12,pan:.85,pose:null,hide:false,cycles:3,adaptive:true})
+  const noSplit=await measure({count:12,pan:.85,pose:null,hide:false,cycles:3,adaptive:true})
+  const result=noSplit
+  assert.equal(result.split,undefined)
   assert.equal(steps.length,24)
   assert.ok(steps.every(s=>s.panning))
   assert.equal(steps[0].ms,1000/30)
@@ -48,6 +53,26 @@ test('adaptive stress feeds real wall intervals and preserves pan activity for t
   assert.deepEqual(result.tierFrames,[0,12,0,0])
   assert.equal(result.reliefFrames,12)
   steps.length=0
-  await measure({count:12,pan:.85,pose:null,hide:false,cycles:3})
+  window.cpuSplit={data:{old:999}}
+  const previousStep=measureState.step
+  measureState.step=ms=>{
+    previousStep(ms)
+    window.cpuSplit.data.roomRender=(window.cpuSplit.data.roomRender||0)+5
+  }
+  const profile=await measure({count:12,pan:.85,pose:null,hide:false,cycles:3})
   assert.ok(steps.every(s=>s.ms===1000/30 && !s.panning))
+  assert.deepEqual(profile.split,{roomRender:5})
+})
+
+// The instrumentation is opt-in and only used by the dev profiler. If a
+// future refactor changes a marker, fail rather than report zero silently.
+test('CPU split validates source markers and produces valid module syntax',()=>{
+  for (const path of ['main.js','apartmentFrame.js']) {
+    const source=readFileSync(new URL('../src/'+path,import.meta.url),'utf8')
+    const instrumented=cpuSplit(source,'/src/'+path)
+    assert.notEqual(instrumented,source)
+    const checked=spawnSync(process.execPath,['--check','--input-type=module'],{input:instrumented,encoding:'utf8'})
+    assert.equal(checked.status,0,checked.stderr)
+    assert.throws(()=>cpuSplit('', '/src/'+path), /Missing CPU split marker/)
+  }
 })

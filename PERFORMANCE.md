@@ -1,5 +1,32 @@
 # Walking and first-use performance
 
+## Phase 31: portfolio compatibility without optional browser APIs
+
+The one-time monitor cursor animation and standing-to-desk fade fail open when Web Animations is missing or throws. The two leaf focus targets (canvas and iframe) fall back to preserved tabindex, aria-hidden and pointer-event blocking when native inert is unavailable. Modern browsers keep the native behavior. A Chromium mobile test disabling both APIs and explicitly allowing animation verified monitor opening, reader zoom in/out and stand/sit without page errors. This is compatibility coverage, not an FPS change.
+
+The opt-in `PROFILE_CPU_SPLIT=1` stress profiler separates CPU submission stages, including nested room and outdoor draws. In an integrated Low diagnostic (8× CPU throttle, 96 measured frames per view, software WebGL, portfolio replay, adaptive resolution), the seated pan stages were:
+
+| Mean CPU ms | Portrait | Landscape |
+| --- | ---: | ---: |
+| Whole frame submission | 14.94 | 13.08 |
+| Main draw (includes room/outdoor) | 10.12 | 8.73 |
+| Room render (includes transforms) | 8.92 | 7.61 |
+| Outdoor render | 0.79 | 0.72 |
+| Room transforms | 0.56 | 0.59 |
+| Visibility | 1.71 | 1.61 |
+| Controls | 0.42 | 0.43 |
+| Monitor projection | 0.65 | 0.84 |
+
+The nested rows overlap. Both swipes averaged 110,740 drawing-buffer pixels. The results identify CPU submission cost, not GPU time or iframe composition; the 18.8/22.99 FPS wall-clock samples are host software-rendering diagnostics, not physical-device measurements.
+
+The shoreline deferral experiment was not adopted. It removed 72 of 72 normal shoreline classification passes in each fixed Low swipe at the same average triangles, draw calls and image dimensions. Portrait FPS was 15.04 → 15.19, but CPU frame submission time worsened (7.23 → 8.04 ms) and p95 wall time rose (109.2 → 114.5 ms). Landscape FPS was 18.12 → 18.74 and p95 improved (101.3 → 91.6 ms). This mixed single comparison did not justify the extra state and restoration complexity.
+
+An exact finite-range kitchen spotlight omission for static desk Lambert batches was also rejected. At 8× adaptive Low, same 110,740 mean pan pixels, portrait FPS 20.89 → 20.32 and p95 92.6 → 86 ms; landscape FPS 22.16 → 22.46 and p95 82.1 → 95.1 ms. The mixed tails and slower portrait stationary sample did not justify extra shader variants.
+
+Extending only Safe Mode’s opaque depth ordering to mobile Low was not adopted either. An 8× adaptive comparison at the same 110,740 mean pan pixels produced 19.83 → 20.09 FPS portrait and 22.18 → 23.07 landscape, but landscape p95 rose 87.9 → 91.7 ms. These small, single-pair changes did not establish a consistent win.
+
+Verification: 468 unit tests and production build; the dedicated mobile Chromium compatibility regression passed, and the opt-in stage profiler completed both orientations without errors.
+
 ## Phase 30: lower resident geometry count in B1 on Safe mobile
 
 Safe touch devices release GPU geometry allocations belonging to the hidden waterfront on B1 entry. Source geometry arrays, texture storage and shader programs stay in memory; Three uploads any required buffers when the user returns. The apartment, controls and scene state are retained. Manual Low, Medium, High and non-touch devices retain their previous warm geometry policy.

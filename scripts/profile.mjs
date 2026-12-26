@@ -1,12 +1,14 @@
 // A dev-only, deterministic render workload. No telemetry or instrumentation
 // is included in the shipped app. Use the same Chromium build for both runs.
 import { instrumentWalk, walkPhone } from './realtime.mjs'
+import { cpuSplit } from './cpuSplit.mjs'
 import { chromium } from '@playwright/test'
 import { createServer } from 'vite'
 import { resolve } from 'node:path'
 import { realpathSync } from 'node:fs'
 
 const stress = process.env.PROFILE_STRESS==='1'
+const split = stress && process.env.PROFILE_CPU_SPLIT==='1'
 // Fixed pixel buffer and a synthetic 55 ms governor signal isolate
 // geometry/relief from dynamic-resolution changes in the Phase 12 A/B.
 const phase12 = stress && process.env.PROFILE_PHASE12==='1'
@@ -54,6 +56,10 @@ const server = await createServer({
   plugins: [{
     name: 'render-workload',
     transform(code, id) {
+      if (split && (id.endsWith('/src/main.js') || id.endsWith('/src/apartmentFrame.js'))) {
+        code=cpuSplit(code,id)
+        if (id.endsWith('/src/apartmentFrame.js')) return code
+      }
       if (b1Mirrors && id.endsWith('/src/garage/level.js')) return code.replace('const mirrors = createMirrors(body,scene,renderer)', 'const mirrors = createMirrors(body,scene,renderer); window.invalidateB1Mirrors = mirrors.invalidate')
       if ((trips || stress) && id.endsWith('/src/controls.js')) {
         return code.replace('async function enterGarage()', 'window.enterB1 = enterGarage; async function enterGarage()')
@@ -157,6 +163,9 @@ try {
       isMobile: phone, hasTouch: phone, deviceScaleFactor: phone ? 3 : 1,
       viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 },
       reducedMotion: realtime ? 'no-preference' : 'reduce',
+    })
+    if (split) await page.addInitScript(()=>{
+      window.cpuSplit={data:{},add(k,ms){this.data[k]=(this.data[k]||0)+ms}}
     })
     const errors = []
     let downloads = 0
