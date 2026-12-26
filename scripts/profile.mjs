@@ -20,6 +20,8 @@ const walking = process.env.PROFILE_WALK==='1'
 const guard = process.env.PROFILE_GUARD==='1'
 const trips = guard || process.env.PROFILE_TRIPS==='1'
 const entryTiming = process.env.PROFILE_ENTRY_TIME==='1'
+const picking = process.env.PROFILE_PICKING==='1'
+if (picking && !trips) throw Error('PROFILE_PICKING requires PROFILE_TRIPS or PROFILE_GUARD')
 const lodCacheTiming = process.env.PROFILE_LOD_CACHE==='1'
 if (lodCacheTiming && !entryTiming) throw Error('PROFILE_LOD_CACHE requires PROFILE_ENTRY_TIME')
 if (entryTiming && !trips) throw Error('PROFILE_ENTRY_TIME requires PROFILE_TRIPS or PROFILE_GUARD')
@@ -123,7 +125,7 @@ const server = await createServer({
           panning: false, get scale() { return resolution.quality },
           get tier() { return quality.tier }, get constrained() { return budget.constrained },
           game, scene, renderer, fridge:refrigerator, basement: typeof garage === 'undefined' ? null : garage,
-          effects: typeof effects === 'undefined' ? null : effects, Object3D: THREE.Object3D,
+          effects: typeof effects === 'undefined' ? null : effects, Object3D: THREE.Object3D, Raycaster: THREE.Raycaster, Vector3: THREE.Vector3,
           outside: typeof outdoorScene === 'undefined' ? null : outdoorScene,
           step(ms) { renderer.info.reset(); ${walking || guard || stress || (trips && process.env.PROFILE_TRIP_TIME==='1') ? 'frames.wake(now);' : ''} draw(now += ms) }
         }
@@ -412,6 +414,10 @@ try {
         await page.waitForFunction(()=>window.measure.basement.active)
         const bay = await sample('garage'+i)
         if (!bay.b1 || !bay.calls) throw Error('Empty garage')
+        if (picking && i===1) {
+          const {profilePicking} = await import('./pickingProfile.mjs')
+          console.log(JSON.stringify({device,name:'garagePicking',throttle,...await profilePicking(page)}))
+        }
         if (guard && i===1) await budget.inspectPearl(page, quality, bay)
         await page.keyboard.press('e')
         await page.waitForFunction(()=>!window.measure.basement.active)

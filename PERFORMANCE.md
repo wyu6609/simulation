@@ -1,5 +1,15 @@
 # Walking and first-use performance
 
+## Phase 40: Nearest-hit bounds for the B1 panel picker
+
+The full-resolution panel picker now retains each rigid mesh's inverse matrix and conservative world-space bounding box in a per-visit WeakMap. A ray that misses the padded world bounds, or enters beyond a nearer exact triangle hit, skips local triangle tests. If the ray starts inside a box, retain the mesh; if a matrix or local box changes, refresh its cached transform. Singular transforms fall back to the original local test. Ray order, exact triangle intersections, material sidedness, barriers, draw ranges and panel activation are unchanged.
+
+Browser ABBA: `PROFILE_TRIPS=1 PROFILE_PICKING=1 PROFILE_DEVICE=phone PROFILE_QUALITY=low PROFILE_CPU=4 npm run profile`. Each fresh Chromium context performs three B1 round trips and five measured sweeps of 1,320 rays after a warm-up. Median aggregate pick time across ten sweeps per revision fell **466.5 to 246.5 ms (47.2%)**; every sweep returned the same 234 actionable hits and result hash 1886643038. This is an isolated CPU picking measurement, not an FPS claim. The independent Node comparison, `node scripts/garagePickProfile.mjs /path/to/baseline`, verified identical actions on 1,320 rays each for closed, open and Safe car configurations. Final paired medians improved approximately 40%, 37% and 43%, respectively.
+
+Regression: 480 unit tests, production build, nine Chromium/WebKit/Firefox cases, and Low three-trip resource and desk-swipe guard passed. An initial Windows Node subprocess access violation in the unchanged cat-carry test file passed on isolated and full-suite reruns.
+
+Rejected nearby experiments: a 256 KiB rounded-trim cache did not consistently improve warm garage entry; direct-array static range construction slowed the instrumented 539,268-index apartment setup; direct positive-vertex frustum checks and early rejection in seated-index construction showed no consistent material benefit. None ship.
+
 ## Phase 39: Independent seated, standing and garage resolution budgets
 
 Touch devices remember the learned desk buffer separately from walking and B1. The initial desk still uses its existing preset ceiling. First standing inherits the proven scale, not an untested full-resolution jump; repeat standing and seating restore their own scales. Wait until the standing transition ends before restoring the walking budget. Direct B1 launch retains the existing apartment ceiling on return. Explicit quality changes and graphics recovery clear learned budgets. No camera, input, scene or High preset definitions changed.

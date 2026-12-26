@@ -93,7 +93,28 @@ export function panelPicker(vehicle,assembly,blockers,onChange) {
   const prev = new THREE.Ray(), bounds = new THREE.Box3()
   const point = new THREE.Vector3(), extent = new THREE.Vector3(4.5,5.8,7.2)
   const meshes = [], candidates=[], branches=[]
-  const local = new THREE.Ray(), inverse = new THREE.Matrix4()
+  const local = new THREE.Ray()
+  const transforms = new WeakMap()
+  function transform(mesh) {
+    const bounds = mesh.geometry.boundingBox, world = mesh.matrixWorld
+    let entry = transforms.get(mesh)
+    if (!entry) {
+      entry = { world: new THREE.Matrix4(), inverse: new THREE.Matrix4(),
+        bounds: new THREE.Box3(), worldBounds: new THREE.Box3(), boundable: false }
+      transforms.set(mesh, entry)
+    }
+    if (!entry.world.equals(world) || !entry.bounds.equals(bounds)) {
+      entry.world.copy(world)
+      entry.bounds.copy(bounds)
+      entry.inverse.copy(world).invert()
+      const determinant = world.determinant()
+      entry.boundable = Number.isFinite(determinant) && Math.abs(determinant) > 1e-12
+      // The world AABB is only a broad phase. The exact local test below
+      // still decides triangle intersections. Pad against roundoff.
+      entry.worldBounds.copy(bounds).applyMatrix4(world).expandByScalar(.00001)
+    }
+    return entry
+  }
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3()
   // A given panel can only have two actions. Reuse them on pointer moves.
   const actions = new Map()
@@ -131,7 +152,14 @@ export function panelPicker(vehicle,assembly,blockers,onChange) {
     let hit, distanceSq = 100
     for (const mesh of meshes) {
       const g = mesh.geometry, boxes = parkedRuns(g)
-      local.copy(ray).applyMatrix4(inverse.copy(mesh.matrixWorld).invert())
+      const entry = transform(mesh)
+      if (entry.boundable) {
+        if (!ray.intersectBox(entry.worldBounds, point)) continue
+        // A hit at the near face is a lower bound, unless the ray starts
+        // inside this box (Three then returns its exit point).
+        if (!entry.worldBounds.containsPoint(ray.origin) && point.distanceToSquared(ray.origin)>distanceSq) continue
+      }
+      local.copy(ray).applyMatrix4(entry.inverse)
       if (!local.intersectsBox(g.boundingBox)) continue
       const pos = g.attributes.position, index = g.index?.array, side = mesh.material.side
       candidateRuns(g,local,candidates,branches)

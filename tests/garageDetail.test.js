@@ -182,3 +182,30 @@ test('pressured Low trims distant fittings earlier but restores close inspection
     assert.equal(fitting.visible,visible)
   }
 })
+
+test('picker broad phase keeps nearer panels when starting inside a box and follows changed transforms',()=>{
+  const vehicle=new T.Group(), rear=new T.Group(), front=new T.Group()
+  rear.userData.panel='rearLeft'; front.userData.panel='frontLeft'
+  rear.add(new T.Mesh(new T.PlaneGeometry(2,2).translate(0,0,-1.5)))
+  // The ray starts inside the bounds of the nearer panel. Its box exit
+  // lies behind the first hit, but a nearer triangle is still present.
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute([
+    -1,-1,-.5, 1,-1,-.5, 0,1,-.5,
+    .7,.7,-3, 1,.7,-3, 1,1,-3,
+    .7,.7,1, 1,.7,1, 1,1,1
+  ],3))
+  front.add(new T.Mesh(g)); vehicle.add(rear,front)
+  const picker=panelPicker(vehicle,{targets:{}},[],()=>{})
+  picker.refresh()
+  const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,0,-1))
+  assert.equal(picker.hit(ray)?.label,'Open driver door')
+  // Move and rotate the nearer panel without a list refresh. The next ray
+  // must still use its current matrix, not a prior cached inverse or box.
+  front.position.x=4; front.rotation.y=.6; front.scale.set(.5,2,1.2)
+  vehicle.updateMatrixWorld(true); ray.ray.origin.x=.01
+  assert.equal(picker.hit(ray)?.label,'Open left rear door')
+  front.position.x=0; front.rotation.y=0; front.scale.set(1,1,1)
+  picker.refresh()
+  assert.equal(picker.hit(ray)?.label,'Open driver door')
+})

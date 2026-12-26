@@ -61,6 +61,8 @@ Run `PROFILE_GUARD=1 npm run profile` for a scripted Medium walk and three garag
 
 Run `PROFILE_TRIPS=1 npm run profile` to check the first load, repeated B1 entries, E returns, hidden scene draws and WebGL resource counts. The profile harness runs three visits on phone and desktop layouts. Keep the default view when checking round trips. Optionally add `PROFILE_TRIP_TIME=1` to time synchronized draw submissions on entry and return. Add `PROFILE_ENTRY_TIME=1 PROFILE_CPU=4 PROFILE_DEVICE=phone` to the round-trip profile for garage entry handler and vehicle-body preparation timings, excluding the first draw. CPU throttling is diagnostic, not a physical phone benchmark. Add `PROFILE_LOD_CACHE=1` with entry timing to exercise the revisioned garage index cache in the dev profiler and report its preparation time and actual hit status. Production Low/Safe entries cache only render indices and crop offsets; unavailable storage regenerates them normally.
 
+Add `PROFILE_PICKING=1` to `PROFILE_TRIPS=1` to time five exact panel-picking sweeps in the first B1 visit. The result reports action count and a stable action hash; it is picker CPU time, not display FPS.
+
 Use `PROFILE_GARAGE=1` for six basement views (add `PROFILE_B1_MIRRORS=1` to invalidate and count mirror passes, including two close wing views), `PROFILE_COMPANION=1` for five island and typing views, or `PROFILE_NEWPORT=1` for six waterfront views. Set `PROFILE_MEMORY=1` for storage estimates and `PROFILE_QUALITY=ultra-low`, `low`, `medium` or `high` to pin a preset. To regenerate the checked-in mipmapped surface maps, install Playwright Chromium and the Basis Universal encoder, then run `npm run bake:surfaces` with `BASISU` set to the encoder path.
 
 
