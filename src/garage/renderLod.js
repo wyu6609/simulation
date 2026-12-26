@@ -143,7 +143,9 @@ export function garageRenderLod(vehicle) {
       row.vertices===cache[i].vertices && row.count===cache[i].count && row.cell===cache[i].cell &&
       (!cache[i].indices || cache[i].indices.constructor===row.g.index?.array.constructor))
     cacheHit=!!hit
-    const entries=collect ? [] : undefined
+    // A valid cache hit needs no new record or write. A layout mismatch
+    // still collects a fresh record for the writable cache connection.
+    const entries=collect && !hit ? [] : undefined
     for(let i=0;i<rows.length;i++){
       const {g,signature,vertices,count,cell}=rows[i], saved=hit && cache[i]
       const lod=saved ? saved.indices ? variant(g,saved.indices,saved.offsets) : undefined : lowIndex(g,cell)

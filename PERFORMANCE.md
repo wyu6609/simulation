@@ -1,5 +1,15 @@
 # Walking and first-use performance
 
+## Phase 47: Repair valid cache records with stale source layouts
+
+An index record can pass its storage-format validation while its source signature disagrees with a newly generated vehicle. Previously that caused a correct live rebuild without replacing the record, so every subsequent visit repeated the work. B1 now keeps a writable connection until the live layout check has finished; collect replacement arrays only on an actual mismatch, save once, and close as before. Ordinary hits do not build replacement records or write storage. The other geometry caches retain their existing read-only hit behavior.
+
+The production browser regression deliberately changes a stored signature without corrupting its indices. Before this change the repair assertion timed out; after it, the record matches the original, exactly one replacement is written, and the next visit has zero writes. Unit coverage also checks that a valid hit with collection requested returns no new record, while a layout mismatch returns a valid replacement.
+
+Normal 4x CPU-throttled Low browser ABBA with cache enabled retained all four warm hits per revision; warm LOD means were 56.75 to 63.75 ms and whole entry means were approximately unchanged (1759.7 to 1762.5 ms). This is a correctness improvement for stale-geometry repeat visits, not a faster normal cache hit or an FPS claim.
+
+Verification: unit suite, production build, cross-browser, production cache cases and Low resource/desk-swipe guard preceding push.
+
 ## Phase 46: Bound Safe-mode trim preparation and repair delayed cache reads
 
 The existing coarse parked trim now uses one reusable numeric cell table per synchronous build, with full numeric-key comparison after hashing. Identical cell representatives, triangle order, colors, normals, and source masks are retained. The table is capped at 1.5 MiB of transient scratch; larger meshes and exceptional numeric keys use the original Map path. Nothing persists after construction. A regression compares exact proxy attributes and indices on both paths, including negative cells, duplicate cells, degenerate triangles and restoration of the source layer.

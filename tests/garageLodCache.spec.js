@@ -27,9 +27,13 @@ function record(page,corrupt=false){
         const entries=record.data
         const entry=entries.find(e=>e.indices&&e.vertices<65535)
         if(!entry)return
-        if(corrupt){entry.indices[0]=entry.vertices;store.put(record,'garage-low-lod')}
+        if(corrupt){
+          if(corrupt==='signature')entry.signature='valid record with unrelated source layout'
+          else entry.indices[0]=entry.vertices
+          store.put(record,'garage-low-lod')
+        }
         result={entries:entries.length,bytes:entries.reduce((n,e)=>n+(e.indices?.byteLength??0)+(e.offsets?.byteLength??0),0),
-          valid:entry.indices[0]<entry.vertices}
+          valid:entry.indices[0]<entry.vertices,signature:entry.signature}
       }
       tx.oncomplete=()=>{db.close();resolve(result)}
       tx.onerror=()=>{db.close();reject(tx.error)}
@@ -85,6 +89,17 @@ test('Low B1 stores compact render-only indices across reload and repairs invali
   await page.evaluate(()=>sessionStorage.setItem('test:delayGarageCache','1'))
   await enter(page)
   await expect.poll(()=>record(page),{timeout:10000}).toEqual(before)
+  // An otherwise valid record can belong to a different source layout.
+  // Repair it too, without rewriting ordinary cache hits on every visit.
+  await page.evaluate(()=>sessionStorage.removeItem('test:delayGarageCache'))
+  const mismatch=await record(page,'signature')
+  expect(mismatch.valid).toBe(true)
+  expect(mismatch.signature).not.toBe(before.signature)
+  await enter(page)
+  await expect.poll(()=>record(page),{timeout:10000}).toEqual(before)
+  expect(await page.evaluate(()=>window.garageWrites)).toBe(1)
+  await enter(page)
+  expect(await page.evaluate(()=>window.garageWrites)).toBe(0)
   await page.locator('#pose').tap()
   await expect(page.locator('#floor')).toHaveText('Floor 38',ready)
   expect(errors).toEqual([])

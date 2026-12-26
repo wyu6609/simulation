@@ -22,7 +22,7 @@ test('cached garage index data hydrates a newly generated car, shares fresh attr
   assert.deepEqual(record[0].indices,index)
   first.dispose()
   const b=vehicle(),copy=structuredClone(record),next=garageRenderLod(b.car)
-  next.prepare(copy)
+  assert.equal(next.prepare(copy,true),undefined)
   assert.equal(next.cacheHit,true)
   next.apply({})
   assert.equal(b.mesh.geometry.index.array,copy[0].indices)

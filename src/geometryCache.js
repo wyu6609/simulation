@@ -5,7 +5,7 @@ const store = 'models'
 
 // Open alongside material setup. Budget only time the app spends waiting
 // for storage after setup yields, even on a slow first browser launch.
-export function readGeometry(key, revision, validate, setup = Promise.resolve()) {
+export function readGeometry(key, revision, validate, setup = Promise.resolve(), repairLayout = false) {
   return new Promise(resolve => {
     let db, deadline, ended = false, created = false
     setup.then(() => {
@@ -29,10 +29,12 @@ export function readGeometry(key, revision, validate, setup = Promise.resolve())
         db.close()
       }
     }
-    function writable() {
+    function writable(data) {
       ended = true
       clearTimeout(deadline)
-      resolve({ save, close:() => db.close() })
+      const result = { save, close:() => db.close() }
+      if (data!==undefined) result.data=data
+      resolve(result)
     }
     try {
       const open = indexedDB.open(database, 1)
@@ -55,6 +57,9 @@ export function readGeometry(key, revision, validate, setup = Promise.resolve())
             if (ended) return
             const record = read.result
             if (record?.revision !== revision || !validate(record.data)) return writable()
+            // A validated record can still have a different live geometry
+            // layout. Let that caller replace it; close on a normal hit.
+            if (repairLayout) return writable(record.data)
             ended = true
             clearTimeout(deadline)
             db.close()
