@@ -11,4 +11,4 @@ for(const [name,layer] of Object.entries(layers)){
   transfer.push(bitmap)
   canvas.width=0
 }
-self.postMessage(packet,transfer)\n
+self.postMessage(packet,transfer)

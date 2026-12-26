@@ -68,4 +68,4 @@ export function prepareWallpaper(enabled, storage) {
     packet=null
     return restoreWallpaper(result)
   }
-}\n
+}

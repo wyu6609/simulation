@@ -447,4 +447,4 @@ async function start() {
 if (window.WebGL2RenderingContext) start().catch((error) => {
   console.error(error)
   loading.startupFailed()
-})\n
+})

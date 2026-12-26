@@ -265,4 +265,4 @@ export async function displays(clock, preloadWallpaper = false) {
     },
     update(seconds) { time.value = seconds },
   }
-}\n
+}

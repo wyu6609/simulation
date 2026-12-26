@@ -54,4 +54,4 @@ try{
    await context.close()
   }
  }
-}finally{await browser?.close();for(const s of servers)await new Promise(r=>s.httpServer.close(r));for(const dir of dirs)rmSync(dir,{recursive:true,force:true})}\n
+}finally{await browser?.close();for(const s of servers)await new Promise(r=>s.httpServer.close(r));for(const dir of dirs)rmSync(dir,{recursive:true,force:true})}

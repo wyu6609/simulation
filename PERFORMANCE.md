@@ -763,4 +763,4 @@ PROFILE_GPU=1 node scripts/profile.mjs ../baseline
 PROFILE_GPU=1 node scripts/profile.mjs
 ```
 
-The mirror profile reports reflection totals over eight sampled frames at each of six camera angles. The normal profile reports mean per-frame counts. Use `PROFILE_DETAIL=1` for matrix updates and mesh detail. The GPU option requires Chrome with the WebGL disjoint timer query extension.\n
+The mirror profile reports reflection totals over eight sampled frames at each of six camera angles. The normal profile reports mean per-frame counts. Use `PROFILE_DETAIL=1` for matrix updates and mesh detail. The GPU option requires Chrome with the WebGL disjoint timer query extension.

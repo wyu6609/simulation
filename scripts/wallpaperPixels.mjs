@@ -52,4 +52,4 @@ try {
    }
   } finally {await browser.close()}
  }
-} finally {await server.close()}\n
+} finally {await server.close()}

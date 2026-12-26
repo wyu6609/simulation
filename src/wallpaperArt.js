@@ -193,4 +193,4 @@ export function createWallpaperLayers(layer = canvasLayer) {
   sky.fillRect(338, top + 3, 2, 3)
 
   return {sky:sky.canvas,far,high,near,meadow:hill.canvas}
-}\n
+}

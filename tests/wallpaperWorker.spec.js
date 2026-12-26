@@ -85,4 +85,4 @@ test('manual High retains the local wallpaper painter',async({page,baseURL})=>{
  await online(page,baseURL,'high')
  expect(await page.evaluate(()=>window.wallpaperProbe)).toEqual({workers:0,stops:0,draws:0})
  expect(errors).toEqual([])
-})\n
+})

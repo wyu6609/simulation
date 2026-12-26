@@ -33,4 +33,4 @@ test('invalid transferred wallpaper closes every bitmap before local fallback',(
   const bitmap={width:1,height:1,close(){closed++}}
   assert.equal(restoreWallpaper({sky:{bitmap},meadow:{bitmap}}),null)
   assert.equal(closed,2)
-})\n
+})
