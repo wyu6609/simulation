@@ -1,18 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { initialTier, frameBudget } from '../src/frameBudget.js'
+import { frameBudget } from '../src/frameBudget.js'
 import { disposeRooms } from '../src/disposeRooms.js'
 import { Scene, Mesh, BoxGeometry, MeshBasicMaterial, WebGLRenderTarget } from 'three'
-
-test('tier hints tolerate missing memory, masked renderers and a range of WebGL limits',()=>{
-  assert.equal(initialTier({touch:true,cores:8,memory:4,dpr:2,maxTexture:8192,userAgent:'Android'}),0)
-  assert.equal(initialTier({touch:true,cores:8,renderer:'Adreno (TM) 506'}),0)
-  assert.equal(initialTier({touch:true,cores:6,userAgent:'iPhone OS 16_7'}),1)
-  assert.equal(initialTier({touch:true}),2)
-  assert.equal(initialTier({touch:false,maxTexture:16384}),3)
-  assert.equal(initialTier({touch:true,maxTexture:8192,dpr:3}),1)
-  assert.equal(initialTier({touch:false,maxTexture:4096}),0)
-})
 
 function trace(initial) {
   const sample = frameBudget()

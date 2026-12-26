@@ -1,6 +1,6 @@
 import { mobileRoom } from './mobileRoom.js'
 import { BasicShadowMap, PCFSoftShadowMap } from 'three'
-import { initialTier } from './frameBudget.js'
+import { recommendGraphics } from './deviceQuality.js'
 
 import { levels, presets } from './renderTiers.js'
 export { levels, presets }
@@ -41,7 +41,7 @@ export function crowdQuality(exterior) {
   }
 }
 
-export function qualityMenu(renderer,scene,touch,configure,exterior,initialGraphics,recoverStartup=false) {
+export function qualityMenu(renderer,scene,touch,configure,exterior,setting,recoverStartup=false) {
   const crowd = crowdQuality(exterior)
   const room = touch ? mobileRoom(scene) : null
   const select = document.querySelector('#quality')
@@ -49,21 +49,23 @@ export function qualityMenu(renderer,scene,touch,configure,exterior,initialGraph
   const safe = document.querySelector('#safeMode')
   const hdr = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float')
   const gl = renderer.getContext()
-  const detected = initialTier({
-    touch, dpr:window.devicePixelRatio, cores:navigator.hardwareConcurrency,
+  const {tier:detected,ceiling,maximum,reason} = recommendGraphics({
+    touch, hdr, dpr:window.devicePixelRatio, cores:navigator.hardwareConcurrency,
     memory:navigator.deviceMemory, maxTexture:renderer.capabilities.maxTextureSize,
-    renderer:gl.getParameter(gl.RENDERER), userAgent:navigator.userAgent,
+    maxRenderbuffer:gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
+    screenWidth:window.screen.width, screenHeight:window.screen.height,
+    userAgent:navigator.userAgent, platform:navigator.platform,
+    maxTouchPoints:navigator.maxTouchPoints,
   })
-  const maximum = hdr ? 3 : 1
-  const ceiling = Math.min(maximum,detected+1)
+  // Expose the seed and ceiling for diagnostics, independently of the
+  // current adaptive tier or an explicit visitor override.
+  hint.dataset.recommendedTier = levels[detected]
+  hint.dataset.autoCeiling = levels[ceiling]
+  hint.dataset.recommendationReason = reason
   for (const option of select.options) option.disabled = levels.indexOf(option.value)>maximum
-  let saved, previous
-  try {
-    saved = localStorage.getItem('simulation:graphics')
-    previous = localStorage.getItem('simulation:beforeSafe')
-  } catch {}
+  let previous
+  try { previous = localStorage.getItem('simulation:beforeSafe') } catch {}
   if (!levels.includes(previous) || previous==='ultra-low' || levels.indexOf(previous)>maximum) previous = 'auto'
-  const setting = new URLSearchParams(location.search).get('quality') || initialGraphics || saved
   select.value = levels.includes(setting) ? levels[Math.min(maximum,levels.indexOf(setting))] : 'auto'
   const sun = scene.children.find(o => o.isDirectionalLight && o.castShadow)
   const weather = scene.getObjectByName('Window weather')

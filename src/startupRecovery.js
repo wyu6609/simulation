@@ -28,9 +28,12 @@ export function startupRecovery(setting, window, now = Date.now()) {
 
 export function startupSetting(initial, window) {
   const explicit = new URLSearchParams(window.location.search).get('quality')
-  let setting = explicit || initial
-  if (!setting) {
-    try { setting = window.localStorage.getItem('simulation:graphics') } catch {}
-  }
-  return levels.includes(setting) ? setting : 'auto'
+  const valid = value => value === 'auto' || levels.includes(value)
+  if (valid(explicit)) return explicit
+  if (valid(initial)) return initial
+  try {
+    const saved = window.localStorage.getItem('simulation:graphics')
+    if (valid(saved)) return saved
+  } catch {}
+  return 'auto'
 }

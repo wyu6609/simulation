@@ -152,7 +152,7 @@ async function start() {
   })
   const probe = apartmentProbe(scene,renderer,fixtures)
   const effects = roomEffects(renderer, touch)
-  const quality = qualityMenu(renderer,scene,touch,effects.configure,exterior,initialGraphics,recovery.recovered)
+  const quality = qualityMenu(renderer,scene,touch,effects.configure,exterior,setting,recovery.recovered)
   // Three includes the shadow filter in program keys even on unlit
   // materials. Queue these links only after the initial tier is known.
   const primed = !directGarage && primeWaterfront(renderer,camera,outdoorScene)

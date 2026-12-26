@@ -43,4 +43,6 @@ test('explicit links and saved settings retain priority',()=>{
   assert.equal(startupSetting('ultra-low',windowMock(undefined,'high')),'ultra-low')
   assert.equal(startupSetting(undefined,windowMock(undefined,'low')),'low')
   assert.equal(startupSetting(undefined,windowMock(undefined,null)),'auto')
+  assert.equal(startupSetting(undefined,windowMock(undefined,'high','?quality=invalid')),'high')
+  assert.equal(startupSetting(undefined,windowMock(undefined,'high','?quality=auto')),'auto')
 })
