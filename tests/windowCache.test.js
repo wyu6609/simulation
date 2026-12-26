@@ -455,7 +455,7 @@ test('Safe Mode desk refreshes distant traffic at 4 Hz, keeping the room and tur
 
 // Exercise the actual chair swivel circle, not just a stationary camera.
 test('rapid seated turns use a bounded panoramic capture in portrait and landscape',()=>{
-  for (const tier of [0,1]) for (const pressure of [false,true]) for (const [width,height] of [[336,728],[728,336]]) {
+  for (const tier of [0,1]) for (const pressure of [false,true]) for (const [width,height] of [[336,728],[728,336],[226,490],[490,226]]) {
     const { hudson,camera,trace,draw,pass,tower,renderer } = fixture()
     hudson.userData.tier = tier
     hudson.userData.atDesk = tier===0 || pressure
@@ -469,7 +469,7 @@ test('rapid seated turns use a bounded panoramic capture in portrait and landsca
     const render = renderer.render
     let capturedTower = false, panorama
     renderer.render = (scene, eye) => {
-      if (trace.target?.width === (tier===0 || pressure ? 768 : 1024)) {
+      if (trace.target?.width === (pressure && width*height<145000 ? 512 : tier===0 || pressure ? 768 : 1024)) {
         capturedTower ||= tower.visible
         panorama = trace.target
       }
@@ -503,7 +503,7 @@ test('rapid seated turns use a bounded panoramic capture in portrait and landsca
     assert.equal(trace.rooms,49)
     assert.equal(trace.sampled,49)
     assert.equal(trace.direct,0)
-    assert.ok(panorama.width*panorama.height <= (tier===0 ? 200000 : 420000))
+    assert.ok(panorama.width*panorama.height <= (pressure && width*height<145000 ? 81920 : tier===0 ? 200000 : 420000))
     // Settle at the desk: restore the sharp crop at the original rate.
     pose(0)
     draw(2.4)
@@ -536,5 +536,38 @@ test('interrupted panoramic capture restores renderer state and retries',()=>{
   draw(2/30)
   assert.equal(trace.image.width,768)
   assert.equal(trace.rooms,2)
+  pass.dispose()
+})
+
+test('compact panorama keeps its allocation through moderate scale oscillation and restores full pressure size',()=>{
+  const { hudson,camera,trace,draw,pass }=fixture()
+  hudson.userData.tier=1
+  hudson.userData.atDesk=hudson.userData.constrained=hudson.userData.seatedWindow=true
+  camera.position.set(.015,1.295,1.26)
+  function pose(yaw,time,width,height) {
+    trace.width=width; trace.height=height
+    camera.aspect=width/height
+    camera.updateProjectionMatrix()
+    camera.rotation.set(0,yaw,0,'YXZ')
+    camera.position.set(.015-.195*Math.sin(yaw),1.295,1.455-.195*Math.cos(yaw))
+    draw(time)
+  }
+  pose(0,0,226,490)
+  pose(.4,.033,226,490)
+  const compact=trace.image
+  assert.equal(compact.width,512)
+  assert.equal(compact.height,160)
+  const count=trace.captures
+  pose(-.4,.066,280,580)
+  assert.equal(trace.image,compact)
+  assert.equal(trace.image.width,512)
+  assert.equal(trace.captures,count)
+  pose(.4,.099,320,600)
+  assert.equal(trace.image.width,768)
+  assert.equal(trace.image.height,240)
+  pose(-.4,.132,280,580)
+  assert.equal(trace.image.width,768)
+  pose(.4,.165,226,490)
+  assert.equal(trace.image.width,512)
   pass.dispose()
 })

@@ -101,10 +101,14 @@ export function windowCache(hudson) {
   // off-axis frustum covers every ray through the lounge glass,
   // from every position on that circle, independent of yaw, pitch or FOV.
   // Capture the widest possible pane direction at the closest seat Z.
-  function preparePanorama(renderer, exterior, camera, now, tier) {
+  function preparePanorama(renderer, exterior, camera, size, now, tier) {
     const pressure = hudson.userData.constrained
-    const width = tier===0 ? 768 : pressure ? 768 : 1024
-    const height = tier===0 ? (pressure ? 192 : 256) : pressure ? 240 : 320
+    // A severely reduced viewport cannot use the original wide capture's
+    // texel density. Keep the same optical coverage with fewer pixels.
+    // Hysteresis prevents reallocating near the adaptive-scale boundary.
+    const compact = pressure && size.x*size.y < (panoramaTarget?.width===512 ? 180000 : 145000)
+    const width = compact ? 512 : tier===0 ? 768 : pressure ? 768 : 1024
+    const height = compact ? (tier===0 ? 128 : 160) : tier===0 ? (pressure ? 192 : 256) : pressure ? 240 : 320
     const rebuild = !panoramaTarget || panoramaTier!==tier || panoramaTarget.width!==width || panoramaTarget.height!==height || now<panoramaStamp ||
       panoramaStamp===-Infinity || Math.abs(camera.position.y-panorama.position.y)>.025
     // Initial coverage must be complete. Subsequent refreshes update one
@@ -191,7 +195,7 @@ export function windowCache(hudson) {
       // Keep it through reversals and short pauses, then return to the
       // sharp cropped view without changing room/monitor responsiveness.
       if (elapsed>0 && turn < Math.cos(Math.min(.3,Math.max(.025,.55*elapsed))/2)) lastSweep = now
-      if (now-lastSweep<(hudson.userData.constrained ? .7 : .35) && now>=lastSweep) return preparePanorama(renderer,exterior,camera,now,tier)
+      if (now-lastSweep<(hudson.userData.constrained ? .7 : .35) && now>=lastSweep) return preparePanorama(renderer,exterior,camera,size,now,tier)
     } else releaseSeat()
     frame.material.uniforms.image.value = target.texture
     // Only Medium can switch paths without linking another set of

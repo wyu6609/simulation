@@ -45,6 +45,31 @@ export async function compare(page,quality,throttle) {
     // The same mounted iframe, camera route and WebGL workload. This
     // isolates display cost, not background JS in the nested document.
     if (!rapid) await sample('deskPanHidden',.32,null,true)
+    if (process.env.PROFILE_PAN_SHOTS) {
+      // Capture stressed seated views after timing, never inside a sample.
+      const yaw=await page.evaluate(()=>window.measure.game.state.player.yaw)
+      try {
+        for (const angle of [-.68,.68]) {
+          await page.evaluate(({yaw,angle})=>{
+            const {game,step}=window.measure
+            window.measure.panning=true
+            for(let i=0;i<12;i++) {
+              game.state.player.yaw=yaw+angle*(i%2 ? -1 : 1)
+              step(55)
+            }
+            game.state.player.yaw=yaw+angle
+            step(55)
+          },{yaw,angle})
+          await page.screenshot({path:process.env.PROFILE_PAN_SHOTS+'-'+width+'-'+angle+'.png',scale:'css'})
+        }
+      } finally {
+        await page.evaluate(yaw=>{
+          window.measure.panning=false
+          window.measure.game.state.player.yaw=yaw
+          window.measure.step(1000/30)
+        },yaw)
+      }
+    }
     if (deskOnly) continue
     await page.evaluate(()=>window.enterB1())
     await page.waitForFunction(()=>window.measure.basement.active)

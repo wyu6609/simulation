@@ -3,7 +3,11 @@
 // one reachable during teardown without putting it in the scene graph.
 const variants = new WeakMap()
 export function registerVariants(mesh, ...geometries) {
-  variants.set(mesh,geometries)
+  if (geometries.length) variants.set(mesh,geometries)
+  else variants.delete(mesh)
+}
+export function retainedGeometries(mesh) {
+  return variants.get(mesh) ?? []
 }
 
 // Dispose each shared WebGL allocation once. Textures owned by render

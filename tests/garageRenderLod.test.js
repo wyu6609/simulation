@@ -82,3 +82,41 @@ test('context loss retires inactive LOD GPU listeners once, retaining the CPU va
   disposeRooms(car)
   assert.deepEqual([exactReleases,variantReleases],[3,3])
 })
+
+test('index welding never joins quantized cells with different finish IDs or normals',()=>{
+  const sheet=dense(), n=sheet.attributes.position.count, g=new T.BufferGeometry()
+  const pos=new Float32Array(n*3*2), norm=new Float32Array(n*3*2)
+  pos.set(sheet.attributes.position.array)
+  pos.set(sheet.attributes.position.array,n*3)
+  norm.set(sheet.attributes.normal.array)
+  norm.set(sheet.attributes.normal.array,n*3)
+  // Reverse one normal sheet, using the same positions as the first.
+  const finish=new Uint8Array(n*2)
+  finish.fill(1,n)
+  for(let i=n*3;i<norm.length;i+=3) norm[i+2]*=-1
+  const index=new Uint16Array(sheet.index.count*2)
+  index.set(sheet.index.array)
+  for(let i=0;i<sheet.index.count;i++) index[sheet.index.count+i]=sheet.index.array[i]+n
+  g.setAttribute('position',new T.BufferAttribute(pos,3))
+  g.setAttribute('normal',new T.BufferAttribute(norm,3))
+  g.setAttribute('finish',new T.BufferAttribute(finish,1))
+  g.setIndex(new T.BufferAttribute(index,1))
+  const lod=lowIndex(g,.025)
+  assert.ok(lod)
+  const ids=lod.geometry.index.array
+  let a=0,b=0
+  for(let i=0;i<ids.length;i+=3) {
+    const [x,y,z]=ids.subarray(i,i+3)
+    assert.equal(x<n,y<n)
+    assert.equal(x<n,z<n)
+    if(x<n) a++
+    else b++
+  }
+  assert.equal(a,b)
+  assert.ok(a>0)
+  assert.equal(lod.geometry.attributes.position,g.attributes.position)
+  // A future unusually large asset must retain its exact index instead
+  // of silently wrapping a coordinate into a different cell.
+  g.attributes.position.setX(0,100)
+  assert.equal(lowIndex(g,.025),undefined)
+})

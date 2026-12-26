@@ -1,5 +1,6 @@
 // Optional local instrumentation, loaded via the settings checkbox or ?debug=performance.
 import { RedFormat, RGFormat, UnsignedByteType, HalfFloatType } from 'three'
+import { retainedGeometries } from './disposeRooms.js'
 
 // Estimate attached mesh buffers and image storage. A shared attribute,
 // interleaved buffer or texture is counted once. Driver memory, depth
@@ -38,9 +39,14 @@ export function resources(scenes) {
       const g = o.geometry
       if (!g) return
       objects++
-      buffer(g.index)
-      for (const a of Object.values(g.attributes)) buffer(a)
-      for (const attrs of Object.values(g.morphAttributes)) attrs.forEach(buffer)
+      // Alternate geometry can be inactive between frames while its CPU
+      // buffers (and previously uploaded allocations) remain attached.
+      for (const geom of [g,...retainedGeometries(o)]) {
+        if (!geom) continue
+        buffer(geom.index)
+        for (const a of Object.values(geom.attributes)) buffer(a)
+        for (const attrs of Object.values(geom.morphAttributes)) attrs.forEach(buffer)
+      }
       buffer(o.instanceMatrix)
       buffer(o.instanceColor)
       texture(o.skeleton?.boneTexture)

@@ -7,6 +7,7 @@ import { createFloor } from '../src/floor.js'
 import { fleeceMaterial } from '../src/player/driverFleece.js'
 import { prepareTransforms } from '../src/sceneTransforms.js'
 import { timer, resources } from '../src/performance.js'
+import { registerVariants } from '../src/disposeRooms.js'
 
 test('pure rain and snow submit only their own particles and retain crossfade seeds', () => {
   for (const compact of [true, false]) {
@@ -135,6 +136,25 @@ test('diagnostics count shared buffers once, including hidden objects', () => {
   scene.add(mesh, clone)
   const geometry = [g.index, ...Object.values(g.attributes)].reduce((s, a) => s + a.array.byteLength, 0)
   assert.deepEqual(resources([scene]), { geometry, textures: 8, visible: 1, hidden: 1 })
+})
+
+test('diagnostics include inactive index variants once and remove released variants', () => {
+  const scene = new T.Scene()
+  const full = new T.PlaneGeometry()
+  const reduced = new T.BufferGeometry()
+  for (const [name, a] of Object.entries(full.attributes)) reduced.setAttribute(name, a)
+  reduced.setIndex(new T.BufferAttribute(new Uint16Array([0, 1, 2]), 1))
+  const a = new T.Mesh(full), b = new T.Mesh(reduced)
+  scene.add(a,b)
+  registerVariants(a,full,reduced)
+  registerVariants(b,full,reduced)
+  const bytes = [full.index,reduced.index,...Object.values(full.attributes)].reduce((n,x)=>n+x.array.byteLength,0)
+  assert.equal(resources([scene]).geometry,bytes)
+  b.geometry=full
+  assert.equal(resources([scene]).geometry,bytes)
+  registerVariants(a)
+  registerVariants(b)
+  assert.equal(resources([scene]).geometry,bytes-reduced.index.array.byteLength)
 })
 
 test('GPU sampling falls back without timing support and never waits on a pending query', () => {

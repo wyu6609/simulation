@@ -1,5 +1,28 @@
 # Walking and first-use performance
 
+## Phase 24: faster B1 render LOD preparation and memory accounting
+
+The vertex-cluster representative lookup uses a bounded typed open-addressed hash table in place of boxed Map keys. Full safe-integer keys are compared, so collisions do not change the output. Large future models and failed scratch allocations preserve the original geometry. Diagnostics also count registered inactive index buffers, sharing attributes only once and dropping released variants from estimates.
+
+In the actual RAV4 and wheel fixture, the earlier and newer algorithms produced byte-identical index arrays for all 65 swapped meshes (527,798 original triangles; 265,689 render triangles). Alternating seven measured preparation runs after two warm-ups, Node 24.24.0 with GC outside the timed interval, median preparation was 64.73 → 50.65 ms (22% lower); one candidate sample was 97.9 ms. This measures only LOD preparation on the test host, not total garage entry time or frame rate. Both use temporary scratch memory; neither adds a persistent vertex buffer.
+
+Repeat with `node --expose-gc scripts/lodProfile.mjs /path/to/earlier/checkout`.
+
+Phases 23–24 verification: 457 unit tests, production build, three targeted browser regressions (memory overlay, context loss and recovery, 4× CPU throttled desk/garage swipes), and Low, Safe, Medium rendering guards passed locally.
+
+## Phase 23: pressure-sized seated skyline panorama
+
+Under sustained pressure at drawing-buffer areas below 145,000 pixels, temporarily render the rapid-turn panorama at 512×160 (Low) or 512×128 (Safe), instead of 768×240 or 768×192. This is 56% fewer capture pixels; leave the reduced tier below 180,000 pixels to avoid reallocations near the boundary. The optical frustum is unchanged, and the sharp cropped view returns at rest. The room, monitor, High/Medium and unconstrained captures are not degraded. The 19 window-cache tests include fast turns in both orientations, complete ray coverage, allocation hysteresis, return to crop, and failure recovery.
+
+A 72-frame adaptive Low software-rendered diagnostic with 4× CPU throttling (same as Phase 22):
+
+| Pan | Phase 22 FPS | Phase 23 FPS | p95 (ms) | Mean main buffer pixels |
+| --- | ---: | ---: | ---: | ---: |
+| Portrait | 20.69 | 23.86 | 118.0 → 98.3 | 116,486 → 110,740 |
+| Landscape | 28.79 | 27.91 | 74.3 → 71.6 | 110,740 → 110,740 |
+
+Portrait is faster in this run, landscape has slightly lower average FPS but improves the slowest frames. Portrait governor behavior differs slightly between runs. Paired stressed ±0.68 radian screenshots show slightly softer distant building detail with intact framing, interior and monitor. Use `PROFILE_PAN_SHOTS=/path/to/prefix` with the adaptive stress workload to capture both orientations after each measurement (not included in the measured interval). This is a deliberate lower-tier fidelity trade-off, not a demonstrated physical phone FPS gain.
+
 ## Phase 22: seated opaque PC chassis
 
 The exact conservative seated subset now includes the opaque PC chassis. The same source attributes, glass, fans, interaction surfaces, original walking geometry and secondary camera geometry are retained. In five seated views the combined opaque geometry fixture submits 34,290 instead of 77,376 triangles (56% fewer); nearest intersections remain identical across 14 sampled poses. A 96-triangle angular block balances CPU range checks and fine-grained trimming.
