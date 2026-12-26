@@ -1,4 +1,5 @@
 import { texture } from './displays.js'
+import { roundedRect } from './canvasCompat.js'
 import { laptop } from './island.js'
 
 function keyboard(c) {
@@ -22,7 +23,7 @@ function keyboard(c) {
     widths.forEach((width, j) => {
       c.fillStyle = '#151521'
       c.beginPath()
-      c.roundRect(x, y, width - 4, 42, 6)
+      roundedRect(c,x, y, width - 4, 42, 6)
       c.fill()
       c.fillStyle = '#f5f4fa'
       c.fillText(row[j - (i > 1 ? 1 : 0)] || '', x + width / 2, y + 25)

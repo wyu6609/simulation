@@ -1,5 +1,16 @@
 # Walking and first-use performance
 
+## Phase 50: Do not require optional Canvas, image-decode or font readiness APIs
+
+WebGL2 availability alone is not enough if nonessential texture painting calls are missing. The laptop keyboard, portrait monitor taskbar and Pearl license plate now use a shared numeric-radius rounded path helper. Native roundRect remains the normal path; a local arcTo fallback handles the positive-size uniform-radius shapes used here, without changing browser prototypes. The pinned Pearl importer regenerates the two plate calls. Avatar decode failures or missing methods fall back to normal image load/error; unavailable font readiness promises settle without preventing room setup.
+
+Reproduce with `node scripts/canvasApiProfile.mjs /path/to/build` after running npm run build in the target checkout. In a production Chromium phone context, independently hiding roundRect, HTMLImageElement.decode and document.fonts caused the previous build to stop at apartment setup in all three cases. The candidate reached the online desktop in all three, without page or console errors. The ordinary unmasked path also reached the desk. This is feature compatibility, not evidence that the reported iPhone OS-process crash had the same cause or an FPS improvement.
+
+`node scripts/canvasPathProfile.mjs` compares native versus fallback for the plate, laptop keys and taskbar shapes. Out of 524,288 pixels, Chromium differed in zero, WebKit in 632 (0.121%), Firefox in 145 (0.028%); differences are edge rasterization/alpha. The production cross-engine regression masks roundRect, visits the apartment and B1, pans, rotates and returns; a second masks image decode and font availability together. Helper regressions cover radius clamping, native forwarding, load/error readiness and missing/throwing font methods.
+
+Verification: unit suite, production build, cross-browser, production cache, context-recovery, legacy mobile and Low resource/desk-swipe guard.
+
+
 ## Phase 49: Release private apartment targets on extended mobile backgrounding
 
 On touch Low/Safe, release the apartment's private framebuffers after 1.5 seconds continuously hidden (best effort: a mobile OS can suspend the timer). A persisted pagehide releases them immediately, stops the renderer and resets frame clocks, and persisted pageshow resumes the current floor even if visibilitychange ordering differs. Brief app switches cancel the timer. Keep all geometry, materials with scene state, regular textures, quality choice and player pose. Do not release active B1's studio target, since the measured rebuild cost outweighed its smaller allocation saving.

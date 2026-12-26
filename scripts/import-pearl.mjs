@@ -75,6 +75,9 @@ function parkedBatches(code) {
     code = code.replace(from,to)
   }
   edit("import * as T from 'three';","import * as T from 'three';\nimport { trimBox, joinFinish, ParkedLinePath, weldFenderSheets, parkedNormals } from './pearlBatch.js';")
+  edit("import * as T from 'three';","import * as T from 'three';\nimport { roundedRect } from '../canvasCompat.js';")
+  edit('ctx.roundRect(0, 0, 512, 256, 13);','roundedRect(ctx,0, 0, 512, 256, 13);')
+  edit('ctx.roundRect(7, 7, 498, 242, 10);','roundedRect(ctx,7, 7, 498, 242, 10);')
   edit("geo.computeVertexNormals();\n    return add(geo, mat)","if (mat.map) geo.computeVertexNormals();\n    return add(geo, mat)")
   edit('if (!geo.userData.fender) geo.computeVertexNormals();','if (!geo.userData.fender) parkedNormals(geo);')
   edit('    joined.computeVertexNormals();','    parkedNormals(joined);')

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { roundedRect, imageReady, fontReady } from './canvasCompat.js'
 
 export function texture(width, height, artist, pixel = false) {
   const canvas = document.createElement('canvas')
@@ -292,7 +293,7 @@ function wallpaper(clock, face, time) {
     icons.forEach((color, i) => {
       bar.fillStyle = color
       bar.beginPath()
-      bar.roundRect(120 + i * 14, 4, 8, 8, i % 2 ? 4 : 1.5)
+      roundedRect(bar,120 + i * 14, 4, 8, 8, i % 2 ? 4 : 1.5)
       bar.fill()
       bar.fillStyle = '#fff9'
       bar.fillRect(122 + i * 14, 6, 4, 2)
@@ -416,10 +417,10 @@ export async function displays(clock) {
   const avatar = new Image()
   avatar.src = import.meta.env.BASE_URL + 'avatar.webp'
   const ready = Promise.allSettled([
-    avatar.decode(),
-    document.fonts.load('700 40px "IBM Plex Mono"'),
-    document.fonts.load('500 24px "IBM Plex Mono"'),
-    document.fonts.load('400 25px Silkscreen'),
+    imageReady(avatar),
+    fontReady('700 40px "IBM Plex Mono"',document.fonts),
+    fontReady('500 24px "IBM Plex Mono"',document.fonts),
+    fontReady('400 25px Silkscreen',document.fonts),
   ])
   // Start the other material requests before painting. Neither a slow
   // avatar nor a webfont request should hold up an apartment load.
