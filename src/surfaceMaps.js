@@ -14,22 +14,25 @@ export function addSurface(groups,key,kind,t) {
   groups.get(key)[kind==='normal'?'normalMap':'map'] = t
 }
 
-// One JSON line, then complete mip chains. Each 4x4 ASTC or BC7 block is 16
-// bytes. Views share the decompressed storage, with no per-mip copies.
+// One JSON line, then complete mip chains. ETC2 RGB uses 8-byte blocks;
+// ETC2 RGBA, ASTC and BC7 use 16. Views share the decompressed storage.
 export function unpackSurfaces(bytes,format) {
   const end = bytes.indexOf(10)
   const manifest = JSON.parse(new TextDecoder().decode(bytes.subarray(0,end)))
   const groups = new Map()
   let offset = end+1
-  for (const [name,width,height,levels,transfer] of manifest) {
+  for (const [name,width,height,levels,transfer,alpha] of manifest) {
+    if (format==='etc2' && typeof alpha!=='boolean') throw Error('Invalid ETC2 alpha flag')
+    const textureFormat = format==='etc2' ? alpha ? THREE.RGBA_ETC2_EAC_Format : THREE.RGB_ETC2_Format : format
+    const blockBytes = textureFormat===THREE.RGB_ETC2_Format ? 8 : 16
     const mips = []
     for (let i=0;i<levels;i++) {
       const w = Math.max(1,width>>i), h = Math.max(1,height>>i)
-      const size = 16*Math.ceil(w/4)*Math.ceil(h/4)
+      const size = blockBytes*Math.ceil(w/4)*Math.ceil(h/4)
       mips.push({width:w,height:h,data:bytes.subarray(offset,offset+size)})
       offset += size
     }
-    const texture = new THREE.CompressedTexture(mips,width,height,format)
+    const texture = new THREE.CompressedTexture(mips,width,height,textureFormat)
     texture.colorSpace = transfer===2 ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace
     texture.needsUpdate = true
     const [key,kind] = name.split('-')
@@ -64,13 +67,15 @@ export async function loadSurfaces(renderer, onProgress) {
   // request the selected bundle. Older clients retain the KTX2 fallback.
   const bundles = import.meta.surfaceBundles
   const astc = renderer.extensions.has('WEBGL_compressed_texture_astc')
-  const atlas = bundles && (astc ? bundles.astc : renderer.extensions.has('EXT_texture_compression_bptc') && bundles.bc7)
+  const bc7 = !astc && renderer.extensions.has('EXT_texture_compression_bptc')
+  const etc2 = !astc && !bc7 && renderer.extensions.has('WEBGL_compressed_texture_etc')
+  const atlas = bundles && (astc ? bundles.astc : bc7 ? bundles.bc7 : etc2 ? bundles.etc2 : null)
   let floor = 0
   try {
     const groups = await optionalAsset(async signal => {
       if (atlas && typeof DecompressionStream==='function') {
         try {
-          const format = astc ? THREE.RGBA_ASTC_4x4_Format : THREE.RGBA_BPTC_Format
+          const format = astc ? THREE.RGBA_ASTC_4x4_Format : bc7 ? THREE.RGBA_BPTC_Format : 'etc2'
           return await nativeBundle(atlas,format,f=>{
             if (signal.aborted || f<=floor) return
             floor = f

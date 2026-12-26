@@ -1,5 +1,15 @@
 # Walking and first-use performance
 
+## Phase 43: Native ETC2 surfaces for older GPUs and repeated cross-engine visits
+
+Build a third optional native surface bundle for ETC2-capable devices without ASTC or BC7. Use the same Basis transcoder and target selection as Three's UASTC worker: RGB uses 8-byte ETC2 blocks, alpha-bearing maps retain 16-byte RGBA/EAC blocks. Preserve every mip, texture color space and original source. Only the selected native bundle is fetched; missing gzip streaming, failed bundle transfer or parsing retains the existing KTX2 worker fallback and local generators. Extra published asset: 413,111 bytes, not downloaded by ASTC/BC7 clients.
+
+Reproduce after building both revisions: `node scripts/etc2Profile.mjs /path/to/baseline`. Eight fresh Chromium phone contexts ran ABBA twice, with real host ETC2 support, ASTC/BC7/S3TC masked, 4x CPU throttling, 60 ms network latency and 500,000 bytes/s download. Median navigation-to-online-monitor time was 6405.85 to 4524.65 ms (29.4% lower). Surface/decoder resource requests fell from 12 to 1, and observed local-preview transfer from 1,204,022 to 409,015 bytes (66.0% lower). Both versions uploaded the same counts of RGB and RGBA compressed mip levels before monitor readiness, without GL errors or fallback warnings. Network timings are simulated and local-preview transfer sizes may differ from deployed CDN compression. This is a startup improvement, not a physical phone FPS measurement.
+
+The opt-in `SIMULATION_LONG_COMPAT=1 npm run test:compat` workload adds four same-page B1 visits per browser, with garage orientation changes, return to the desk, context/error checks and post-warm attached mesh/texture estimate bounds. This complements the ordinary cross-engine smoke tests. Attached estimates are not total GPU/process memory and do not prove immunity to OS tab termination.
+
+Verification: 483 unit tests, production build, 14 browser cases passed (including all three long round-trip runs and Chromium ETC2 native/fallback), four ETC2 cases skipped because the WebKit/Firefox host lacks the required APIs, both production cache cases and Low resource/desk-swipe guard passed.$
+$
 ## Phase 42: Exact packed position, finish and color LOD reads
 
 Extend the cold render-index builder's exact fast paths to ordinary Float32 XYZ positions, Uint8 finish IDs and normalized Uint8 RGB. The existing 15-level color quantization is identical to rounding a byte divided by 17 (all 256 values tested). Other layouts and custom getters fall back to the original path. Source geometry, colors, materials, picking and visual detail do not change.

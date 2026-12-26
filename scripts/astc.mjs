@@ -13,7 +13,8 @@ export async function packSurfaces(folder, kind) {
   const factory = compileFunction(readFileSync(script,'utf8')+'\nreturn BASIS', ['require','__dirname'])
   const basis = await factory(require,dirname(script))({wasmBinary:readFileSync(script.replace(/js$/,'wasm'))})
   basis.initializeBasis()
-  const format = KTX2Loader.TranscoderFormat[kind==='astc' ? 'ASTC_4x4' : 'BC7_M5']
+  const formats = KTX2Loader.TranscoderFormat
+  if (!['astc','bc7','etc2'].includes(kind)) throw Error('Unknown surface format '+kind)
   const manifest = [], blocks = []
   for (const name of readdirSync(folder).filter(n=>n.endsWith('.ktx2')).sort()) {
     const file = new basis.KTX2File(new Uint8Array(readFileSync(join(folder,name))))
@@ -22,7 +23,11 @@ export async function packSurfaces(folder, kind) {
       // The apartment uses straight-alpha, BT.709, 2D maps. Keep the
       // original transfer function and every authored mip, down to 1x1.
       const levels = file.getLevels()
-      manifest.push([name.slice(0,-5),file.getWidth(),file.getHeight(),levels,file.getDFDTransferFunc()])
+      const alpha = !!file.getHasAlpha()
+      const format = formats[kind==='astc' ? 'ASTC_4x4' : kind==='bc7' ? 'BC7_M5' : alpha ? 'ETC2' : 'ETC1']
+      const entry = [name.slice(0,-5),file.getWidth(),file.getHeight(),levels,file.getDFDTransferFunc()]
+      if (kind==='etc2') entry.push(alpha)
+      manifest.push(entry)
       for (let i=0;i<levels;i++) {
         const block = new Uint8Array(file.getImageTranscodedSizeInBytes(i,0,0,format))
         if (!file.transcodeImage(block,i,0,0,format,0,-1,-1)) throw Error('Surface transcoding failed for '+name)
@@ -48,7 +53,7 @@ export function nativeSurfaces() {
     async transform(code,id) {
       if (!id.endsWith('/src/surfaceMaps.js')) return
       const bundles = []
-      for (const kind of ['astc','bc7']) {
+      for (const kind of ['astc','bc7','etc2']) {
         const source = await packSurfaces(join(dirname(id),'materials'),kind)
         const ref = this.emitFile({ type:'asset',name:'surfaces.'+kind,source })
         bundles.push(kind+':{url:import.meta.ROLLUP_FILE_URL_'+ref+',size:'+source.length+'}')
