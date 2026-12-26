@@ -70,6 +70,11 @@ test('Safe Mode at the phone seat submits fewer triangles and preserves nearest 
     const hits = sample()
     scene.userData.seatedWindow = true
     const lowSeat = view(1,aspect)
+    for (const tier of [2,3]) {
+      const hdSeat = view(tier,aspect)
+      hdSeat.forEach((geometry,i) => assert.equal(geometry, lowSeat[i]))
+      assert.deepEqual(sample(), hits)
+    }
     scene.userData.seatedWindow = false
     const seated = view(0, aspect)
     assert.deepEqual(lowSeat,seated)
@@ -142,7 +147,7 @@ test('phone pans skip only out-of-frame or occluded desk details and restore the
       const swivel = deskSwivel(angle)
       camera.position.set(deskChair.x - seatedEyeOffset * Math.sin(swivel), y, deskChair.z - seatedEyeOffset * Math.cos(swivel))
       camera.rotation.set(-Math.atan2(.115, .785), angle, 0, 'YXZ')
-      for (const tier of [0, 1]) {
+      for (const tier of [0, 1, 2, 3]) {
         view(tier, aspect)
         const frustum = apply(camera) // reuse the unchanged pass
         for (const { mesh, part, box } of leaves) {

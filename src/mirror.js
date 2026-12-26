@@ -129,6 +129,9 @@ export function createMirror(scene, touch, pocket, fixtures) {
   const lastRotation = new THREE.Quaternion()
   let lastPass = -Infinity, lastCabinet = -Infinity, edge, revision, slide
   let lastFrame
+  function prepareOutput(renderer) {
+    mirrorOutput(target, surface.material, useDisplayMirrors(touch, scene.userData.tier, renderer))
+  }
   function invalidate() {
     lastFrame = undefined
     lastPass = lastCabinet = -Infinity
@@ -222,7 +225,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
     prepare?.(reflected, renderer.shadowMap?.needsUpdate, true)
     const previous = renderer.getRenderTarget()
     try {
-      mirrorOutput(target, surface.material, useDisplayMirrors(touch, scene.userData.tier, renderer))
+      prepareOutput(renderer)
       renderer.setRenderTarget(target)
       renderer.render(scene, reflected)
     } finally {
@@ -260,7 +263,7 @@ export function createMirror(scene, touch, pocket, fixtures) {
     return true
   }
   return {
-    surface, visible,
+    surface, visible, prepareOutput,
     invalidate,
     release() {
       surface.visible = false

@@ -1,12 +1,12 @@
 // Optional local instrumentation, loaded via the settings checkbox or ?debug=performance.
 import { RedFormat, RGFormat, UnsignedByteType, HalfFloatType } from 'three'
-import { retainedGeometries } from './disposeRooms.js'
+import { retainedGeometries, retainedTextures } from './disposeRooms.js'
 
 // Estimate attached mesh buffers and image storage. A shared attribute,
 // interleaved buffer or texture is counted once. Driver memory, depth
 // attachments, shadow maps and the browser compositor are outside this sum.
-export function resources(scenes) {
-  const arrays = new Set(), maps = new Set(), materials = new Set()
+export function resources(scenes, garageScene) {
+  const arrays = new Set(), maps = new Set(), materials = new Set(), geometries = new Set()
   let geometry = 0, textures = 0, objects = 0, visible = 0
   function buffer(attr) {
     const a = attr?.array
@@ -19,7 +19,7 @@ export function resources(scenes) {
     if (!t?.isTexture || !t.image || maps.has(t)) return
     maps.add(t)
     if (t.isCompressedTexture) {
-      textures += t.mipmaps.reduce((sum,level)=>sum+level.data.byteLength,0)
+      for (const level of t.mipmaps) textures += level.data.byteLength
       return
     }
     const channels = t.format === RedFormat ? 1 : t.format === RGFormat ? 2 : 4
@@ -27,33 +27,42 @@ export function resources(scenes) {
     textures += t.image.width * t.image.height * channels * bytes * (t.generateMipmaps ? 4/3 : 1)
   }
   function material(m) {
-    if (materials.has(m)) return
+    if (!m || materials.has(m)) return
     materials.add(m)
-    for (const t of Object.values(m)) texture(t)
-    if (m.uniforms) for (const u of Object.values(m.uniforms)) texture(u.value)
+    for (const name in m) texture(m[name])
+    if (m.uniforms) for (const name in m.uniforms) texture(m.uniforms[name].value)
   }
-  for (const scene of scenes) {
-    texture(scene.environment)
-    scene.traverseVisible(o => { if (o.geometry) visible++ })
-    scene.traverse(o => {
-      const g = o.geometry
-      if (!g) return
+  function meshBuffers(g) {
+    if (!g || geometries.has(g)) return
+    geometries.add(g)
+    buffer(g.index)
+    const {attributes,morphAttributes} = g
+    for (const name in attributes) buffer(attributes[name])
+    for (const name in morphAttributes) morphAttributes[name].forEach(buffer)
+  }
+  // Traverse hidden geometry and visible objects together. A shared mesh
+  // still contributes its own instance data even when its geometry was seen.
+  function visit(o, enabled) {
+    enabled = enabled && o.visible
+    if (o.isScene) texture(o.environment)
+    retainedTextures(o)?.forEach(texture)
+    if (o.geometry) {
       objects++
+      if (enabled) visible++
       // Alternate geometry can be inactive between frames while its CPU
       // buffers (and previously uploaded allocations) remain attached.
-      for (const geom of [g,...retainedGeometries(o)]) {
-        if (!geom) continue
-        buffer(geom.index)
-        for (const a of Object.values(geom.attributes)) buffer(a)
-        for (const attrs of Object.values(geom.morphAttributes)) attrs.forEach(buffer)
-      }
+      meshBuffers(o.geometry)
+      retainedGeometries(o).forEach(meshBuffers)
       buffer(o.instanceMatrix)
       buffer(o.instanceColor)
       texture(o.skeleton?.boneTexture)
       if (Array.isArray(o.material)) o.material.forEach(material)
       else if (o.material) material(o.material)
-    })
+    }
+    for (let i=0;i<o.children.length;i++) visit(o.children[i], enabled)
   }
+  for (const scene of scenes) visit(scene,true)
+  if (garageScene) visit(garageScene,true)
   return { geometry, textures, visible, hidden: objects - visible }
 }
 
@@ -79,7 +88,7 @@ export function performancePanel(renderer, scenes, resolution, frames, effects, 
   const history = new Float32Array(graph.width)
   const mib = n => (n / 1048576).toFixed(1)
   const priorReset = renderer.info.autoReset
-  let last, start, count = 0, index = 0, nextMemory = 0, memory
+  let start, wasPaused, count = 0, index = 0, samples = 0, nextMemory = 0, memory
   let draws = 0, triangles = 0
   renderer.info.autoReset = false
   return {
@@ -91,15 +100,20 @@ export function performancePanel(renderer, scenes, resolution, frames, effects, 
       renderer.info.reset()
       began = performance.now()
     },
-    end(now, ms) {
-      if (last == null || now - last > 500) {
-        start = last = now
-        history.fill(0)
+    end(now, ms, elapsed, paused) {
+      // The frame clock returns zero across tab, scene and reader changes.
+      // A long active frame is still a real stall, even above half a second.
+      if (!elapsed || paused !== wasPaused) {
+        wasPaused = paused
+        start = now
         count = cpu = draws = triangles = 0
         return
       }
-      history[index++ % history.length] = now - last
-      last = now
+      if (!paused) {
+        history[index] = elapsed*1000
+        index = (index+1)%history.length
+        if (samples < history.length) samples++
+      }
       cpu += performance.now() - began
       count++
       draws += renderer.info.render.calls
@@ -109,28 +123,32 @@ export function performancePanel(renderer, scenes, resolution, frames, effects, 
       start = now
       const { width, height, clientWidth } = renderer.domElement
       if (now >= nextMemory || !memory) {
-        memory = resources(garage?.scene ? [...scenes,garage.scene] : scenes)
+        memory = resources(scenes,garage?.scene)
         nextMemory = now+2500
       }
       const { geometry, textures, visible, hidden } = memory
+      let peak = 0, slow = 0
+      ctx.clearRect(0, 0, graph.width, graph.height)
+      for (let x = 0; x < history.length; x++) {
+        const t = history[(index + x) % history.length]
+        peak = Math.max(peak,t)
+        if (t>50) slow++
+        ctx.fillStyle = t > 34 ? '#ff927e' : t > 18 ? '#ffda80' : '#8edfc5'
+        ctx.fillRect(x, graph.height - 3, 1, -Math.round(t * .54))
+      }
       label.data = [
         `Tier ${quality.tier} · ${quality.value} · ${quality.automatic ? 'Auto' : 'Manual'}`,
         `${Math.round(1000 / dt)} FPS  ${dt.toFixed(1)} ms`,
         `CPU ${(cpu/count).toFixed(2)} ms  GPU ${ms == null ? 'n/a' : ms.toFixed(2)+' ms'}`,
         `Active p95 ${budget.p95 ? budget.p95.toFixed(1)+' ms' : '...'}  DPR ${(width/clientWidth).toFixed(2)}`,
-        `${width}×${height}  ${Math.round(resolution.quality * 100)}%  ${frames.idle ? 'Idle' : 'Active'}`,
+        `Active peak ${samples ? peak.toFixed(1)+' ms' : '...'}  >50 ms ${slow}/${samples}`,
+        `${width}×${height}  ${Math.round(resolution.quality * 100)}%  ${frames.idle ? 'Idle' : paused ? 'Reading' : 'Active'}`,
         `${Math.round(draws/count)} draws  ${Math.round(triangles/count).toLocaleString('en-US')} triangles`,
         `Scene  ${visible} enabled  ${hidden} hidden`,
         `Est. MiB  ${mib(geometry)} mesh  ${mib(textures)} textures`,
-        `Post  ${mib(effects.bytes())} MiB`,
+        `Post  ${mib(effects.bytes())} MiB  Shader programs ${renderer.info.programs?.length ?? 'n/a'}`,
       ].join('\n')
       count = cpu = draws = triangles = 0
-      ctx.clearRect(0, 0, graph.width, graph.height)
-      for (let x = 0; x < history.length; x++) {
-        const t = history[(index + x) % history.length]
-        ctx.fillStyle = t > 34 ? '#ff927e' : t > 18 ? '#ffda80' : '#8edfc5'
-        ctx.fillRect(x, graph.height - 3, 1, -Math.round(t * .54))
-      }
     },
   }
 }

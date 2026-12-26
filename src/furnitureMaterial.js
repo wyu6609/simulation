@@ -1,4 +1,5 @@
 import { surfaceMaps } from './surfaceMaps.js'
+import { registerTextures } from './disposeRooms.js'
 import * as THREE from 'three'
 
 // The tangent-space normal and local roughness share a single filtered
@@ -219,10 +220,12 @@ export function finishFurniture(mesh, ranges) {
   const tags = new Uint8Array(mesh.geometry.attributes.position.count)
   for (const [start, count, code] of ranges) tags.fill(code, start, start + count)
   mesh.geometry.setAttribute('finishCode', new THREE.BufferAttribute(tags, 1))
+  registerTextures(mesh, tile)
   mesh.material = mesh.name === 'Kitchen' || mesh.name === 'Island' ? kitchen : furniture
 }
 
 export function finishAppliance(mesh, ranges) {
   finishFurniture(mesh,ranges)
+  if (!ranges.length) registerTextures(mesh, tile)
   mesh.material = kitchen
 }

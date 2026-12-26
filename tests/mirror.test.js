@@ -54,6 +54,24 @@ function fixture(touch) {
   return { scene, glass, pocket, lights, mirror, eye, facing, renderer, draw }
 }
 
+test('preparing Safe Mode glass does not take a capture or replace the live target',()=>{
+  const {scene,mirror,renderer,draw}=fixture(true)
+  scene.userData.tier=0
+  renderer.outputColorSpace=THREE.SRGBColorSpace
+  const prior=renderer.getRenderTarget()
+  mirror.prepareOutput(renderer)
+  const material=mirror.surface.material
+  const version=material.version
+  assert.equal(material.toneMapped,false)
+  assert.equal(renderer.getRenderTarget(),prior)
+  assert.ok(draw(5))
+  assert.equal(material.version,version)
+  scene.userData.tier=1
+  mirror.invalidate()
+  assert.ok(draw(100))
+  assert.equal(material.toneMapped,true)
+})
+
 test('parked reflections refresh at 15 Hz on touch and 30 Hz on desktop', () => {
   for (const touch of [true, false]) {
     const { draw } = fixture(touch)

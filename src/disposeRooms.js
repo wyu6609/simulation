@@ -2,12 +2,26 @@
 // each geometry has its own renderer disposal listener. Keep the inactive
 // one reachable during teardown without putting it in the scene graph.
 const variants = new WeakMap()
+const noVariants = Object.freeze([])
 export function registerVariants(mesh, ...geometries) {
   if (geometries.length) variants.set(mesh,geometries)
   else variants.delete(mesh)
 }
 export function retainedGeometries(mesh) {
-  return variants.get(mesh) ?? []
+  return variants.get(mesh) ?? noVariants
+}
+
+// Uniforms injected by onBeforeCompile belong to a compiled program,
+// not material.uniforms. Keep their textures with the owning scene node
+// even when the material is cloned or the WebGL context is restored.
+const shaderMaps = new WeakMap()
+export function registerTextures(node, ...maps) {
+  const retained = shaderMaps.get(node)
+  if (retained) retained.push(...maps)
+  else shaderMaps.set(node, maps)
+}
+export function retainedTextures(node) {
+  return shaderMaps.get(node)
 }
 
 // Dispose each shared WebGL allocation once. Textures owned by render
@@ -35,6 +49,7 @@ export function disposeRooms(...roots) {
     if (node.isInstancedMesh) release(node)
     release(node.geometry)
     variants.get(node)?.forEach(release)
+    retainedTextures(node)?.forEach(texture)
     release(node.skeleton)
     release(node.shadow)
     if (Array.isArray(node.material)) node.material.forEach(material)

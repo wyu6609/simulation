@@ -5,7 +5,8 @@ import { cpuSplit } from './cpuSplit.mjs'
 import { chromium } from '@playwright/test'
 import { createServer } from 'vite'
 import { resolve } from 'node:path'
-import { realpathSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
 const stress = process.env.PROFILE_STRESS==='1'
 const split = stress && process.env.PROFILE_CPU_SPLIT==='1'
@@ -17,6 +18,7 @@ if (phase12 && adaptive) throw Error('PROFILE_PHASE12 and PROFILE_ADAPTIVE are m
 const reloads = Number(process.env.PROFILE_RELOADS || 0)
 const realtime = process.env.PROFILE_REALTIME==='1'
 const walking = process.env.PROFILE_WALK==='1'
+const firstUse = process.env.PROFILE_FIRST_USE==='1'
 const guard = process.env.PROFILE_GUARD==='1'
 const revisitRooms=process.env.PROFILE_REVISIT_ROOMS==='1'
 if (revisitRooms && !guard) throw Error('PROFILE_REVISIT_ROOMS requires PROFILE_GUARD')
@@ -58,14 +60,19 @@ if (guard && (deviceFilter !== 'phone' || !['medium','low','ultra-low'].includes
   throw Error('The render guard requires a phone starting in the apartment on Medium, Low or Safe Mode')
 if (realtime && (deviceFilter!=='phone' || walking || trips || basement))
   throw Error('Use PROFILE_REALTIME alone on the phone starting in the apartment')
+if (firstUse && (walking || realtime || trips || stress || reloads || adaptive))
+  throw Error('Use PROFILE_FIRST_USE on its own, optionally with PROFILE_GARAGE')
 if (stress && (deviceFilter!=='phone' || walking || trips || realtime || basement || reloads || gpu))
   throw Error('Use PROFILE_STRESS alone on the phone starting in the apartment')
 const root = resolve(process.argv[2] || '.')
+// A source archive or worktree can share the profiler's installed dependencies.
+const modules = resolve(root, 'node_modules')
+const installed = existsSync(resolve(modules,'three')) ? modules : fileURLToPath(new URL('../../',import.meta.resolve('three')))
 const server = await createServer({
   root, logLevel: 'error',
   server: {
     host: '127.0.0.1', port: 4198, hmr: false, open: false,
-    fs: { allow: [root, realpathSync(resolve(root, 'node_modules'))] },
+    fs: { allow: [root, realpathSync(installed)] },
   },
   plugins: [{
     name: 'render-workload',
@@ -271,7 +278,7 @@ try {
     }))
     // Preserve high-resolution performance.now() for CPU timings. A full
     // fake clock also intercepts RAF and timers during the live walk.
-    if (realtime || walking || reloads || stress) await page.addInitScript(now => { if (window===top) Date.now = () => now }, Date.parse(clock))
+    if (realtime || walking || reloads || stress || firstUse) await page.addInitScript(now => { if (window===top) Date.now = () => now }, Date.parse(clock))
     else await page.clock.setFixedTime(new Date(clock))
     // Wait for deferred buffer uploads before testing the memory plateau.
     // Preserve Chromium's actual scheduling and the original idle deadline.
@@ -328,6 +335,13 @@ try {
       continue
     }
     if (basement) await page.waitForFunction(()=>window.measure.basement.active)
+    if (firstUse) {
+      const { firstVisit } = await import('./firstUse.mjs')
+      await firstVisit(page, device, basement, throttle)
+      if (errors.length) throw Error(errors.join('\n'))
+      await page.close()
+      continue
+    }
     // Exclude the independently timed iframe handoff from pixel comparisons.
     if (process.env.PROFILE_SHOTS) await page.addStyleTag({ content: '#monitor { visibility: hidden !important }' })
     if (realtime) {

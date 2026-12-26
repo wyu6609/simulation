@@ -52,10 +52,7 @@ export function parkedMirrors(code) {
         }
         const crop = mirrorWindow(wing, seated);
         mesh.material.uniforms.crop.value = crop;
-        frameMirror(camera, crop);
-        camera.position.copy(center).applyMatrix4(mesh.matrixWorld);
-        camera.up.set(0, 1, 0).transformDirection(mesh.matrixWorld);
-        camera.lookAt(look.set(1, 0, 0).transformDirection(mesh.matrixWorld).add(camera.position));
+        aim(mesh,center,crop);
         renderer.setRenderTarget(target);
         renderer.render(scene, camera);
         mirror.pose = pose;
@@ -70,5 +67,42 @@ export function parkedMirrors(code) {
         for (const other of mirrors) other.mesh.visible = other.visibleBeforeCapture;
       }
     }`)
-  return code.slice(0,start)+update+code.slice(end)
+  edit('  function update(',`  function aim(mesh, center, crop) {
+    frameMirror(camera, crop);
+    camera.position.copy(center).applyMatrix4(mesh.matrixWorld);
+    camera.up.set(0, 1, 0).transformDirection(mesh.matrixWorld);
+    camera.lookAt(look.set(1, 0, 0).transformDirection(mesh.matrixWorld).add(camera.position));
+  }
+  // Submit only programs used by the three mirror cameras. Keep live
+  // targets, pose caches and geometry uploads lazy. The temporary group
+  // is a traversal list for compile(), never reparent the real objects.
+  function prime() {
+    const selected = new T.Group(), seen = new Set();
+    const frustum = new T.Frustum(), vp = new T.Matrix4();
+    for (const {mesh,center,wing} of mirrors) {
+      aim(mesh,center,mirrorWindow(wing,false));
+      camera.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      scene.traverseVisible(o => {
+        if (!o.geometry || seen.has(o) || o.material?.name === 'rear-facing-mirror') return
+        if (o.frustumCulled && !frustum.intersectsObject(o)) return
+        seen.add(o);
+        selected.children.push(o);
+      });
+    }
+    const previous = renderer.getRenderTarget();
+    const scratch = new WebGLRenderTarget(1,1,{depthBuffer:false});
+    try {
+      renderer.setRenderTarget(scratch);
+      renderer.compile(selected,camera,scene);
+    } finally {
+      renderer.setRenderTarget(previous);
+      scratch.dispose();
+    }
+  }
+  function update(`)
+  const tail=code.slice(end)
+  const api='    update,\n    invalidate() {'
+  if (!tail.includes(api)) throw Error('Unexpected Pearl mirror API')
+  return code.slice(0,start)+update+tail.replace(api,'    update,\n    prime,\n    invalidate() {')
 }

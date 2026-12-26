@@ -92,9 +92,21 @@ async function projectsPoint(page, mobile = false) {
 // the pixels there, independent of the title, HUD, blinking cats and water.
 async function patch(page, average = false) {
   return page.evaluate(
-    (average) =>
-      new Promise((resolve) =>
-        requestAnimationFrame(() => {
+    (average) => {
+      // The controls dialog throttles rendering to 15 Hz. A raw RAF can
+      // land on a skipped frame after WebGL discarded its drawing buffer.
+      // The telemetry text changes at the end of a real draw, before paint.
+      function afterDraw(sample) {
+        const stats = document.querySelector('#performance')
+        if (!stats) return requestAnimationFrame(sample)
+        const observer = new MutationObserver(() => {
+          observer.disconnect()
+          sample()
+        })
+        observer.observe(stats, {subtree:true, characterData:true})
+      }
+      return new Promise((resolve) =>
+        afterDraw(() => {
           const canvas = document.querySelector('#view')
           const gl = canvas.getContext('webgl2')
           const w = average ? Math.round(16 * canvas.width / innerWidth) || 1 : 3,
@@ -116,7 +128,8 @@ async function patch(page, average = false) {
           for (let i = 0; i < pixels.length; i++) rgba[i % 4] += pixels[i]
           resolve(rgba.map(sum => sum / (w * h)))
         }),
-      ),
+      )
+    },
     average,
   )
 }
@@ -526,6 +539,9 @@ test.describe('touch', () => {
     const stats = page.locator('#performance')
     await expect(stats).toContainText('Tier 0 · ultra-low · Manual',ready)
     await expect(stats).toContainText('p95')
+    await expect(stats).toContainText('Active peak')
+    await expect(stats).toContainText(/>50 ms \d+\/\d+/)
+    await expect(stats).toContainText(/Shader programs [1-9]\d*/)
     await expect(stats).toContainText('DPR')
     await expect(stats).toContainText('textures')
     await expect(stats).toContainText('Post  0.0 MiB')

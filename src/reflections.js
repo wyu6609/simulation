@@ -3,16 +3,11 @@ import * as THREE from 'three'
 // A small HDR radiance probe of this room. Only the large surfaces that
 // read at polished-metal roughness are needed. Its separate scene cannot
 // recurse into the mirrors, portfolio iframe or Hudson reflection camera.
-export function apartmentProbe(scene,renderer,fixtures) {
+function createProbeRoom() {
   const room = new THREE.Scene()
-  const cube = new THREE.BoxGeometry()
+  const panels = []
   function panel(color,x,y,z,w,h,d) {
-    const mat = new THREE.MeshBasicMaterial({color, toneMapped:false})
-    const mesh = new THREE.Mesh(cube,mat)
-    mesh.position.set(x,y,z)
-    mesh.scale.set(w,h,d)
-    room.add(mesh)
-    return mat.color
+    return panels.push({color,x,y,z,w,h,d})-1
   }
   room.background = new THREE.Color(0x766856)
   panel(0x968579,0,1.48,7.6,7,3,.05)
@@ -29,9 +24,34 @@ export function apartmentProbe(scene,renderer,fixtures) {
   panel(0x6b6971,-2.82,1.04,7.2,1.02,2,.82)
   const lamp = panel(0xffdc92,-3.1,1.59,4.91,.48,.46,.48)
   const ceiling = panel(0xfff2dd,0,2.75,5.8,1.7,.08,.45)
-  let generator
-  const position = new THREE.Vector3(0,1.45,4.1)
+  // The six cubemap cameras see the same small set of opaque boxes. Submit
+  // one batch per face, changing just three colors on the next probe bake.
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(),
+    new THREE.MeshBasicMaterial({toneMapped:false}),panels.length)
+  const matrix = new THREE.Matrix4(), tint = new THREE.Color()
+  for (let i=0;i<panels.length;i++) {
+    const {color,x,y,z,w,h,d} = panels[i]
+    mesh.setMatrixAt(i,matrix.makeScale(w,h,d).setPosition(x,y,z))
+    mesh.setColorAt(i,tint.set(color))
+  }
+  room.add(mesh)
+  return {room,mesh,tint,window,lamp,ceiling}
+}
+
+export function apartmentProbe(scene,renderer,fixtures) {
+  let generator, probe
+  const options = {size:64,position:new THREE.Vector3(0,1.45,4.1)}
   let target, lastSun = -1, revision = -1
+  function releaseCapture() {
+    generator?.dispose()
+    generator = null
+    if (probe) {
+      probe.mesh.dispose()
+      probe.mesh.geometry.dispose()
+      probe.mesh.material.dispose()
+      probe = null
+    }
+  }
   function update(weather,level) {
     const daylight = weather.day*(1-.52*weather.clouds)+.4*weather.dusk
     scene.environmentIntensity = .19 + daylight*.13
@@ -41,18 +61,24 @@ export function apartmentProbe(scene,renderer,fixtures) {
       if (target) update.release()
       return
     }
-    if (target && (level==='medium' ||
-        (revision===fixtures.revision && Math.abs(daylight-lastSun)<.2))) return
+    if (target && level==='medium') {
+      // A downgrade from High keeps its filtered texture, not the blur targets.
+      if (generator) releaseCapture()
+      return
+    }
+    if (target && revision===fixtures.revision && Math.abs(daylight-lastSun)<.2) return
     revision = fixtures.revision
     lastSun = daylight
-    window.set(0xb8dcff).multiplyScalar(.18+daylight*3.9)
-    ceiling.set(0xfff2dd).multiplyScalar(fixtures.isOn('kitchen') ? 6 : .36)
-    lamp.set(0xffc875).multiplyScalar(fixtures.isOn('reading') ? 3.1 : .16)
+    const {room,mesh,tint,window,ceiling,lamp} = probe ??= createProbeRoom()
+    mesh.setColorAt(window,tint.set(0xb8dcff).multiplyScalar(.18+daylight*3.9))
+    mesh.setColorAt(ceiling,tint.set(0xfff2dd).multiplyScalar(fixtures.isOn('kitchen') ? 6 : .36))
+    mesh.setColorAt(lamp,tint.set(0xffc875).multiplyScalar(fixtures.isOn('reading') ? 3.1 : .16))
+    mesh.instanceColor.needsUpdate = true
     const shadow = renderer.shadowMap.needsUpdate
     try {
       renderer.shadowMap.needsUpdate = false
       generator ??= new THREE.PMREMGenerator(renderer)
-      const next = generator.fromScene(room,0,.08,14,{size:64,position})
+      const next = generator.fromScene(room,0,.08,14,options)
       next.texture.name = 'Apartment gloss probe'
       scene.environment = next.texture
       target?.dispose()
@@ -61,22 +87,14 @@ export function apartmentProbe(scene,renderer,fixtures) {
       renderer.shadowMap.needsUpdate = shadow
       // Medium samples the filtered cube until the room is released.
       // Free the intermediate blur targets once the probe has been baked.
-      if (level === 'medium') {
-        generator?.dispose()
-        generator = null
-      }
+      if (level === 'medium') releaseCapture()
     }
   }
   update.release = () => {
-    generator?.dispose()
-    generator = null
+    releaseCapture()
     target?.dispose()
     target = scene.environment = null
   }
-  update.dispose = () => {
-    update.release()
-    cube.dispose()
-    for (const panel of room.children) panel.material.dispose()
-  }
+  update.dispose = update.release
   return update
 }

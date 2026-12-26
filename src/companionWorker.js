@@ -76,6 +76,7 @@ export function prepareCompanionGeometry(cache) {
   }
   return {
     get ready() { return !!packet },
+    get driverReady() { return !!driver },
     take() {
       if (companionTaken) return null
       companionTaken = true

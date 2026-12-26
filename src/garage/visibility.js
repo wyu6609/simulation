@@ -11,10 +11,8 @@ export function garageSight(vehicle, parked) {
   const bounds = parked.map(car=>new Box3().setFromObject(car))
   const detail = pearlOcclusion(vehicle)
   const eye = new Vector3()
-  let visible = true, crop = false
-  function update(camera,tier,constrained=false) {
-    // Exact closed-panel clipping is also safe for Low and pressured Auto Medium.
-    crop = tier <= 1 || (tier === 2 && constrained)
+  let visible = true
+  function update(camera) {
     camera.updateMatrixWorld()
     frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
     eye.copy(camera.position)
@@ -22,7 +20,9 @@ export function garageSight(vehicle, parked) {
   }
   function apply(panels) {
     vehicle.visible = visible
-    if (visible) detail.apply(eye,panels,crop ? frustum : null)
+    // This clips only offscreen or fully covered index ranges. It works
+    // on the original geometry as well as before a render-only LOD swap.
+    if (visible) detail.apply(eye,panels,frustum)
     for (let i=0;i<parked.length;i++) {
       parked[i].visible = frustum.intersectsBox(bounds[i]) && !behindColumn(eye,bounds[i])
     }
@@ -34,5 +34,5 @@ export function garageSight(vehicle, parked) {
     vehicle.visible = true
     for (let i=0;i<parked.length;i++) parked[i].visible = true
   }
-  return {update,apply,restore,get car(){return visible},get exhaust(){return frustum.intersectsBox(plume) && !behindColumn(eye,plume)}}
+  return {update,apply,restore,frustum,get car(){return visible},get exhaust(){return frustum.intersectsBox(plume) && !behindColumn(eye,plume)}}
 }

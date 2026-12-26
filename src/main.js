@@ -157,7 +157,7 @@ async function start() {
   // materials. Queue these links only after the initial tier is known.
   const primed = !directGarage && primeWaterfront(renderer,camera,outdoorScene)
   await effects.ready()
-  await loading.stage('Rendering the apartment', 94)
+  await loading.stage(touch && !directGarage ? 'Preparing the first walk' : 'Rendering the apartment', 94)
   const computer = createComputer(desk.screen, camera, view, sound, portfolio, player.phoneScreen)
   function releaseApartmentTargets() {
     // Drop private framebuffers before allocating B1. Keep the apartment
@@ -281,6 +281,7 @@ async function start() {
       {
         touch, primed:linked, deskOnly, prepareHead:player.prepareHead,
         companionReady:() => companionGeometry?.ready,
+        driverReady:() => companionGeometry?.driverReady,
         prepareFace:companion.prepareFace, prepareCompanion:companion.prepare,
       })
   }
@@ -419,14 +420,20 @@ async function start() {
     }
     computer.project(width, height, touch && (quality.tier === 0 || (low && quality.constrained)))
     const gpuTime = gpu?.stop()
-    stats?.end(now, gpuTime)
+    stats?.end(now, gpuTime, elapsed, paused)
     if (startupPending && !context.lost && !renderer.getContext().isContextLost()) {
       startupPending = false
       recovery.finish()
     }
   }
   draw(performance.now())
-  if (!context.lost && !garage.busy && !garage.active) loading.finish()
+  if (!context.lost && !garage.busy && !garage.active) {
+    // Compile the same glass material that will sample the first reflection.
+    // No camera capture or GPU mirror allocation is needed yet.
+    if (touch) mirror.prepareOutput(renderer)
+    warm.prime()
+    loading.finish()
+  }
   document.querySelector('#controls').hidden = false
   if (!document.hidden && !context.lost) renderer.setAnimationLoop(draw)
   window.addEventListener('pagehide', event => {

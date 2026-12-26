@@ -1,4 +1,5 @@
 import { mobileLighting } from './mobileRoom.js'
+import { registerTextures } from './disposeRooms.js'
 import * as THREE from 'three'
 import { fridge } from './refrigerator.js'
 import { hammocks } from './hammocks.js'
@@ -174,7 +175,9 @@ const roomLights = THREE.ShaderChunk.lights_fragment_begin.replace(
 )
 
 export function installBounce(scene) {
-  const atlas = bakeBounce(scene.getObjectByName('Apartment').userData.plan)
+  const structure = scene.getObjectByName('Apartment')
+  const atlas = bakeBounce(structure.userData.plan)
+  registerTextures(structure, atlas)
   const sunlight = new THREE.Color()
   const artificial = new THREE.Vector3()
   const slings = slingShadows(scene)

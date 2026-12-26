@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PerspectiveCamera } from 'three'
+import { PerspectiveCamera, RGFormat, RGBAFormat, UnsignedByteType } from 'three'
 import { roomEffects } from '../src/roomEffects.js'
 import { presets } from '../src/quality.js'
 
@@ -49,7 +49,12 @@ test('preparing High compiles once per tick with no extra draws or replacement o
   assert.equal(draws[0][1],half)
   assert.equal(draws.length,5)
   for(let i=0; i<5; i++) assert.equal(compiles[i][0],draws[i][0])
-  assert.ok(effects.bytes()>memory)
+  const edges = draws[2][1], weights = draws[3][1]
+  assert.equal(edges.texture.type,UnsignedByteType)
+  assert.equal(edges.texture.format,RGFormat)
+  assert.equal(weights.texture.format,RGBAFormat)
+  assert.equal(draws[3][0].uniforms.tDiffuse.value,edges.texture)
+  assert.equal(effects.bytes(),320*180*(12+4+2+4)+160*90*4)
   effects.configure(presets.medium)
   assert.equal(draw(),frame)
   assert.equal(draws.length,2)

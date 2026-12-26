@@ -46,7 +46,10 @@ function slidingDoor({ x, parked, jamb, width, length }) {
   let open = true, progress = 0, offset = 0
 
   function occupied(point, reach) {
-    if (Array.isArray(point)) return point.some(p => occupied(p, reach))
+    if (Array.isArray(point)) {
+      for (let i = 0; i < point.length; i++) if (occupied(point[i], reach)) return true
+      return false
+    }
     return point && Math.abs(point.x - x) < reach - 1e-8 &&
       point.z > low - reach && point.z < high + reach
   }
@@ -75,11 +78,11 @@ function slidingDoor({ x, parked, jamb, width, length }) {
 
   function nearby(player, cat) {
     const dx = x - player.x, dz = (parked + jamb) / 2 - player.z
+    if (Math.abs(dz) >= 0.69 || Math.abs(dx) >= 1.18 || player.pitch >= 0.95) return false
     const d = Math.hypot(dx, dz)
     // Keep Open within reach while looking down at Loki's paws.
-    const waiting = !open && occupied(cat, 0.46)
-    return Math.abs(dz) < 0.69 && d < 1.18 && player.pitch < 0.95 &&
-      (player.pitch > -0.95 || waiting) &&
+    return d < 1.18 &&
+      (player.pitch > -0.95 || (!open && occupied(cat, 0.46))) &&
       -(dx * Math.sin(player.yaw) + dz * Math.cos(player.yaw)) > 0.71 * d &&
       canToggle(player, cat)
   }

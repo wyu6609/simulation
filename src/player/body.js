@@ -235,29 +235,18 @@ export function createPlayerBody(scene, prepared) {
     if (!root.visible) return root
     const { player, walking, gait, transition, restMotion } = state
     const resting = restMotion?.spot ?? state.resting
-    const seated = restMotion?.progress ?? (resting ? 1 : 0)
-    const standing = !walking ? 0 : transition ? transition.rise : 1 - seated
     const yaw = camera.rotation.y
-    const turn = Math.atan2(sin(yaw), cos(yaw))
-    const swivel = smoothstep(Math.abs(turn), 0.38, 1.34)
-    const difference = resting ? resting.facing - turn : 0
-    const facing = resting ? turn + Math.atan2(sin(difference), cos(difference)) * seated :
-      lerp(deskSwivel(turn), turn, standing)
-    const retract = transition?.release ?? smoothstep(standing, 0, 0.3)
-    const reach = resting ? 0 : (1 - swivel) * (1 - retract)
-    const release = smoothstep(standing, 0.1, 1)
     const free = walking && !transition && !resting
     const dx = player.x - previous.x
     const dz = player.z - previous.y
-    const travel = free && wasWalking ? hypot(dx, dz) : 0
+    const travel = free && wasWalking && (dx || dz) ? hypot(dx, dz) : 0
     previous.set(player.x, player.z)
     wasWalking = free
-    const ease = 1 - Math.exp(-dt * 17)
     if (travel > 0.00001) {
-      const f = -(dx * sin(yaw) + dz * cos(yaw)) / travel
-      const s = (dx * cos(yaw) - dz * sin(yaw)) / travel
-      forward = lerp(forward, f, speed < 0.05 ? 1 : ease)
-      sideways = lerp(sideways, s, speed < 0.05 ? 1 : ease)
+      const ease = speed < 0.05 ? 1 : 1 - Math.exp(-dt * 17)
+      const sy = sin(yaw), cy = cos(yaw)
+      forward = lerp(forward, -(dx * sy + dz * cy) / travel, ease)
+      sideways = lerp(sideways, (dx * cy - dz * sy) / travel, ease)
     }
     speed = free ? gait.pace : 0
     if (speed < 0.001) speed = 0
@@ -274,12 +263,22 @@ export function createPlayerBody(scene, prepared) {
     const atDesk = !walking && !transition && !resting && !restMotion
     const reuseLegs = atDesk && deskLegs
     deskLegs = atDesk
+    const seated = restMotion?.progress ?? (resting ? 1 : 0)
+    const standing = !walking ? 0 : transition ? transition.rise : 1 - seated
+    const turn = Math.atan2(sin(yaw), cos(yaw))
+    const difference = resting ? resting.facing - turn : 0
+    const facing = resting ? turn + Math.atan2(sin(difference), cos(difference)) * seated :
+      lerp(deskSwivel(turn), turn, standing)
     const inBed = resting === restSpots.bed
     if (inBed && seated > 0) {
       recline(camera, time, facing, seated)
       return root
     }
 
+    const swivel = smoothstep(Math.abs(turn), 0.38, 1.34)
+    const retract = transition?.release ?? smoothstep(standing, 0, 0.3)
+    const reach = resting ? 0 : (1 - swivel) * (1 - retract)
+    const release = smoothstep(standing, 0.1, 1)
     const phase = (gait.steps / 2) % 1
     const height = lerp(resting?.height ?? 0.599, 0.902 - speed * (0.016 + 0.016 * cos(4 * PI * phase)), standing)
     const lean = transition?.lean ?? 0

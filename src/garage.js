@@ -72,7 +72,7 @@ export function createGarage(renderer, sound, loading, quality, releaseUpstairs)
     hit: ray => active ? level.hit(ray) : null,
     update: (camera,player,dt,low,constrained) => level.update(camera,player,dt,low,quality?.tier,constrained),
     draw(camera,avatar) {
-      level.draw(camera,avatar)
+      level.draw(camera,avatar,firstFrame)
       finishEntry()
     },
     get active() { return active },

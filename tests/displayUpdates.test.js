@@ -65,3 +65,25 @@ test('Safe Mode uses a shorter mask with the original desktop and hit-test trans
     assert.equal(panelProjection(screen,eye,mobile).mask,full.mask)
   }
 })
+
+test('cached mask coordinates match independent rim projections after each turn and quality change', () => {
+  const screen = new PlaneGeometry(.898, .374, 48)
+  const p = screen.attributes.position
+  for (let i = 0; i < p.count; i++) p.setZ(i, 1.8 * (1 - Math.cos(p.getX(i) / 1.8)))
+  // The bottom edge may differ. Reuse labels only on matching columns.
+  p.setXYZ(49 + 40, .28, -.18, .036)
+  let cache
+  for (const compact of [false, true, false]) for (const yaw of [-1, 0, .45, 1.1]) {
+    const eye = new Vector3(.19 * Math.sin(yaw), .115, .88 - .19 * Math.cos(yaw))
+    cache = panelProjection(screen, eye, cache, compact)
+    const { x, y } = cache
+    const left = Math.min(...x), top = Math.max(...y)
+    const w = Math.max(...x) - left, h = top - Math.min(...y)
+    const edge = []
+    for (let i = 0; i < p.count; i++) {
+      if (compact && i % 49 % 4) continue
+      edge.push((((x[i] - left) / w) * 100).toFixed(4) + '% ' + (((top - y[i]) / h) * 100).toFixed(4) + '%')
+    }
+    assert.equal(cache.mask, 'polygon(' + edge.join(',') + ')')
+  }
+})

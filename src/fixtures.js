@@ -29,6 +29,8 @@ export function createFixtures() {
     const action = (verb) => ({ id: 'lamp', name, label: verb + ' ' + label })
     switches.set(name, { name, sphere, on: true, offAction: action('Turn off'), onAction: action('Turn on'), parts: [] })
   }
+  // The target list is fixed. Iterate the same live switch records on every walk.
+  const targets = [...switches.values()]
   const isOn = name => switches.get(name).on
   function bind(name, attribute, changes) {
     const offsets = new Uint32Array(changes.length / 4)
@@ -59,7 +61,8 @@ export function createFixtures() {
   }
   function nearby(player, ray) {
     const { x, y, z, yaw, pitch } = player
-    for (const light of switches.values()) {
+    for (let i = 0; i < targets.length; i++) {
+      const light = targets[i]
       const { name, sphere } = light
       if (!reachable(name, x, z)) continue
       const p = sphere.center

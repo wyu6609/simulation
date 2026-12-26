@@ -1,5 +1,69 @@
 # Walking and first-use performance
 
+## Mobile apartment startup and the first walk
+
+Holding the joystick pauses the idle queue. On Low, turning away from the refrigerator exposes the bathroom reflection before the player reaches the hall. That reflection needs its own linear shader programs for the room, refrigerator, characters and fixtures. Compiling those programs on the first visible frame stalled the turn. The loading overlay now covers the initial submissions after the room lights are ready. Safe Mode shares its display shaders with the mirrors. Medium and High reuse their linear shaders. Real mirror captures still wait for a visible surface. Character geometry joins the batch only when the worker or cache has already delivered it.
+
+Chrome with a 390 by 844 touch viewport and 6x CPU slowdown ran the same joystick route using the local profiler. The comparison isolates the apartment startup change from the earlier B1 and seat optimizations. Weather and the portfolio are controlled. The graphics processor is still the desktop GPU, so the results cannot predict frame rates on a particular phone.
+
+| Low first walk | Before | After |
+| --- | ---: | ---: |
+| Average FPS | 54.08 | 59.64 |
+| Longest frame interval | 386.0 ms | 56.3 ms |
+| Turn away from fridge, longest interval | 386.0 ms | 37.1 ms |
+| Hallway, longest interval | 373.2 ms | 25.5 ms |
+| Intervals of at least 50 ms | 11 | 1 |
+| New shader programs during the route | 34 | 0 |
+| Second lap FPS | 59.73 | 59.87 |
+
+Safe Mode was already near 60 FPS on this walk. A separate startup probe measured the preparation step at 27 to 465 ms on Low and 23 to 223 ms on Safe Mode, before and after respectively. Total startup time varied across runs. Compiling sooner increases the initial shader count and leaves less work for the first walk. The earlier unthrottled numbers below describe the changes before this final startup pass.
+
+Run this test in a fresh PowerShell session. Use `ultra-low` to test Safe Mode.
+
+```powershell
+$env:PROFILE_DEVICE='phone'
+$env:PROFILE_GPU='1'
+$env:PROFILE_CPU='6'
+$env:PROFILE_QUALITY='low'
+$env:PROFILE_REALTIME='1'
+node scripts/profile.mjs
+```
+
+## B1 mirror preparation and desk rendering
+
+The biggest first-visit stall was the first side view of Pearl. The baseline linked 17 programs on that view and none on the repeat. The controlled route made no new network requests during either pass. B1 now submits the car, instanced wheel and reflected material programs just after the first aisle draw under the loading overlay. The mirrors still allocate their real targets and capture the actual door pose only when needed. B1 stays out of the apartment's initial download.
+
+The apartment prepares first-turn materials under its own overlay. Small idle jobs stage geometry and static maps and pause during input. The seated mobile camera reuses the desk's occlusion indices at all tiers. Walking, reflections, shadow bakes and interaction targets keep their original geometry. The High anti-aliasing pass stores two edge channels, saving two bytes per pixel. The overlay now includes shader-only texture references in the memory estimate.
+
+Local comparison against `0fed97a` used Chrome with the desktop GPU, a 390 by 844 touch viewport and controlled weather and portfolio responses. Actual handset performance remains unmeasured. The first-use profiler waits 1.1 seconds after setup, then submits five frames per view on two identical passes. Peak submission time includes driver stalls and excludes display latency. It measures a different quantity from an on-screen frame interval.
+
+| Workload | Baseline | Updated |
+| --- | ---: | ---: |
+| High B1 time to first draw and setup, median of three runs | 4.13 s | 4.31 s |
+| High first car side, median peak submission | 1,004 ms | 30 ms |
+| Safe first hood view, two runs each | 79 to 83 ms | 23 to 24 ms |
+| Safe first side view, two runs each | 897 to 901 ms | 32 to 44 ms |
+| High first apartment pass, geometry buffer uploads | 1,802 KiB | 1,121 KiB |
+| High first lounge view, peak submission | 37 ms | 24 ms |
+| High seated desk, draws and triangles | 48 and 44,637 | 42 and 22,843 |
+| High liftgate, draws | 167 | 145 |
+| High post-processing at 488 by 1,055 | 12.28 MiB | 11.29 MiB |
+
+The Low joystick walk ran at 59.54 and 59.56 FPS on the first lap and 60 FPS on both repeats. The first vanity view still peaked near 90 ms on High. The first close Safe view still uploads around 7.5 MiB of buffers, keeping that allocation optional for visitors who never approach the car. Individual repeat-view timings varied. Avoid interpreting a single sample as a general FPS gain.
+
+To reproduce from the project root in PowerShell, use a fresh process for each profile type. Pass a second checkout path to the same profiler for the baseline. Set `PROFILE_GARAGE` to `0` for the apartment and use `ultra-low` for Safe Mode.
+
+```powershell
+$env:PROFILE_DEVICE='phone'
+$env:PROFILE_GPU='1'
+$env:PROFILE_QUALITY='high'
+$env:PROFILE_FIRST_USE='1'
+$env:PROFILE_GARAGE='1'
+node scripts/profile.mjs
+```
+
+For a live check, open `?quality=high&debug=performance`, stand up, go to B1 and walk from the hood around to the side twice. Compare the shader count and active peaks. The panel retains the latest 212 active samples and omits deliberate idle and reading intervals. Return to the desk and repeat to check that resource counts settle.
+
 ## Phase 51: Paint repeat-visit portrait wallpaper off the main thread
 
 The deterministic sky, clouds and meadow painter lives in a shared module. Eligible touch Auto/Low/Safe repeat visits may run that same painter in a small module worker using OffscreenCanvas, transfer five ImageBitmaps, copy them to the original CanvasTexture backing canvases and close every bitmap. The first real portrait draw records eligibility in localStorage. The first visit, direct B1, manual Medium/High, unavailable/denied storage, unavailable OffscreenCanvas, blocked worker, or a worker not finished when the portrait first draws keeps the original local painter. Never await the worker at the render boundary; terminate a late worker and expire unused ready results after five seconds. Clock, icon, parallax, shader and monitor interactions are unchanged.

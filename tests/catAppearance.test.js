@@ -17,6 +17,33 @@ function coatAt(mesh, bone, x, y, z) {
 }
 const lightness = color => (color.r + color.g + color.b) / 3
 
+test('resting paw contacts survive petting, pickup and a completed return blend', () => {
+  const { cats } = createCats(new THREE.Scene())
+  for (const cat of cats.slice(0, 2)) {
+    const { bones } = cat.root.getObjectByProperty('isSkinnedMesh', true).skeleton
+    const paws = () => bones.slice(6, 18).map(bone => {
+      bone.updateMatrix()
+      return bone.matrix.clone()
+    })
+    const resting = paws()
+    const atRest = () => paws().every((matrix,i) => matrix.equals(resting[i]))
+    const eye = cat.root.position.clone().add(new THREE.Vector3(0, 0, 1))
+    cat.pet()
+    cat.update(.3, .3, eye)
+    assert.ok(atRest())
+    assert.ok(cat.carry())
+    cat.update(.8, .5, eye)
+    assert.ok(!atRest())
+    assert.ok(cat.release(() => ({ done: true })))
+    cat.update(.9, .1, eye)
+    assert.ok(!atRest())
+    cat.update(1.3, .4, eye)
+    assert.ok(atRest())
+    cat.update(1.4, .1, eye)
+    assert.ok(atRest())
+  }
+})
+
 test('reference coats preserve each cat’s individual blaze, body, and sock pattern', () => {
   const { cats } = createCats(new THREE.Scene())
   for (const cat of cats) {

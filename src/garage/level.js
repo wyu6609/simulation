@@ -1,4 +1,5 @@
 import { garageSight } from './visibility.js'
+import { wheelBatches } from './wheelBatches.js'
 import { makeAirMax } from '../player/airMax.js'
 import { disposeRooms } from '../disposeRooms.js'
 import { halfCanvas } from '../textureBudget.js'
@@ -247,7 +248,8 @@ async function buildCachedLevel(renderer,sound,stage,low,tier,cacheRead,startCac
   vehicle.name = preset.name
   vehicle.rotation.y = turn
   vehicle.position.z = centerZ
-  vehicle.add(body,makeWheels())
+  const wheels = makeWheels()
+  vehicle.add(body,wheels)
   scene.add(vehicle)
   const pose = rig(body)
   const assembly = createPanels()
@@ -272,6 +274,7 @@ async function buildCachedLevel(renderer,sound,stage,low,tier,cacheRead,startCac
     if(cache?.save && validGarageLodRecord(entries))cache.save(entries)
   }
   const sight = garageSight(vehicle,neighbors.parked)
+  const wheelDraws = wheelBatches(scene,wheels)
   const blockers = [...room.obstacles.filter(o=>o.d>.55),...neighbors.obstacles]
   const picker = panelPicker(vehicle,assembly,blockers,()=>{
     moving = true
@@ -323,12 +326,12 @@ async function buildCachedLevel(renderer,sound,stage,low,tier,cacheRead,startCac
       stops(assembly.positions,player)
       camera.position.x = player.x
     }
-    sight.update(camera,tier,constrained)
+    sight.update(camera)
     if ((sight.car && detail(player,low,tier,constrained)) || moved) picker.refresh()
     const angle = Math.atan2(player.x,player.z-centerZ)
     ignition.update(dt,angle,renderer.domElement.height,sight.car,sight.exhaust && !(constrained && low))
   }
-  function draw(camera,avatar) {
+  function draw(camera,avatar,firstFrame) {
     beginTransforms()
     // Neutral at .93 is the stock paint calibration. Restore all renderer
     // settings on exit from the pass, even if a mirror capture fails.
@@ -350,12 +353,28 @@ async function buildCachedLevel(renderer,sound,stage,low,tier,cacheRead,startCac
       } finally {
         avatar.visible = visible
       }
-      sight.apply(assembly.positions)
-      if (reducedGeometry && sight.car) renderLod.apply(assembly.positions)
-      renderer.render(scene,camera)
+      try {
+        sight.apply(assembly.positions)
+        if (reducedGeometry && sight.car) renderLod.apply(assembly.positions)
+        if (sight.car) wheelDraws.apply(sight.frustum)
+        renderer.render(scene,camera)
+      } finally {
+        wheelDraws.restore()
+        renderLod.restore()
+        sight.restore()
+      }
+      // Submit links after drawing the aisle, before the overlay fades.
+      // Never block on GL completion or capture a distant view in a mirror.
+      if (firstFrame && !renderer.getContext().isContextLost()) {
+        avatar.visible = false
+        try {
+          mirrors.prime()
+          wheelDraws.prime(renderer,camera,vehicle)
+        } finally {
+          avatar.visible = visible
+        }
+      }
     } finally {
-      renderLod.restore()
-      sight.restore()
       renderer.setRenderTarget(null)
       renderer.toneMapping = tone
       renderer.toneMappingExposure = exposure

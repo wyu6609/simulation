@@ -6,8 +6,8 @@ import { createCats } from '../src/cats.js'
 import { createFloor } from '../src/floor.js'
 import { fleeceMaterial } from '../src/player/driverFleece.js'
 import { prepareTransforms } from '../src/sceneTransforms.js'
-import { timer, resources } from '../src/performance.js'
-import { registerVariants } from '../src/disposeRooms.js'
+import { timer, resources, performancePanel } from '../src/performance.js'
+import { registerVariants, registerTextures, retainedGeometries } from '../src/disposeRooms.js'
 
 test('pure rain and snow submit only their own particles and retain crossfade seeds', () => {
   for (const compact of [true, false]) {
@@ -136,6 +136,69 @@ test('diagnostics count shared buffers once, including hidden objects', () => {
   scene.add(mesh, clone)
   const geometry = [g.index, ...Object.values(g.attributes)].reduce((s, a) => s + a.array.byteLength, 0)
   assert.deepEqual(resources([scene]), { geometry, textures: 8, visible: 1, hidden: 1 })
+})
+
+test('diagnostics scan shared geometry once and count retained shader maps across rooms', () => {
+  const scene = new T.Scene(), garage = new T.Scene(), hidden = new T.Group()
+  const g = new T.PlaneGeometry(), first = new T.Mesh(g), second = first.clone()
+  const map = new T.DataTexture(new Uint8Array(8),4,2,T.RedFormat)
+  const shaderOnly = map.clone()
+  first.material.map = map
+  hidden.visible = false
+  scene.add(hidden)
+  hidden.add(first)
+  garage.add(second)
+  registerTextures(hidden,shaderOnly)
+  registerTextures(second,map,shaderOnly)
+  assert.equal(retainedGeometries(first),retainedGeometries(second))
+  const attributes = g.attributes
+  let scans = 0
+  Object.defineProperty(g,'attributes',{get(){scans++; return attributes}})
+  const result = resources([scene],garage)
+  assert.equal(scans,1)
+  assert.equal(result.textures,16)
+  assert.equal(result.visible,1)
+  assert.equal(result.hidden,1)
+})
+
+test('the overlay reports active spikes and programs without counting reader, idle or hidden intervals', t => {
+  const label = {}
+  globalThis.document = {
+    createElement:()=>({style:{},setAttribute(){},append(){},remove(){},getContext:()=>({clearRect(){},fillRect(){}})}),
+    createTextNode:()=>label, getElementById:()=>({append(){}}),
+  }
+  t.after(()=>{delete globalThis.document})
+  const info = {autoReset:true,render:{calls:6,triangles:100},programs:[{},{}],reset(){}}
+  const renderer = {info,domElement:{width:320,height:180,clientWidth:320}}
+  const frames = {idle:false}
+  const panel = performancePanel(renderer,[],{quality:1},frames,{bytes:()=>0},null,{tier:1,value:'low'},{p95:16})
+  let now = 0
+  function draw(ms,paused=false) {
+    panel.begin()
+    panel.end(now+=ms,undefined,ms/1000,paused)
+  }
+  draw(0)
+  draw(50)
+  draw(80)
+  draw(640)
+  assert.match(label.data,/Active peak 640.0 ms  >50 ms 2\/3/)
+  assert.match(label.data,/Shader programs 2/)
+  for (const idle of [true,false]) {
+    frames.idle = idle
+    for (let i=0;i<10;i++) draw(70,true)
+    assert.match(label.data,idle ? /Idle/ : /Reading/)
+    assert.match(label.data,/>50 ms 2\/3/)
+  }
+  now += 20000
+  draw(0)
+  for (let i=0;i<25;i++) draw(20)
+  assert.match(label.data,/50 FPS/)
+  assert.match(label.data,/Active peak 640.0 ms  >50 ms 2\/28/)
+  // After one graph-width of active samples the spike expires.
+  for (let i=0;i<200;i++) draw(20)
+  assert.match(label.data,/Active peak 20.0 ms  >50 ms 0\/212/)
+  panel.dispose()
+  assert.equal(info.autoReset,true)
 })
 
 test('diagnostics include inactive index variants once and remove released variants', () => {

@@ -58,7 +58,8 @@ export function pearlOcclusion(vehicle) {
   vehicle.updateMatrixWorld(true)
   vehicle.traverse(mesh=>{
     if (!mesh.isMesh || mesh.isSkinnedMesh || mesh.material.isShaderMaterial ||
-        mesh.geometry.morphAttributes.position || mesh.userData.liftgateStrut) return
+        mesh.geometry.morphAttributes.position || mesh.userData.liftgateStrut ||
+        mesh.parent.name==='Gear selector') return
     const g=mesh.geometry
     if (!g.boundingBox) g.computeBoundingBox()
     // Parked hybrid motion is sub-centimetre. Pad the rest pose rather

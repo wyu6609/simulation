@@ -3,10 +3,23 @@ import test from 'node:test'
 import * as THREE from 'three'
 import { disposeRooms } from '../src/disposeRooms.js'
 import { createCats } from '../src/cats.js'
+import { coatMap } from '../src/catFur.js'
 
 const pets = () => createCats(new THREE.Scene(), () => 0.8).cats
 const rig = cat => cat.root.getObjectByProperty('isSkinnedMesh', true)
 const eye = (cat, metres) => cat.root.position.clone().add(new THREE.Vector3(0, 0, metres))
+
+test('the shared coat map is released once for both baked and cached rigs', t => {
+  const release = t.mock.method(coatMap, 'dispose').mock
+  let data
+  for (let pass=1;pass<=2;pass++) {
+    const scene = new THREE.Scene()
+    createCats(scene,()=>.8,undefined,undefined,{data,save(next){data=next}})
+    assert.ok(data)
+    disposeRooms(scene)
+    assert.equal(release.callCount(),pass)
+  }
+})
 
 test('distant cats draw fewer triangles using the same coats, bones and stripe rows', () => {
   const buffers = new Set()

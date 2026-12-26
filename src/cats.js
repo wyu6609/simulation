@@ -5,7 +5,8 @@ import { islandCat, islandSeat, typingActivity } from './island.js'
 import { createRoamer } from './roaming.js'
 import { appendCatRanges, installCatPicking } from './catPicking.js'
 import { catDetail, catIndices } from './catLod.js'
-import { furCards, shadeFur } from './catFur.js'
+import { coatMap, furCards, shadeFur } from './catFur.js'
+import { registerTextures } from './disposeRooms.js'
 
 const { sin, cos, PI } = Math
 const { lerp, smoothstep, clamp } = THREE.MathUtils
@@ -211,6 +212,7 @@ function bindRig(parent, material, attributes, { bones }, data) {
   geo.setAttribute('normal', new THREE.BufferAttribute(normals,3,true))
   material.userData.furStart = furStart
   const mesh = new THREE.SkinnedMesh(geo, material)
+  registerTextures(mesh, coatMap)
   for (const bone of bones) if (!bone.parent) mesh.add(bone)
   mesh.bind(new THREE.Skeleton(bones))
   mesh.scale.setScalar(0.01)
@@ -427,6 +429,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     reservation = position
   }
   const idle = { walk: 0, sit: onIsland ? 1 : 0, phase: 0 }
+  let idleLegs = false
   const landing = { walk: 1, sit: 0, phase: 0, planted: true, leap: 0, bend: 0 }
   let impact = 0
   let held = false, lowering = false, carriedTime = 0, returning = null, blend = null, grounded = true
@@ -447,6 +450,7 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
   function carry() {
     if (held || returning || !grounded) return false
     finishPose()
+    idleLegs = false
     setDetail()
     held = true
     carriedTime = 0
@@ -651,8 +655,13 @@ function makeCat(id, material, contact, random, pocket, bedroomPocket, reserve, 
     torso.position.y = lerp(9.1 + 8.65 * walk + 4.86 * sit + bob - bend * 2.2, 13.74, stretch) + 0.19 * breath
     torso.rotation.set(lerp(-0.49 * sit + bend * 0.055, 0.405, stretch), 0, bellyUp ? PI - 0.15 : 0)
     torso.scale.y = 1 + 0.018 * breath
+    // The hammock watcher and island sitter have fixed paw contacts. A
+    // carry or return blend writes these bones, so solve again on landing.
+    const fixed = pose === idle && !bellyUp && !blend
     if (bellyUp) sleepingPaws(legs, breath, time, love)
-    else poseLegs(legs, walk, sit, phase, watching, leap, scurry, bend, stretch, pose.planted)
+    else if (!fixed || !idleLegs)
+      poseLegs(legs, walk, sit, phase, watching, leap, scurry, bend, stretch, pose.planted)
+    idleLegs = fixed
     if (scratch) {
       scratchPaws(legs, scratch, scratchReach / (0.01 * size), scratchTime)
       torso.rotation.z = -0.03 * scratch * sin(scratchTime * 4 * PI)

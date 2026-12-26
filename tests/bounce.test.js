@@ -6,6 +6,7 @@ import { createInterior } from '../src/interior.js'
 import { lightApartment } from '../src/lighting.js'
 import { hammocks } from '../src/hammocks.js'
 import { islandSeat } from '../src/island.js'
+import { disposeRooms } from '../src/disposeRooms.js'
 
 function apartment() {
   const scene = new THREE.Scene(), fixtures = createFixtures()
@@ -59,6 +60,17 @@ test('the four diffuse fields share one lightmap and independently respond to we
   assert.equal(bouncePower.value.y,0)
   assert.ok(bounceSky.value.r<sun*.1)
   assert.equal(bounceMap.value.version,version)
+})
+
+test('shader-only maps retire once across shared surfaces and remain releasable after context restoration', t => {
+  const { scene, uniforms } = apartment()
+  const { bounceMap, roomLight } = uniforms('Walnut floor')
+  const { fibres } = uniforms('Kitchen')
+  const releases = [bounceMap, roomLight, fibres].map(({value})=>t.mock.method(value,'dispose').mock)
+  for (let pass = 1; pass <= 2; pass++) {
+    disposeRooms(scene)
+    for (const release of releases) assert.equal(release.callCount(),pass)
+  }
 })
 
 test('stool contact stays local, cabinet reveals and refrigerator edges receive occlusion', () => {

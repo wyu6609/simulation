@@ -36,7 +36,7 @@ function furTexture() {
   return tex
 }
 
-const coatMap = furTexture()
+export const coatMap = furTexture()
 
 export function shadeFur(shader, start) {
   if (!shader.fragmentShader) return

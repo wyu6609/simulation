@@ -52,9 +52,9 @@ export function panelProjection(geometry, eye, cache, compact = false) {
   const result = cache ?? {
     width: WIDTH, height: HEIGHT, matrix: new THREE.Matrix4(),
     x: new Float64Array(positions.count), y: new Float64Array(positions.count),
-    edge: new Array(positions.count),
+    edge: new Array(positions.count), yLabel: new Array(positions.count),
   }
-  const { x, y, edge } = result
+  const { x, y, edge, yLabel } = result
   let left = Infinity, right = -Infinity, top = -Infinity, bottom = Infinity
   for (let i = 0; i < positions.count; i++) {
     const j = i < row ? i : row * 3 - i - 1
@@ -70,10 +70,19 @@ export function panelProjection(geometry, eye, cache, compact = false) {
   // The mobile mask can follow the same glass with twelve chords per
   // edge. Keep every vertex for the fit and hit-test transform.
   const stride = compact && row === 49 ? 4 : 1
-  let count = 0
-  for (let i = 0; i < positions.count; i++) {
-    if (i % row % stride) continue
-    edge[count++] = (((x[i] - left) / w) * 100).toFixed(4) + '% ' + (((top - y[i]) / h) * 100).toFixed(4) + '%'
+  const count = 2 * Math.ceil(row / stride)
+  // On this cylindrical panel the rims share X and mirrored columns
+  // share Y. Reuse decimal strings only for exact matches, even when a
+  // future panel has asymmetric curvature. The lower rim winds backwards.
+  for (let i = 0, k = 0; i < row; i += stride, k++) {
+    const j = positions.count - 1 - i
+    const upper = row - 1 - i, lower = row + i
+    const xTop = (((x[i] - left) / w) * 100).toFixed(4) + '% '
+    const xBottom = x[j] === x[i] ? xTop : (((x[j] - left) / w) * 100).toFixed(4) + '% '
+    yLabel[i] = i > upper && y[i] === y[upper] ? yLabel[upper] : (((top - y[i]) / h) * 100).toFixed(4) + '%'
+    yLabel[j] = j < lower && y[j] === y[lower] ? yLabel[lower] : (((top - y[j]) / h) * 100).toFixed(4) + '%'
+    edge[k] = xTop + yLabel[i]
+    edge[count-1-k] = xBottom + yLabel[j]
   }
   edge.length = count
   result.compact = compact

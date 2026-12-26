@@ -1,6 +1,9 @@
 // Only injected by the development profiler. Leave the production RAF,
 // clock, governor and input handlers in control of the entire walk.
 export function instrumentWalk(code, gpu) {
+  // Keep the same route usable against pre-panel revisions as well.
+  const endFrame = code.includes('stats?.end(now, gpuTime, elapsed, paused)')
+    ? 'stats?.end(now, gpuTime, elapsed, paused)' : 'stats?.end(now, gpuTime)'
   return code
     .replace('renderer.setAnimationLoop(draw)', `
       // Reuse the application's sampler, without drawing a debug panel.
@@ -12,8 +15,8 @@ export function instrumentWalk(code, gpu) {
       const cpuStart = performance.now()
       renderer.info.reset()
       stats?.begin()`)
-    .replace('stats?.end(now, gpuTime)', `
-      stats?.end(now, gpuTime)
+    .replace(endFrame, `
+      ${endFrame}
       const end = performance.now()
       window.measure?.onFrame?.(end,end-cpuStart,gpuMs,
         resolution.quality,budget.constrained,quality.tier)`)

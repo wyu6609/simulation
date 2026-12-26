@@ -86,18 +86,20 @@ export function createApartmentFrame({
     time = seconds
     const low = quality.tier <= 1
     const balanced = touch && quality.tier === 2
-    const atDesk = touch && low && !game.state.walking && !game.state.inspectingPC
-    const paceDesk = atDesk && (quality.tier === 0 || quality.constrained)
+    // Exact seat occlusion works at every mobile resolution. Keep the
+    // distant panorama and reduced pose rates specific to the lower tiers.
+    const atDesk = touch && !game.state.walking && !game.state.inspectingPC
+    const seatedWindow = atDesk && low
+    const paceDesk = seatedWindow && (quality.tier === 0 || quality.constrained)
     const deskGaze = paceDesk ? gaze.set(0,0,-1).applyQuaternion(camera.quaternion) : null
-    if (!atDesk) sweep.reset()
-    const sweeping = atDesk && sweep.update(camera.quaternion, time, .18) && paceDesk
+    if (!seatedWindow) sweep.reset()
+    const sweeping = seatedWindow && sweep.update(camera.quaternion, time, .18) && paceDesk
     pets.update(time, dt, camera.position, low, balanced, deskGaze, sweeping)
     exterior.userData.atDesk = paceDesk
-    const seatedWindow = atDesk
-    scene.userData.seatedWindow = seatedWindow
+    scene.userData.seatedWindow = atDesk
     if (exterior.userData.seatedWindow && !seatedWindow) renderWindow.releaseSeat()
     exterior.userData.seatedWindow = seatedWindow
-    deferShore = atDesk
+    deferShore = seatedWindow
     const frustum = visibility.apply(camera, renderer.shadowMap.needsUpdate, false, deferShore)
     updateNetwork(time)
     desk.update(time, quality.tier===0)

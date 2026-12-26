@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Group, Scene, Mesh, BoxGeometry, SRGBColorSpace } from 'three'
+import { Group, Scene, Mesh, BoxGeometry, SRGBColorSpace, Texture, WebGLRenderTarget } from 'three'
 import { prepareWalk, primeWaterfront } from '../src/prepareWalk.js'
+import { registerTextures } from '../src/disposeRooms.js'
 
 function fixture(tier, options, parallel = false) {
   const room = new Scene(), river = new Scene(), hudson = new Group()
@@ -80,6 +81,114 @@ test('idle preparation pauses for input and B1, restores the live target and run
   warm.schedule()
   warm.dispose()
   assert.equal(requests.size, 0)
+})
+
+test('first turn links under cover, then uploads shared static textures once when idle',t=>{
+  let next
+  t.mock.method(globalThis,'setTimeout',fn=>{next=fn;return fn})
+  const {room,warm,calls,renderer,setReady}=fixture(3,{primed:true})
+  const root=new Group()
+  root.name='Lounge'
+  room.add(root)
+  const map=new Texture({width:4,height:4}), normal=map.clone()
+  const mirror=new WebGLRenderTarget(8,8)
+  map.needsUpdate=normal.needsUpdate=mirror.texture.needsUpdate=true
+  registerTextures(root,map,normal,mirror.texture)
+  root.material=[{map,normalMap:normal},{map:mirror.texture}]
+  const uploads=[]
+  renderer.initTexture=t=>uploads.push(t)
+  setReady(false)
+  warm.prime()
+  assert.deepEqual(calls,[])
+  setReady(true)
+  warm.prime()
+  assert.equal(renderer.getRenderTarget(),null)
+  assert.deepEqual(calls,[['Lounge',true]])
+  assert.equal(uploads.length,0)
+  warm.schedule()
+  while(next) {
+    const job=next
+    next=null
+    job({timeRemaining:()=>0})
+  }
+  assert.deepEqual(uploads,[map,normal])
+  mirror.dispose()
+})
+
+test('mobile loading primes both eyes before joystick input without changing the scene', t=>{
+  let next
+  t.mock.method(globalThis,'setTimeout',fn=>{next=fn;return fn})
+  for (const tier of [0,1,2,3]) {
+    const {room,warm,calls,renderer,setReady}=fixture(tier,{
+      touch:true,primed:true,companionReady:()=>true,driverReady:()=>true,
+      prepareCompanion(){ if (!room.getObjectByName('Companion')) add(room,'Companion') },
+      prepareHead(){ if (!room.getObjectByName('Player head')) add(player,'Player head') },
+    })
+    function add(parent,name) {
+      const node=new Group()
+      node.name=name
+      node.visible=false
+      parent.add(node)
+      return node
+    }
+    const apartment=add(room,'Apartment'), player=add(room,'Player')
+    const kitchen=add(apartment,'Kitchen')
+    add(room,'Shoe closet')
+    add(room,'Laundry closet')
+    renderer.outputColorSpace=SRGBColorSpace
+    renderer.compile=(list,eye,lights)=>{
+      assert.equal(lights,room)
+      const names=[]
+      list.traverse(node=>names.push(node.name))
+      for (const name of ['Kitchen','Player head','Companion','Refrigerator','Vanity mirror','Shoe closet'])
+        assert.equal(names.filter(n=>n===name).length,1,name)
+      if (!renderer.getRenderTarget()) assert.ok(names.includes('Laundry closet'))
+      calls.push(renderer.getRenderTarget() ? 'linear' : 'display')
+    }
+    warm.prime()
+    warm.prime()
+    setReady(false)
+    warm.schedule()
+    assert.equal(next,undefined)
+    const expected=['stock',...(tier===0 ? ['display'] : tier===1 ? ['display','linear'] : ['linear'])]
+    assert.deepEqual(calls,expected)
+    assert.equal(kitchen.parent,apartment)
+    assert.equal(player.parent,room)
+    assert.equal(player.visible,false)
+    assert.equal(renderer.getRenderTarget(),null)
+    setReady(true)
+    warm.schedule()
+    while (next) {
+      const run=next
+      next=undefined
+      run({timeRemaining:()=>0})
+    }
+    assert.deepEqual(calls,expected)
+  }
+})
+
+test('an unavailable character packet stays lazy and a failed link leaves the active target intact',()=>{
+  const {room,warm,renderer}=fixture(1,{
+    touch:true,companionReady:()=>false,driverReady:()=>false,
+    prepareCompanion(){assert.fail('forced kitchen sculpt')},
+    prepareHead(){assert.fail('forced head sculpt')},
+  })
+  const previous={}
+  renderer.setRenderTarget(previous)
+  const hidden=room.getObjectByName('Vanity mirror')
+  let released=false
+  renderer.compile=()=>{
+    const target=renderer.getRenderTarget()
+    if (target===previous) return
+    target.addEventListener('dispose',()=>{ released=true })
+    throw Error('link interrupted')
+  }
+  assert.throws(()=>warm.prime(),/link interrupted/)
+  assert.equal(renderer.getRenderTarget(),previous)
+  assert.equal(hidden.visible,false)
+  assert.equal(hidden.parent,room)
+  warm.dispose()
+  assert.ok(released)
 })
 
 test('waterfront link overlaps construction only on parallel drivers and restores the target on error',()=>{

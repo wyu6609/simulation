@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { installBounce } from './bounce.js'
+import { registerTextures } from './disposeRooms.js'
 import { bed, bedside } from './bedroomLayout.js'
 
 export function lightApartment(scene, renderer, compact, fixtures) {
@@ -129,6 +130,7 @@ function bakeRoomLight({ walls, mounts }) {
 // without tinting glass, emissive lights or the grain's specular highlights.
 function installRoomLight(structure, floor) {
   const field = bakeRoomLight(structure.userData.plan)
+  registerTextures(structure, field)
   const lamps = new THREE.Vector3(1, 1, 1)
   // Unfinished props can share the builder's plain material. Keep their
   // lighting separate from the walls even when they sit flush against one.

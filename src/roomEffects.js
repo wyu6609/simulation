@@ -146,6 +146,9 @@ export function roomEffects(renderer, touch = false) {
         rt.texture.type = THREE.UnsignedByteType
         rt.depthBuffer = false
       }
+      // The weights pass samples only horizontal and vertical edges (.rg).
+      // Keep all four blend weights, but skip the two unused edge channels.
+      smaa._edgesRT.texture.format = THREE.RGFormat
       smaa.renderToScreen = true
       next.ldr = new THREE.WebGLRenderTarget(1,1,{depthBuffer:false})
     }, () => {
@@ -246,7 +249,8 @@ export function roomEffects(renderer, touch = false) {
   }
   function bytes() {
     if (!target) return 0
-    return target.width*target.height*(12+(preset.smaa && high?.smaa ? 12 : 0)) + effects.width*effects.height*4
+    // HDR + depth plus optional LDR (4), RG edges (2) and RGBA weights (4).
+    return target.width*target.height*(12+(preset.smaa && high?.smaa ? 10 : 0)) + effects.width*effects.height*4
   }
   return {configure,draw,bytes,prepareHigh,dispose() { suspended = true; release() },ready:()=>high?.ready,get level(){return preset}}
 }
