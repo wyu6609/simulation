@@ -1,5 +1,13 @@
 # Walking and first-use performance
 
+## Phase 32: less CPU allocation during RAV4 preparation
+
+Reuse one coordinate triple during synchronous surface baking. Skip identity deformation for the central cabin and untouched nonpaint loops, and assign packed color bytes directly. The original topology, shape formulas, normals, textures, paint and panel articulation remain unchanged. The importer reapplies these changes and the previously shipped mirror capture budget and target LOD.
+
+Two alternating paired Node 24.24.0 benchmarks (two warmups, seven measured Low vehicle-body builds per checkout, GC outside timing) gave median 471.52 → 453.11 ms (3.9% lower), then 502.26 → 478.47 ms (4.7% lower) with reversed order. All 14 paired candidate measurements were faster. The Windows Node 22.23.5 revalidation independently gave 332.92 → 319.85 ms (3.9% lower median). Do not compare absolute times across platforms. SHA-256 hashes of mesh attributes, indices, metadata and poses matched the previous Low and full-detail body, both closed and with panels open, on both platforms. Low retains 206 meshes, 489,639 vertices and 459,152 triangles before render LOD. This measures CPU body preparation, not total B1 load or real-device FPS.
+
+Repeat: `node --expose-gc scripts/pearlSurfaceProfile.mjs /path/to/earlier/checkout`. The pinned Pearl source revision afc98a1ac2d6388fe8bbbede7240026dcc99cf29 was reimported on Windows and generated a byte-for-byte match. The CPU split diagnostic also accepts CRLF worktrees; a regression explicitly compares LF and CRLF instrumentation. The prior Windows test failed on both the baseline and candidate before the fix. Full 468 unit tests and production build passed on Windows. Earlier Linux validation passed the same unit suite, production build, four targeted Chromium interaction/recovery tests and the Low render-budget guard (three B1 visits and seated swipes in both orientations).
+
 ## Phase 31: portfolio compatibility without optional browser APIs
 
 The one-time monitor cursor animation and standing-to-desk fade fail open when Web Animations is missing or throws. The two leaf focus targets (canvas and iframe) fall back to preserved tabindex, aria-hidden and pointer-event blocking when native inert is unavailable. Modern browsers keep the native behavior. A Chromium mobile test disabling both APIs and explicitly allowing animation verified monitor opening, reader zoom in/out and stand/sit without page errors. This is compatibility coverage, not an FPS change.

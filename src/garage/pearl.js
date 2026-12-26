@@ -15,11 +15,11 @@ const smooth = (x, a, b) => {
 
 // Apply the same plan-view radii and rake to body, weatherstrips and lamps.
 // This is baked into the static geometry once, before the meshes are batched.
-function shape(x, y, z) {
+function shape(x, y, z, out = []) {
   const w = Math.abs(z),
     s = Math.sign(z);
   // Within the central cabin none of the panel deformations apply.
-  if (x >= -1.58 && x <= 1.57 && w <= .74) return [x,y,z]
+  if (x >= -1.58 && x <= 1.57 && w <= .74) { out[0]=x; out[1]=y; out[2]=z; return out }
   const bow = smooth(-x, 1.58, 2.14);
   const stern = smooth(x, 1.76, 2.16);
   const corner = smooth(w, 0.57, 0.904);
@@ -64,21 +64,28 @@ function shape(x, y, z) {
     0.013 * stern * corner * smooth(y, 0.43, 0.91) +
     0.021 * stern * smooth(y, 0.33, 0.69) * (1 - heel) -
     tailSet * (0.027 + 0.018 * smooth(w, 0.29, 0.69));
-  return [longitudinal, height, s * width]
+  out[0]=longitudinal; out[1]=height; out[2]=s*width; return out
 }
 
+// Reuse one output triple in the synchronous geometry preparation loop.
+const surfacePoint = [0,0,0];
+const surfaceShade = (dx,dy) => Math.max(0,1-dx*dx-dy*dy)**2;
 function finishSurface(geo, mat) {
   const pos = geo.getAttribute('position');
   const colors = mat.name === 'pearl-paint' ? new Uint8Array(3 * pos.count) : null;
-  for (let i = 0; i < pos.count; i++) {
+  const shaped = geo.userData.shaped;
+  if (!shaped || colors) for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
       y = pos.getY(i),
       z = pos.getZ(i);
-    if (!geo.userData.shaped) pos.setXYZ(i, ...shape(x, y, z));
+    if (!shaped && !(x >= -1.58 && x <= 1.57 && Math.abs(z) <= .74)) {
+      shape(x,y,z,surfacePoint);
+      pos.setXYZ(i,surfacePoint[0],surfacePoint[1],surfacePoint[2]);
+    }
     if (!colors) continue
     const w = Math.abs(z);
     // Local shading under the liftgate lip, mirror mounts and door pulls.
-    const shade = (dx, dy) => Math.max(0, 1 - dx * dx - dy * dy) ** 2;
+    const shade = surfaceShade;
     const lip = smooth(x, 2.14, 2.23) * (1 - smooth(w, 0.3, 0.65)) * shade(0, (y - 1.038) / 0.112);
     const handles =
       shade((x - 0.046) / 0.136, (y - 1.025) / 0.052) + shade((x - 1.01) / 0.133, (y - 1.107) / 0.05);
@@ -88,7 +95,7 @@ function finishSurface(geo, mat) {
     const intensity = Math.round(
       255 * Math.max(0.26, 1 - 0.49 * lip - doors * (0.36 * handles + 0.37 * arm) - skirt),
     );
-    colors.fill(intensity, 3 * i, 3 * i + 3);
+    colors[3*i]=colors[3*i+1]=colors[3*i+2]=intensity;
   }
   if (colors) geo.setAttribute('color', new BufferAttribute(colors, 3, true));
   // Fender sheets share their normals after joining in batchGroup.

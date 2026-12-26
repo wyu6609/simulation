@@ -1,5 +1,7 @@
 // Opt-in diagnostics only: timestamp CPU submission work, not GPU execution.
 export function cpuSplit(code,id) {
+  // Git may use CRLF on Windows; source markers use LF.
+  code=code.replaceAll('\r\n','\n')
   function replace(source,replacement) {
     if (!code.includes(source)) throw Error('Missing CPU split marker: '+source)
     code=code.replace(source,replacement)

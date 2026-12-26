@@ -70,6 +70,8 @@ test('CPU split validates source markers and produces valid module syntax',()=>{
   for (const path of ['main.js','apartmentFrame.js']) {
     const source=readFileSync(new URL('../src/'+path,import.meta.url),'utf8')
     const instrumented=cpuSplit(source,'/src/'+path)
+    const lf=source.replaceAll('\r\n','\n')
+    assert.equal(cpuSplit(lf.replaceAll('\n','\r\n'),'/src/'+path),cpuSplit(lf,'/src/'+path))
     assert.notEqual(instrumented,source)
     const checked=spawnSync(process.execPath,['--check','--input-type=module'],{input:instrumented,encoding:'utf8'})
     assert.equal(checked.status,0,checked.stderr)
