@@ -155,8 +155,8 @@ test('opaque finishes share a hinge draw while retaining exact material data and
     detail({x:0,z:8},tier<2,tier)
     const variant = {...T.ShaderLib.standard,uniforms:{}}
     mesh.material.onBeforeCompile(variant)
-    assert.equal(variant.fragmentShader.includes('float glossY'),tier===0)
-    assert.equal(variant.fragmentShader.includes('#include <lights_fragment_maps>'),tier!==0)
+    assert.equal(variant.fragmentShader.includes('float glossY'),tier<=1)
+    assert.equal(variant.fragmentShader.includes('#include <lights_fragment_maps>'),tier>1)
     assert.equal(paint.material.defines.B1_TRIM,undefined)
     picker.refresh()
     assert.equal(picker.hit(ray).label,'Open driver door')

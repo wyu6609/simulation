@@ -1,5 +1,28 @@
 # Walking and first-use performance
 
+## Phase 27: recover from an interrupted Auto startup
+
+A tab that is restored with its session storage after an abrupt startup exit can temporarily start Auto at the smallest render tier with the existing emergency resolution ceiling (68% of that tier). The marker expires after 30 minutes, clears on a successfully submitted first frame or normal navigation, and does not change the saved graphics choice. Explicit Low/Medium/High/Safe selections never force a different tier. Auto can recover normally through its existing governor. This cannot detect process exits that discard session storage, guarantee crash prevention, or diagnose a particular iPhone failure.
+
+## Phase 26: simpler opaque trim lighting in B1 Low
+
+Use the already existing Safe-mode hemisphere approximation for opaque batched trim on Low as well. Only the trim's PMREM texture lookups are replaced; Pearl paint, glass, lenses, chrome badges, direct lighting, geometry and picking remain unchanged. Medium and High retain their previous lighting. Paired Low screenshots at the nose and side show slightly softer trim reflections.
+
+Two paired adaptive runs (AB and BA order), 72 measured frames per view, 4× Chromium CPU throttle, software WebGL, local portfolio replay. The same side-sweep geometry, calls and main render buffer were submitted in every sample.
+
+| Close side pan | Earlier FPS | Candidate FPS | Earlier p95 (ms) | Candidate p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Portrait | 9.97 | 12.63 | 152.75 | 120.00 |
+| Landscape | 8.33 | 10.16 | 159.20 | 127.55 |
+
+Values are medians of the two runs per build. Stationary bay and wide bay pan were mixed or modestly better. These are diagnostic software-rendering results, not physical phone FPS. Repeat with `PROFILE_STRESS=1 PROFILE_ADAPTIVE=1 PROFILE_GARAGE_ONLY=1 PROFILE_QUALITY=low PROFILE_CPU=4 PROFILE_FRAMES=72 PROFILE_SITE=/path/to/portfolio-fixture node scripts/profile.mjs /path/to/checkout`.
+
+Verification for Phases 26–27: 462 unit tests and production build; eight Chromium regressions covering first visit, legacy dialogs, context loss, rapid mobile panning, B1 return and interrupted Auto startup. Low, Safe and Medium render guards passed, and production WebKitGTK Low and recovered-Auto walkthroughs completed the apartment/B1 round trip without page or GL errors. The emergency-resolution recovery test was repeated after its final adjustment.
+
+CI: split the complete browser suite into two single-worker shards on independent runners, because the previous single job approached its 18-minute limit. The publish job requires the unchanged unit/build gate and both browser shards. Local `--list` verifies 18 + 17 disjoint tests exactly match the unsharded 35-test suite. No browser test is dropped.
+
+The nearby-cat pose pacing and slower compact panorama refresh experiments did not show consistent pan FPS improvements and were left out. A grouped B1 culling experiment was exact across 768 sampled poses but did not materially reduce CPU time.
+
 ## Phase 25: WebGL2 browsers with older runtime APIs
 
 Use native dialogs where available. A small fallback supplies an accessible backdrop, keyboard focus containment, Escape/submit behavior and focus restoration for the intro and settings when native dialog methods are missing. A non-enumerable Array.at fallback is installed only where that native method is absent; it is required by several apartment and B1 generators. The normal graphics startup and previously saved quality mode are unchanged. WebGL 2 is still required.

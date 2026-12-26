@@ -2,6 +2,7 @@ import './compat.js'
 import { createApartmentFrame, createEnvironment } from './apartmentFrame.js'
 import { createSkyline, prepareSkyline } from './skyline.js'
 import { watchContext } from './contextRecovery.js'
+import { startupRecovery, startupSetting } from './startupRecovery.js'
 import { introChoice } from './intro.js'
 import { loading } from './loading.js'
 import { createGarage } from './garage.js'
@@ -52,6 +53,7 @@ async function start() {
   const sound = createSound()
   const initialGraphics = await introChoice()
   const touch = window.matchMedia('(any-pointer: coarse)').matches
+  const recovery = startupRecovery(startupSetting(initialGraphics, window), window)
   let renderer
   try {
     renderer = new THREE.WebGLRenderer({
@@ -60,6 +62,7 @@ async function start() {
       powerPreference: touch ? 'default' : 'high-performance',
     })
   } catch (error) {
+    recovery.finish()
     console.error(error)
     loading.error('WebGL 2 could not start. Try enabling hardware acceleration or open the portfolio above.')
     return
@@ -148,7 +151,7 @@ async function start() {
   })
   const probe = apartmentProbe(scene,renderer,fixtures)
   const effects = roomEffects(renderer, touch)
-  const quality = qualityMenu(renderer,scene,touch,effects.configure,exterior,initialGraphics)
+  const quality = qualityMenu(renderer,scene,touch,effects.configure,exterior,initialGraphics,recovery.recovered)
   // Three includes the shadow filter in program keys even on unlit
   // materials. Queue these links only after the initial tier is known.
   const primed = !directGarage && primeWaterfront(renderer,camera,outdoorScene)
@@ -178,6 +181,7 @@ async function start() {
     obstacles: [...obstacles, ...desk.obstacles, ...refrigerator.obstacles],
   })
   const resolution = createResolution(touch)
+  if (recovery.recovered && quality.automatic) resolution.emergency()
   const apartmentFrame = createApartmentFrame({
     scene, renderer, camera, game, exterior, renderWindow, visibility, player, companion,
     pets, desk, deskMask, textures, updateNetwork, stationFlow, environment, light, probe,
@@ -301,7 +305,7 @@ async function start() {
   document.addEventListener('visibilitychange', syncLoop)
   resize()
   warm = warmUp(primed)
-  let downstairs = garage.active, pausedSampling = false
+  let downstairs = garage.active, pausedSampling = false, startupPending = true
   resolution.enterRoom(+downstairs,quality.value)
   function draw(now) {
     if (document.hidden || context.lost || garage.busy || disposed) return
@@ -369,6 +373,10 @@ async function start() {
     }
     const gpuTime = gpu?.stop()
     stats?.end(now, gpuTime)
+    if (startupPending && !context.lost && !renderer.getContext().isContextLost()) {
+      startupPending = false
+      recovery.finish()
+    }
   }
   draw(performance.now())
   if (!context.lost && !garage.busy && !garage.active) loading.finish()

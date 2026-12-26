@@ -241,7 +241,7 @@ export function parkingDetail(vehicle) {
     const side = Math.abs(x)>Math.abs(z)*1.8 && Math.abs(x)>1.35 ? Math.sign(x) : 0
     const facing = low && Math.abs(x)>=.8 ? Math.sign(x) : 0
     if (distant===far && side===lastSide && facing===lastFace && lastTier===tier) return false
-    if (lastTier!==tier) trimLighting?.(ultra)
+    if (lastTier!==tier) trimLighting?.(tier<=1)
     lastTier = tier
     lastSide = side
     lastFace = facing

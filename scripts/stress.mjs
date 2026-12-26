@@ -25,6 +25,8 @@ export async function compare(page,quality,throttle) {
   const adaptive = process.env.PROFILE_ADAPTIVE==='1'
   const rapid = phase12 || adaptive
   const deskOnly = rapid && process.env.PROFILE_DESK_ONLY==='1'
+  const garageOnly = rapid && process.env.PROFILE_GARAGE_ONLY==='1'
+  if (deskOnly && garageOnly) throw Error('Choose a single workload')
   const site = process.env.PROFILE_SITE
   await page.waitForSelector('#monitor.online')
   if (site) {
@@ -40,34 +42,36 @@ export async function compare(page,quality,throttle) {
       const report = await page.evaluate(measure,{count,pan,pose,hide,cycles:rapid?3:1,adaptive})
       console.log(JSON.stringify({...info,width,name,...report}))
     }
-    await sample('desk')
-    await sample('deskPan',rapid?.85:.32)
-    // The same mounted iframe, camera route and WebGL workload. This
-    // isolates display cost, not background JS in the nested document.
-    if (!rapid) await sample('deskPanHidden',.32,null,true)
-    if (process.env.PROFILE_PAN_SHOTS) {
-      // Capture stressed seated views after timing, never inside a sample.
-      const yaw=await page.evaluate(()=>window.measure.game.state.player.yaw)
-      try {
-        for (const angle of [-.68,.68]) {
-          await page.evaluate(({yaw,angle})=>{
-            const {game,step}=window.measure
-            window.measure.panning=true
-            for(let i=0;i<12;i++) {
-              game.state.player.yaw=yaw+angle*(i%2 ? -1 : 1)
+    if (!garageOnly) {
+      await sample('desk')
+      await sample('deskPan',rapid?.85:.32)
+      // The same mounted iframe, camera route and WebGL workload. This
+      // isolates display cost, not background JS in the nested document.
+      if (!rapid) await sample('deskPanHidden',.32,null,true)
+      if (process.env.PROFILE_PAN_SHOTS) {
+        // Capture stressed seated views after timing, never inside a sample.
+        const yaw=await page.evaluate(()=>window.measure.game.state.player.yaw)
+        try {
+          for (const angle of [-.68,.68]) {
+            await page.evaluate(({yaw,angle})=>{
+              const {game,step}=window.measure
+              window.measure.panning=true
+              for(let i=0;i<12;i++) {
+                game.state.player.yaw=yaw+angle*(i%2 ? -1 : 1)
+                step(55)
+              }
+              game.state.player.yaw=yaw+angle
               step(55)
-            }
-            game.state.player.yaw=yaw+angle
-            step(55)
-          },{yaw,angle})
-          await page.screenshot({path:process.env.PROFILE_PAN_SHOTS+'-'+width+'-'+angle+'.png',scale:'css'})
+            },{yaw,angle})
+            await page.screenshot({path:process.env.PROFILE_PAN_SHOTS+'-'+width+'-'+angle+'.png',scale:'css'})
+          }
+        } finally {
+          await page.evaluate(yaw=>{
+            window.measure.panning=false
+            window.measure.game.state.player.yaw=yaw
+            window.measure.step(1000/30)
+          },yaw)
         }
-      } finally {
-        await page.evaluate(yaw=>{
-          window.measure.panning=false
-          window.measure.game.state.player.yaw=yaw
-          window.measure.step(1000/30)
-        },yaw)
       }
     }
     if (deskOnly) continue

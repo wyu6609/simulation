@@ -41,7 +41,7 @@ export function crowdQuality(exterior) {
   }
 }
 
-export function qualityMenu(renderer,scene,touch,configure,exterior,initialGraphics) {
+export function qualityMenu(renderer,scene,touch,configure,exterior,initialGraphics,recoverStartup=false) {
   const crowd = crowdQuality(exterior)
   const room = touch ? mobileRoom(scene) : null
   const select = document.querySelector('#quality')
@@ -111,11 +111,11 @@ export function qualityMenu(renderer,scene,touch,configure,exterior,initialGraph
     room?.(tier===0)
     configure(preset)
   }
-  function choose() {
+  function choose(recover = false) {
     if (select.value!=='ultra-low') previous = select.value
-    apply(select.value === 'auto' ? Math.min(maximum,detected) : levels.indexOf(select.value))
+    apply(select.value === 'auto' ? recover ? 0 : Math.min(maximum,detected) : levels.indexOf(select.value))
   }
-  choose()
+  choose(recoverStartup)
   select.addEventListener('change',()=>{
     choose()
     try {
