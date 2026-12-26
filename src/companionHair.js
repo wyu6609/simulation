@@ -43,8 +43,8 @@ export function createHairMaps() {
 const flow = [
   [121, 81.9, 82.1, .1, 0], [119, 54, 116, 25, 0], [113, 31, 140, 43, 0],
   [106, 17, 157, 55, 0], [96, 6, 174, 66, 0], [83, 1, 183, 74, 0],
-  [72, -4, 188, 80, .1], [60, -8, 192, 85, .29], [43, -11, 195, 89, .49],
-  [21, -13, 197, 92, .72], [0, -11, 199, 95, .87], [-22, -9, 200, 98, .98],
+  [72, -4, 188, 80, .36], [60, -8, 192, 85, .49], [43, -11, 195, 89, .65],
+  [21, -13, 197, 92, .79], [0, -11, 199, 95, .91], [-22, -9, 200, 98, .98],
   [-47, -7, 199, 100, 1.04], [-72, -3, 199, 102, 1.12],
   [-91, 0, 199, 105, 1.23], [-110, 3, 200, 108, 1.38],
   [-134, 45, 203, 111, 1.65], [-163, 95, 207, 116, 1.91],
@@ -59,17 +59,19 @@ const last = flow.length - 1
 function sweep(u, row, side, raise = 0) {
   let [y, front, back, w, start] = flow[row]
   const drape = smoothstep(-y, 64, 327)
-  const tuck = side < 0 ? smoothstep(-y, -60, 16) * (1 - smoothstep(-y, 29, 123)) : 0
-  const a = lerp(start + .47 * tuck, PI, u)
+  const tuck = side < 0 ? smoothstep(-y, -52, 11) * (1 - smoothstep(-y, 42, 123)) : 0
+  const a = lerp(start + .54 * tuck, PI, u)
   // Keep both halves coincident along the centre line, including at the tips.
   const part = -6 * (1 - u) ** 2 * smoothstep(w, 0, 62)
-  const phase = u * 19 + side * (1 - u) - y * .017
-  const wave = drape * (7 * cos(phase) + 5 * sin(y * .035 - 4 * u))
-  const arc = smoothstep(w, 3, 75) * (1.7 * cos(u * 43 - y * .013) + .8 * sin(u * 84 - y * .019))
+  // Offset neighbouring curls so the outline rolls independently of the
+  // raised ribbons. All displacement is baked into the original grid.
+  const phase = u * 19 + side * (1 - u) - y * .021
+  const wave = drape * (6 * cos(phase) + 11 * sin(y * .036 - 5 * u + side * (1 - u)))
+  const arc = smoothstep(w, 3, 75) * (2.3 * cos(u * 43 - y * .013) + .8 * sin(u * 84 - y * .019))
   const radius = arc + wave + raise
   const x = lerp(front, back, .5 * (1 - cos(a))) - radius * cos(a) - 18 * drape
-  const z = part + side * ((w + radius) * sin(a) + drape * (1 - u) * (36 + 9 * sin(y * .036)))
-  y += 4.8 * sin(a) ** 2 * smoothstep(y, 61, 112) * smoothstep(w, 3, 50)
+  const z = part + side * ((w + radius) * sin(a) + drape * (1 - u) * (32 + 9 * sin(y * .036)))
+  y += 7 * sin(a) ** 2 * smoothstep(y, 61, 112) * smoothstep(w, 3, 50)
   y += drape ** 4 * (56 * (1 - u) ** 2 + 10 * sin(phase * 2) + 4 * sin(81 * u))
   return [x, y, z]
 }
@@ -107,19 +109,20 @@ function hairGeometry() {
       const [x,y,z] = point(u,v,j)
       vertices.push(.001*x,.001*y,.001*z)
       uv.push((card ? .515 : .016) + u*.468, .015 + .97*v)
-      const pigment = card ? 1 : .87 + .17*cos(43*u - y*.013) + .09*sin(103*u - y*.015)
-      const shade = pigment * (.84 + .16*smoothstep(-y,-116,2))
+      // Caramel glints along the ridges, deeper roots at the part.
+      const pigment = card ? .85 + .7*u*(1-u) : .86 + .31*cos(43*u - y*.013) + .12*sin(103*u - y*.015)
+      const shade = pigment * (.7 + .3*smoothstep(-y,-116,-55))
       colors.push(c.r*shade,c.g*shade,c.b*shade)
     }
   }
   for (const s of [-1,1]) {
-    sheet(58,last,0x302329,false,(u,v,j)=>sweep(u,j,s))
-    sheet(2,last-5,0x20191b,false,(u,v,j)=>sweep(0,j+5,s,-u*(1+13*smoothstep(j,0,4))))
+    sheet(58,last,0x402b23,false,(u,v,j)=>sweep(u,j,s))
+    sheet(2,last-5,0x2c1c18,false,(u,v,j)=>sweep(0,j+5,s,-u*(1+13*smoothstep(j,0,4))))
     // Raised, staggered sections break up the broad sweep. Most of the
     // scalp has just one layer and the scattered strips share its draw.
     for (let k=0;k<8;k++) {
       const start = 4 + k%4
-      sheet(4,last-start,k%3===0 ? 0x3d2c2b : 0x302126,true,(u,v,j)=>{
+      sheet(4,last-start,k%3===0 ? 0x5d3c2b : 0x463027,true,(u,v,j)=>{
         const mid = .044 + k * .126 + .014 * v * sin(v*10 + k + s)
         const lateral = .039 * (2*u-1) * (1 - .87*smoothstep(v,.69,1))
         const lift = -2.3 + smoothstep(v,.1,.46) * (3 + (3 + 2*sin(v*11+k))*sin(PI*u))
@@ -129,22 +132,23 @@ function hairGeometry() {
       })
     }
     const tuck = s<0 ? 1 : 0
-    fringe(sheet,s,[[22,99,4],[1,78,18],[-6,54,38],[-3,31,60],[9,12,78],
-      [23+6*tuck,-8,87],[37+16*tuck,-48,93],[59+39*tuck,-88,102],
-      [77+60*tuck,-117,106],[147,-155,115],[186,-221,133]], 12,0x352629,.34)
-    fringe(sheet,s,[[24,96,4],[6,78,12],[-6,52,27],[-9,32,42],[-5,12,57],
-      [9,-12,72],[16,-45,77],[15,-86,80],[32,-112,87]], 4.1,0x432e2c,.09)
-    fringe(sheet,s,[[16,88,12],[.5,70,15],[-9,42,31],[-8,19,47],
-      [4,-8,68],[12,-53,76],[7,-74,74]], 1.6,0x503834)
-    fringe(sheet,s,[[16,89,21],[11,65,44],[17,42,68],[50,23,85],[80,-7,97],
-      [108,-56,104],[130,-96,102],[163,-129,119],[187,-191,135],
-      [197,-278,151],[227,-328,146],[207,-387,149]], 16,0x2c2024,1.22)
+    fringe(sheet,s,[[53,102,4],[13,84,22],[-5,63,45],[5,38,64],[18+18*tuck,22,78],
+      [34+44*tuck,9,85],[46+56*tuck,-35,95],[57+41*tuck,-79,102],
+      [85+42*tuck,-117,109],[147,-155,115],[186,-221,133]], 13,0x493025,.34)
+    fringe(sheet,s,[[53,101,5],[12,80,18],[-6,63,39],[-5,41,50],[1,21,64],
+      [14,-5,73],[18,-36,79],[8,-74,74],[20,-105,82]], 4.8,0x5b3929,.09)
+    fringe(sheet,s,[[32,91,8],[4,74,22],[-8,51,41],[-5,23,56],
+      [7,-8,69],[11,-45,74],[3,-65,71]], 1.6,0x65422e)
+    fringe(sheet,s,[[16,89,21],[11,65,44],[17,42,68],[50,23,85],[91,-7,97],
+      [113,-56,104],[111,-96,102],[166,-143,125],[195,-192,140],
+      [178,-252,148],[220,-318,153],[193,-377,134]], 19,0x4c3125,1.22)
     if (s===1) {
-      fringe(sheet,s,[[24,44,68],[15,16,80],[19,-25,88],[8,-70,90],
-        [12,-96,94],[-11,-140,117],[-35,-217,134],[-29,-271,144],
-        [-42,-318,135],[-28,-367,144]], 14,0x332227,.68)
-      fringe(sheet,s,[[17,8,83],[10,-41,86],[2,-70,92],[-3,-115,108],
-        [-23,-160,119],[-44,-215,135],[-39,-273,142],[-52,-323,134]], 4,0x46302f,.41)
+      // Loose S-shaped lock rests in front of her far shoulder.
+      fringe(sheet,s,[[24,44,70],[18,16,85],[26,-25,96],[4,-70,103],
+        [10,-105,107],[-22,-153,118],[-45,-207,134],[-26,-254,115],
+        [-48,-299,132],[-32,-345,113]], 26,0x442c22,.52)
+      fringe(sheet,s,[[17,8,83],[13,-37,86],[-5,-80,95],[3,-117,102],
+        [-33,-163,111],[-52,-213,126],[-34,-259,111],[-55,-313,122]], 8,0x573727,.41)
     }
   }
   const geo = new T.BufferGeometry()

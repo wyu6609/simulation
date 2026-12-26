@@ -28,9 +28,8 @@ const skin = 0xeab599
 const pearl = 0xfaf3e3
 const thread = 0xb59579
 
-const cotton = 0xfffdf7
-const navy = 0x17243c
-const camel = 0xbc8150
+const goldThread = 0xffcd79
+const camel = 0xb08461
 
 // Body sections in millimetres, one indexed mesh per joint. The origin of
 // each moving part is its anatomical hinge, not the centre of its geometry.
@@ -47,8 +46,8 @@ function shape(mapped, draw, fit) {
     // Count whole repeats around each pattern piece. Follow the garment
     // in bind space, so the yarn stays fixed when the elbow rotates.
     const repeats = Math.max(1, Math.round(n * .18))
-    // Preserve every horizontal stripe, seam and limb joint. Only the
-    // narrow cord and bracelet tubes can skip longitudinal rings.
+    // Keep seams and joints intact. Only the narrow accessory tubes
+    // can skip longitudinal rings.
     distantGrid(distant, offset, n, m, n === 48 ? 3 : 2, n === 6 ? 2 : 1)
     for (let j = 0; j <= m; j++) {
       const dye = typeof color === 'function' ? color(j) : color
@@ -82,11 +81,14 @@ function shape(mapped, draw, fit) {
     const centers = path.getSpacedPoints(n)
     return patch(color, 6, n, (u, v) => {
       const i = Math.round(v * n)
-      return centers[i]
+      const point = centers[i]
         .clone()
         .addScaledVector(frames.normals[i], radius * cos(tau * u))
         .addScaledVector(frames.binormals[i], radius * sin(tau * u))
         .toArray()
+      // Small glints along the chain and buckle, baked into the colour.
+      if (color === goldThread) point.push(.91 + .19 * cos(tau * u))
+      return point
     })
   }
   draw(loft, patch, piping)
@@ -119,9 +121,9 @@ function fitTorso(position) {
   }
 }
 
-// Build the stripes into the same fabric surface as the folds. Extra rings
-// at the edges of each navy band keep the pattern crisp as the arms move.
-function stripedJersey(patch, rows, first, last, sleeve = false) {
+// Fit the garment in bind space. Three intervals per section keep the
+// old 48 x 87 torso and 28 x 42 sleeve grids at both levels of detail.
+function ribKnit(patch, rows, sleeve = false) {
   // Interpolate the silhouette smoothly between the garment sections.
   // A monotone tangent prevents the ribs overshooting a cuff or collar.
   function slope(i, key) {
@@ -131,129 +133,87 @@ function stripedJersey(patch, rows, first, last, sleeve = false) {
     const r = delta(rows[i], rows[i + 1])
     return l * r > 0 ? 2 * l * r / (l + r) : 0
   }
-  const levels = new Set(rows.map(([y]) => y))
-  for (let y = first; y <= last; y += 24) {
-    for (const edge of [y - 0.5, y, y + 6, y + 6.5]) levels.add(edge)
-  }
-  const rings = [...levels]
-    .sort((a, b) => a - b)
-    .map((y) => {
-      const i = Math.max(
-        1,
-        rows.findIndex((row) => row[0] >= y),
-      )
-      const a = rows[i - 1],
-        b = rows[i]
-      const t = (y - a[0]) / (b[0] - a[0])
-      function profile(key) {
-        return lerp(a[key] ?? 0, b[key] ?? 0, t * t * (3 - 2 * t)) +
-          (b[0] - a[0]) * t * (1 - t) * ((1 - t) * slope(i - 1, key) - t * slope(i, key))
-      }
-      const stripe = y >= first && y <= last + 6 && (y - first) % 24 <= 6
-      const color = y >= 540 ? skin : stripe ? navy : cotton
-      return [y, profile(1), profile(2), profile(3), color]
-    })
-  patch(
-    (j) => rings[j][4],
-    sleeve ? 28 : 48,
-    rings.length - 1,
-    (u, v) => {
-      const [y, d, w, x] = rings[Math.round(v * (rings.length - 1))]
-      const a = tau * u + PI,
-        front = cos(a)
-      const side = sin(a)
-      const lower = sleeve ? 1 - smoothstep(y, -128, 22) : 1 - smoothstep(y, 194, 335)
-      // Diagonal drag lines travel from the underarm toward the front,
-      // relaxing into wider pleats where the jersey meets the waistband.
-      const bias = sin(2 * a + y * 0.011)
-      const grain = 2.4 * sin(7 * a + y * 0.019) + 1.4 * sin(11 * a - y * 0.018)
-      const gather = lower * (sleeve ? 1.6 : 4.6) * sin(y * 0.102 + 2.2 * bias + side)
-      const tension = sleeve
-        ? smoothstep(y, -142, -52) * (1 - smoothstep(y, -12, 29)) * Math.max(0, -side)
-        : smoothstep(y, 232, 358) * (1 - smoothstep(y, 382, 468)) * abs(side) ** 3
-      const pull = 3.5 * tension * sin(y * 0.095 + front * 5)
-      const fold = lower * grain + gather + pull
-      // Level the tucked hem on the inclined torso and scoop the neck in front.
-      const hem = sleeve ? 0 : 22 * front * (1 - smoothstep(y, 163, 273))
-      const neck = smoothstep(y, 474, 534) * (1 - smoothstep(y, 540, 556))
-      const rise = hem - neck * 23 * Math.max(0, front) ** 2 +
-        lower * (2.5 * sin(a * 3) + 3.5 * bias) + pull * 0.7
-      const binding = y > 531 && y < 540 ? 0.89 : 1
-      const cuff = sleeve && y < -151 ? 0.72 : 1
-      const shade = binding * cuff + fold * 0.018 + Math.min(0, gather + pull) * 0.024
-      // The inner sleeve cap sits under the sloping shoulder seam.
-      const inset = sleeve ? smoothstep(y, 4, 50) * 14 : 0
-      return [x - (d + fold) * front, y + rise, (w + fold) * side - inset, shade]
-    },
-  )
+  const count = 3 * (rows.length - 1)
+  const rings = Array.from({ length: count + 1 }, (_, j) => {
+    const i = Math.min(Math.floor(j / 3), rows.length - 2)
+    const a = rows[i], b = rows[i + 1], t = j / 3 - i
+    function profile(key) {
+      return lerp(a[key] ?? 0, b[key] ?? 0, t * t * (3 - 2 * t)) +
+        (b[0] - a[0]) * t * (1 - t) * ((1 - t) * slope(i, key) - t * slope(i + 1, key))
+    }
+    const y = lerp(a[0], b[0], t)
+    const band = sleeve ? y >= -76 : y >= 399
+    const dye = !sleeve && y >= 457 ? skin : band ? 0x2b2927 : 0x211f1e
+    return [y, profile(1), profile(2), profile(3), dye]
+  })
+  patch(j => rings[j][4], sleeve ? 28 : 48, count, (u, v) => {
+    const [y, d, w, x, dye] = rings[Math.round(v * count)]
+    const a = tau * u + PI, front = cos(a), side = sin(a)
+    // Scoop the folded band in front, easing back into the collarbones.
+    const scoop = sleeve ? 0 : smoothstep(y, 352, 440) * (1 - smoothstep(y, 459, 531))
+    // Tilt the sleeve opening against the forward rotation of the arms
+    // so the folded edge continues across the shoulder while she types.
+    const neckline = sleeve
+      ? (10 + 18 * front - 7 * side) * smoothstep(y, -133, -37)
+      : scoop * (14 * Math.max(0, front) ** 2 + 30 * smoothstep(-front, .04, .65) - 9 * side ** 2)
+    if (dye === skin) {
+      const clavicle = smoothstep(y, 466, 492) * (1 - smoothstep(y, 495, 518))
+      const relief = clavicle * Math.max(0, front) * sin(PI * abs(side))
+      const shade = .84 + .16 * smoothstep(y, 457, 468) + .045 * relief - .14 * smoothstep(y, 538, 615)
+      return [x - d * front - 1.8 * relief, y - neckline, w * side, shade]
+    }
+    // Rib direction follows the torso and sleeves. Bake creases into the
+    // existing vertex colours, with the normal map supplying fine thread.
+    const hem = sleeve ? 0 : 22 * front * (1 - smoothstep(y, 163, 273))
+    const gather = sleeve ? 0 : smoothstep(y, 138, 168) * (1 - smoothstep(y, 188, 289))
+    const fold = 1.65 * gather * sin(y * .119 + 1.8 * sin(2 * a) + side)
+    const rib = cos((sleeve ? 12 : 21) * a)
+    const edge = sleeve ? -76 : 399
+    const shadow = 1 - .37 * (1 - smoothstep(abs(y - edge + 2), 0, 6))
+    const shade = shadow * (1 + .20 * rib + .075 * fold)
+    const inset = sleeve ? 9 * smoothstep(y, -63, -12) : 0
+    return [x - (d + fold) * front, y + hem - neckline, (w + fold) * side - inset, shade]
+  })
 }
 
-function crewNeck(_, patch) {
-  // The folded white ribbing and exposed neck share the last few rings.
-  stripedJersey(
-    patch,
-    [
-      [132, 79, 123, -4],
-      [155, 89, 141, -4],
-      [170, 99, 155, -5],
-      [182, 110, 160, -6],
-      [193, 114, 161, -7],
-      [207, 108, 155, -8],
-      [220, 109, 154, -10],
-      [247, 105, 150, -11],
-      [283, 104, 149, -13],
-      [319, 109, 153, -16],
-      [350, 115, 159, -18],
-      [377, 118, 164, -17],
-      [405, 110, 165, -12],
-      [442, 94, 169, -7],
-      [475, 80, 183, -3],
-      [493, 72, 190, -2],
-      [504, 68, 186],
-      [514, 65, 168],
-      [523, 60, 135],
-      [532, 55, 91],
-      [534, 57, 89],
-      [537, 54, 83],
-      [539.5, 48, 76],
-      [540, 47, 75],
-      [547, 43, 56],
-      [555, 40, 43],
-      [592, 41, 40],
-      [631, 43, 39],
-    ],
-    180,
-    516,
-  )
+function foldedTop(_, patch, piping) {
+  // A doubled edge above the bust turns back in at the shoulder. The
+  // continuous skin rings above it run up to the existing neck joint.
+  ribKnit(patch, [
+    [132, 78, 120, -4], [154, 93, 140, -5], [171, 98, 144, -6],
+    [185, 98, 142, -7], [201, 96, 139, -8], [218, 94, 137, -9],
+    [245, 93, 136, -11], [276, 95, 139, -13], [300, 98, 144, -16],
+    [322, 107, 151, -18], [350, 116, 157, -19], [372, 117, 161, -18],
+    [391, 112, 162, -15], [397, 110, 162, -14], [399, 115, 166, -14],
+    [403, 116, 167, -13], [423, 108, 169, -10], [448, 96, 175, -6],
+    [454, 93, 177, -5], [456, 92, 177, -5], [457, 86, 174, -5],
+    [476, 77, 181, -3], [488, 68, 178, -2], [498, 61, 161],
+    [507, 53, 122], [517, 45, 75], [531, 40, 50],
+    [552, 36, 40], [592, 37, 38], [631, 42, 39],
+  ])
+  // Reuse two former cord sweeps on the spine so the fine gold chain
+  // and pendant follow the neckline through each breath.
+  piping(goldThread, [
+    [8, 540, -45], [-42, 509, -62], [-69, 488, -54], [-87, 463, -31],
+    [-105, 439, 0], [-87, 463, 31], [-69, 488, 54], [-42, 509, 62], [8, 540, 45],
+  ], 1.15)
+  piping(goldThread, [[-105, 440, 0], [-108, 435, 0], [-111, 430, 0]], 3.4)
 }
 
 function sleeve(_, patch) {
-  stripedJersey(
-    patch,
-    [
-      [-154, 32, 30],
-      [-153, 52, 49],
-      [-151, 55, 51],
-      [-145, 55, 51],
-      [-143, 54, 50],
-      [-113, 52, 50],
-      [-72, 54, 51],
-      [-24, 58, 55],
-      [5, 59, 55],
-      [22, 54, 50],
-      [37, 41, 39],
-      [46, 27, 23],
-      [50, 0, 0],
-    ],
-    -137,
-    31,
-    true,
-  )
+  // The shoulder itself is part of the arm. Only the folded sleeve
+  // reaches up to the neckline, leaving the rounded cap exposed.
+  ribKnit(patch, [
+    [-139, 32, 30], [-138, 45, 42], [-135, 46, 43], [-131, 45, 42],
+    [-110, 46, 43], [-91, 47, 44], [-79, 48, 45], [-77, 48, 45],
+    [-76, 51, 48], [-72, 52, 49], [-48, 54, 52], [-27, 55, 54],
+    [-21, 55, 54], [-19, 54, 53], [-18, 32, 30],
+  ], true)
 }
 
 // Twill folds gather around the knees and ankles. The outer seam follows
 // the same contour on both mirrored legs.
-function joggers(patch, rows, thigh = false) {
+function twill(patch, rows, thigh = false) {
   patch(camel, 32, rows.length - 1, (u, v) => {
     const [y, d, w, x = 0, fullness = 1] = rows[Math.round(v * (rows.length - 1))]
     const a = tau * u + PI, front = cos(a), side = sin(a)
@@ -265,16 +225,16 @@ function joggers(patch, rows, thigh = false) {
     const creaseBias = sin(2 * a + y * 0.04)
     const pleat = 2.1 * sin(7 * a - y * 0.021) + 1.35 * sin(10 * a + y * 0.03)
     const seam = smoothstep(side, 0.957, 1) * smoothstep(w, 24, 48)
-    const fold = slack * (3.7 * crease + pleat) + seam * 1.25
+    const fold = slack * (1.9 * crease + .56 * pleat) + seam * 1.1
     const sag = slack * (4 * creaseBias + 1.6 * side)
-    const shade = 1 + 0.026 * fold + Math.min(0, crease) * 0.057 - 0.098 * seam
+    const shade = 1 + 0.026 * fold + Math.min(0, crease) * 0.057 - 0.15 * seam
     return [x - (d + fold) * front, y + sag, (w + fold) * side, shade]
   })
 }
 
 function waistband(loft, patch, piping) {
   // The seat rests flat on the stool. The higher waist follows the torso.
-  joggers(patch, [
+  twill(patch, [
     [-94, 0, 0, 15, 0],
     [-94, 53, 121, 15, 0],
     [-81, 82, 148, 16, 0.3],
@@ -288,70 +248,34 @@ function waistband(loft, patch, piping) {
     [101, 106, 145, -16, 1.1],
     [115, 103, 137, -22, 0.3],
   ])
-  loft(
-    [
-      [104, 107, 143, -19, 0, 0.83],
-      [108, 110, 145, -20],
-      [112, 108, 143, -21, 0, 0.9],
-      [128, 106, 140, -25],
-      [145, 104, 138, -29, 0, 0.92],
-      [149, 106, 139, -29],
-      [153, 103, 137, -30],
-      [152, 78, 104, -30, 0, 0.75],
-    ],
-    camel,
-    40,
-  )
+  // A narrow leather belt recessed between the twill edges. Keep all
+  // three trims in the hip mesh so none follow the moving spine.
+  loft([
+    [104, 107, 143, -19, 0, .79],
+    [112, 109, 144, -20],
+    [115, 110, 145, -21, 0, .88],
+    [117, 109, 145, -22],
+    [139, 106, 140, -28],
+    [141, 105, 139, -28, 0, .85],
+    [149, 103, 137, -29],
+    [149, 76, 101, -29, 0, .72],
+  ], j => j === 3 || j === 4 ? 0x603820 : camel, 40)
 
-  // Drawstring bow, two uneven loops and free ends resting on the lap.
+  piping(goldThread, [
+    [-135, 116, 0], [-134, 117, -16], [-136, 139, -16],
+    [-138, 140, 0], [-136, 139, 16], [-134, 117, 16], [-135, 116, 0],
+  ], 2)
   for (const side of [-1, 1]) {
-    const loop = side === 1 ? 39 : 34
-    piping(
-      cotton,
-      [
-        [-130, 130, 14 * side],
-        [-137, 129, 0],
-        [-138, 138, 21 * side],
-        [-133, 138, loop * side],
-        [-134, 127, (loop - 2) * side],
-        [-139, 124, 13 * side],
-        [-140, 129, 0],
-      ],
-      3.1,
-    )
-    piping(
-      cotton,
-      [
-        [-139, 129, 0],
-        [-138, 112, 11 * side],
-        [-137, 86, 18 * side],
-        [-145, 54, 24 * side],
-        [-161, 46, 33 * side],
-        [-190, 44, 42 * side],
-        [-206, 44, 47 * side],
-        ...(side > 0
-          ? [
-              [-221, 39, 47],
-              [-238, 31, 47],
-            ]
-          : []),
-      ],
-      3,
-    )
+    piping(camel, [
+      [-104, 106, side * 86], [-109, 111, side * 88], [-111, 116, side * 88],
+      [-113, 128, side * 87], [-115, 140, side * 86], [-114, 146, side * 85],
+      [-107, 147, side * 82],
+    ], 5.2)
   }
-  piping(
-    pearl,
-    [
-      [-139, 122, 1],
-      [-142, 129, 0],
-      [-138, 135, -2],
-    ],
-    5.5,
-  )
 }
 
 function trouserThigh(_, patch) {
-  joggers(patch, [
+  twill(patch, [
     [74, 5, 5, 0, 0],
     [49, 69, 68, 0, 0.3],
     [5, 94, 88, 0, 0.25],
@@ -378,7 +302,7 @@ function trouserThigh(_, patch) {
 }
 
 function trouserLeg(loft, patch) {
-  joggers(patch, [
+  twill(patch, [
     [54, 2, 2, 0, 0],
     [40, 39, 39, 0, 0.4],
     [19, 54, 55, 0, 0.32],
@@ -390,23 +314,23 @@ function trouserLeg(loft, patch) {
     [-109, 64, 59, 9, 0.78],
     [-151, 63, 58, 9, 0.67],
     [-190, 60, 56, 7, 0.82],
-    [-215, 57, 54, 6],
-    [-234, 55, 52, 5, 1.25],
-    [-249, 57, 54, 5, 1.36],
-    [-263, 53, 50, 4, 1.3],
-    [-276, 55, 52, 3, 1.46],
-    [-288, 48, 47, 2, 1.15],
-    [-295, 40, 39, 1, 0.5],
+    [-215, 59, 55, 6, .64],
+    [-234, 58, 54, 5, .62],
+    [-252, 57, 54, 5, .59],
+    [-271, 56, 53, 4, .61],
+    [-292, 55, 52, 3, .63],
+    [-312, 55, 52, 2, .61],
+    [-330, 54, 52, 1, .46],
   ])
   loft(
     [
-      [-289, 41, 40, 1, 0, 0.85],
-      [-294, 43, 42, 1],
-      [-298, 42, 40, 1, 0, 0.89],
-      [-316, 39, 37],
-      [-322, 40, 38],
-      [-325, 37, 35, 0, 0, 0.86],
-      [-324, 24, 22, 0, 0, 0.65],
+      [-325, 54, 52, 1, 0, .88],
+      [-328, 55, 53, 1],
+      [-330, 55, 53, 1, 0, .91],
+      [-346, 55, 53],
+      [-347, 54, 52],
+      [-347, 51, 49, 0, 0, .72],
+      [-340, 24, 22, 0, 0, .52],
     ],
     camel,
     26,
@@ -533,19 +457,19 @@ function joint(parent, x, y, z) {
 }
 
 export function* sculptBody(mapped = true) {
-  const torso = shape(mapped, crewNeck, fitTorso)
+  const torso = shape(mapped, foldedTop, fitTorso)
   yield
   // The sleeve and upper arm share a shoulder transform and material.
   // Keep independent rings and normals inside one draw at each detail level.
   const arm = shape(mapped, (loft, patch) => {
     loft([
-      [38, 0, 0],
-      [36, 14, 12],
-      [30, 24, 22],
-      [22, 31, 29],
-      [12, 36, 33],
-      [-4, 39, 36],
-      [-29, 40, 36],
+      [39, 0, 0, 0, -11],
+      [37, 17, 15, 0, -10],
+      [31, 30, 27, 0, -9],
+      [22, 39, 36, 0, -8],
+      [9, 46, 43, 0, -6],
+      [-7, 49, 46, 0, -5],
+      [-29, 47, 43, 0, -4],
       [-62, 38, 35],
       [-104, 35, 32],
       [-156, 33, 30],
@@ -718,15 +642,15 @@ export function* sculptFace() {
   // Rings from chin to crown: height, half-width, front and back planes.
   // Broad cheekbones taper into a small round chin.
   const profile = [
-    [-108, 1, 21, 24],
-    [-106, 14, 5.5, 45],
-    [-101, 24.5, 0, 62],
-    [-92, 37.5, -2, 84],
-    [-80, 48.5, -1, 113],
-    [-64, 59.5, -4, 138],
-    [-49, 67, -5, 151],
-    [-33, 72, -5, 162],
-    [-17, 74, -5, 169],
+    [-104, 1, 21, 24],
+    [-102, 13, 6, 45],
+    [-98, 21, 0, 62],
+    [-90, 32.5, -2, 84],
+    [-78, 44, -.5, 113],
+    [-64, 55, -4, 138],
+    [-49, 63, -5, 151],
+    [-33, 69, -5, 162],
+    [-17, 72.5, -5, 169],
     [1, 73, -3, 174],
     [17, 72, -5, 176],
     [36, 72, -4, 175],
@@ -772,14 +696,14 @@ export function* sculptFace() {
     let x = mix(front, back, 0.5 * (1 - edge) ** (edge > 0 ? 1.18 + 0.17 * h : 1))
     if (edge > 0) {
       // Sculpt features directly into the face for a continuous profile.
-      x += 2.1 * bell(y, 9) * bell(a - 31, 18) - 1.3 * bell(y - 16, 7) * bell(a - 30, 20)
-      x -= 5.85 * bell(y + 22, 19) * bell(a - 39, 21)
-      x -= bell(z, 9 + 3 * bell(y + 29, 13)) * (6 * bell(y + 16, 27) + 12 * bell(y + 31, 11))
-      x -= 6.7 * bell(a - 11, 5.9) * bell(y + 35, 6)
+      x += 2.7 * bell(y, 10) * bell(a - 31, 19) - 1.1 * bell(y - 18, 8) * bell(a - 30, 20)
+      x -= 6.6 * bell(y + 23, 21) * bell(a - 38, 22)
+      x -= bell(z, 7.6 + 2.8 * bell(y + 29, 13)) * (6.8 * bell(y + 16, 28) + 10.8 * bell(y + 30, 10))
+      x -= 5.9 * bell(a - 9.7, 5.4) * bell(y + 34, 6)
       x += .88 * bell(y + 46, 7) * bell(z, 3)
       x -= 3.6 * bell(y + 63, 13) * bell(z, 22)
-      x -= 2.4 * bell(y + 92, 11) * bell(z, 22)
-      x += 1.5 * bell(a - 27, 4) * bell(y + 59, 5)
+      x -= 2.8 * bell(y + 89, 10) * bell(z, 21)
+      x += 1.35 * bell(a - 24, 5) * bell(y + 58, 6)
     }
     return [x, y, z]
   }
@@ -789,19 +713,19 @@ export function* sculptFace() {
     56,
     (u, v) => {
       const t = 2 * u - 1
-      return contour(mix(-108, 107, v), PI * t * (0.34 + 0.66 * abs(t) ** 1.7))
+      return contour(mix(profile[0][0], 107, v), PI * t * (0.34 + 0.66 * abs(t) ** 1.7))
     },
     (u, v, x, y, z) => {
       const a = abs(z)
-      const cheek = bell(a - 44, 23) * bell(y + 22, 16)
-      const shadow = bell(a - 32, 20) * bell(y - 4, 10)
-      const tip = bell(a, 13) * bell(y + 39, 5)
+      const cheek = bell(a - 41, 21) * bell(y + 21, 14)
+      const shadow = bell(a - 32, 20) * bell(y - 7, 8)
+      const tip = bell(a, 12) * bell(y + 38, 5)
       return scratch
         .copy(paint(skin))
-        .lerp(paint(0xe5978d), .38 * cheek)
-        .lerp(paint(0xe89b86), .22 * bell(y + 29,9) * bell(z,14))
-        .lerp(paint(0x87514a), .27 * shadow + .26 * tip)
-        .multiplyScalar(1 - 0.125 * soft(a, 45, 70) - 0.23 * soft(-y, 92, 108))
+        .lerp(paint(0xe47c79), .49 * cheek)
+        .lerp(paint(0xed9080), .35 * bell(y + 29,9) * bell(z,14))
+        .lerp(paint(0x873f3f), .42 * shadow + .22 * tip)
+        .multiplyScalar(1 - .15 * soft(a, 45, 70) - .25 * soft(-y, 90, 104))
     },
   )
 
@@ -825,6 +749,10 @@ export function* sculptFace() {
 
   const closed = [],
     gaze = []
+  // Share the canthi across the lids, blink and iris morph. A level outer
+  // corner softens the apparent tilt when she looks down at the keyboard.
+  const innerEye = 14.5, eyeSpan = 34
+  const eyeLine = u => -.65 + .55 * u
   for (const s of [-1, 1]) {
     const pt = (y, z, d) => face(y, z * s, d)
     oval(0xe4a388, [74, -8, s*72], [12, 25, 8], 14)
@@ -839,7 +767,7 @@ export function* sculptFace() {
     strand(0xf5c477,loop,1.15,18,'gold')
     oval(0xffdc95, [68,-25,79*s],[2.2,2.3,2.4],8,'gold')
     oval(0xfff1d5, [68,-41,77*s],[3.25,3.65,3.25],10,'gold')
-    oval(0x783a32, pt(-37.8, 10.6, 0.45), [1.1, 1.1, 2.5])
+    oval(0x985745, pt(-36.8, 9.6, 0.32), [.95, .86, 2.15])
     sheet(
       21,
       4,
@@ -848,16 +776,16 @@ export function* sculptFace() {
         const inner = 1 - soft(u, 0, 0.68)
         const arch = sin(u * PI)
         const y =
-          16.8 + .46*s + 3.5 * sin(u * PI * .91) - 2.95 * u ** 4 + v * (.3 + 4.1 * arch ** .57) * (1.26 - .53 * u)
+          19.4 + .38*s + 3.6 * sin(u * PI * .91) - 6.2 * u ** 3 + v * (.35 + 4.3 * arch ** .46) * (1.37 - .69 * u)
         const furrow = -6.3 * inner + (s === 1 ? 3.6 : -1.3) * arch
-        return pt(y + annoyed * furrow, 11 + 47 * u - 2.1 * inner * annoyed, 1.1)
+        return pt(y + annoyed * furrow, 12 + 44 * u - 2.1 * inner * annoyed, 1.1)
       }),
-      (u, v) => scratch.copy(paint(0x382524)).lerp(paint(0xa4775b), .52 * bell(u,.138) + .14 * v),
+      (u, v) => scratch.copy(paint(0x392323)).lerp(paint(0xaf715b), .62 * bell(u,.17) + .17 * v),
       'expression',
     )
     const eye = (u, v) => {
       const width = sin(PI * u)
-      return pt((v - .435) * 10.65 * width ** .72 + 2.3 * u - 1.18, 16 + 31 * u, 0.47 + 3.65 * width * sin(v * PI))
+      return pt((v - .42) * 13.6 * width ** .77 + eyeLine(u), innerEye + eyeSpan * u, .56 + 3.45 * width * sin(v * PI))
     }
     const moving = () => batches.get('eyes').points.length
     sheet(
@@ -865,40 +793,41 @@ export function* sculptFace() {
       13,
       eye,
       (u, v, x, y, z) => {
-        const r = Math.hypot(abs(z) - 31.35, y - .6)
-        if (r < 3.2) return 0x130f11
-        if (r < 6.15) return r > 5.43 ? 0x241918 : y > 0 ? 0x39221c : 0x74452c
-        const shade = .62*soft(v,.64,1) + .39*(1-soft(sin(PI*u),0,.42))
-        return scratch.copy(paint(0xf5e7de)).lerp(paint(0xae7668),shade)
+        const r = Math.hypot(abs(z) - 31, y - .9)
+        if (r < 4) return 0x170e12
+        if (r < 7.7) return r > 6.6 ? 0x29191a :
+          scratch.copy(paint(0x372020)).lerp(paint(0x975332), soft(-y,-1,5))
+        const shade = .61*soft(v,.58,1) + .43*(1-soft(sin(PI*u),0,.45))
+        return scratch.copy(paint(0xf6e6db)).lerp(paint(0x9d5e53),shade)
       },
       'eyes',
     )
-    oval(0xffffff, pt(2.2, 31.1 + s * 1.85, 4.03), [0.64, 1.17, 1.06], 8, 'eyes')
-    oval(0xf3e4ce, pt(-1.4, 31.1 - s * 2.28, 3.92), [0.38, 0.46, 0.55], 6, 'eyes')
+    oval(0xffffff, pt(2.9, 31 + s * 2.25, 4.03), [.72, 1.36, 1.26], 8, 'eyes')
+    oval(0xffe4c6, pt(-1.9, 31 - s * 2.68, 3.79), [.45, .65, .71], 6, 'eyes')
     const edge = moving()
     strand(
       0x231519,
       Array.from({ length: 15 }, (_, i) => eye(i / 14, 1)),
-      (t) => 0.22 + sin(t * PI) ** 0.63 * (.61 + .94 * t),
+      (t) => .23 + sin(t * PI) ** .63 * (.7 + 1.32 * t),
       16,
       'eyes',
     )
-    strand(0x332022, [eye(0.83, 1), eye(0.97, 1), pt(3.2, 51, 0.4)], (t) => 0.95 * (1 - t), 5, 'eyes')
+    strand(0x332022, [eye(.81, 1), eye(.95, 1), pt(3.3, 53, .65)], (t) => 1.24 * (1 - t), 5, 'eyes')
     // A delicate lid crease and tapered lash line frame the animated blink.
     strand(
-      0xb27a62,
+      0xa96353,
       Array.from({ length: 12 }, (_, i) => {
         const u = 0.11 + i / 13.2
-        return pt(eye(u, 1)[1] + 2.55, 16 + 31 * u, 0.55)
+        return pt(eye(u, 1)[1] + 3.22, innerEye + eyeSpan * u, .55)
       }),
-      (t) => 0.36 * sin(t * PI),
+      (t) => .5 * sin(t * PI),
       13,
     )
     const points = batches.get('eyes').points
     for (let i = closed.length; i < moving(); i += 3) {
       const z = points[i + 2]
-      const u = T.MathUtils.clamp((abs(z) - 16) / 31, 0, 1)
-      const y = 2.3 * u - 1.18 - 2.3 * sin(PI * u)
+      const u = T.MathUtils.clamp((abs(z) - innerEye) / eyeSpan, 0, 1)
+      const y = eyeLine(u) - 2.45 * sin(PI * u)
       // Shift the painted iris and its two catchlights together over the
       // curved eye. Keep the inner corners, lashes and eyelids stationary.
       if (i < edge) {
@@ -917,12 +846,12 @@ export function* sculptFace() {
 
   // A soft lip line curves with the small smile when she looks up.
   function mouth(u, v, jaw, rounded, grin, annoyed) {
-    const z = (u - 0.5) * (46.5 + 5.8 * jaw - 16 * rounded + 5.8 * grin - 2.5 * annoyed)
+    const z = (u - 0.5) * (43.5 + 5.8 * jaw - 16 * rounded + 5.8 * grin - 2.5 * annoyed)
     const w = sin(u * PI)
     if (annoyed && v > 0.5) v = Math.max(0.5, 1.5 * v - 0.5)
     const press = 1 - annoyed * (0.72 - 0.52 * soft(abs(v - 0.5), 0.07, 0.4))
-    const seam = -62 + (2.25 - 6.5 * annoyed) * (1 - w) + .6 * (u-.5)
-    const y = seam + press * (v - .5) * (12.2 + 2.9 * bell(abs(z) - 5.5, 4)) * w ** .72
+    const seam = -60.7 + (3.5 - 6.5 * annoyed) * (1 - w) + .55 * (u-.5)
+    const y = seam + press * (v - .5) * (11.4 + 4.4 * v * bell(abs(z) - 5.3, 4)) * w ** .8
     const gap = jaw * w ** 0.55 * (soft(v, 0.31, 0.62) * 12 - 9)
     const pout = sin(PI * v) ** 0.6 + 0.85 * sin(2 * PI * v) ** 2
     const lift = grin * (4.1 * (1 - w) ** 1.25 + 1.3 * v * w)
@@ -934,10 +863,11 @@ export function* sculptFace() {
     expressive(mouth),
     (u, v) => {
       const w = sin(PI * u)
-      const lip = v < .5 ? 0xd37d76 : 0xb45b5b
+      const lip = v < .5 ? 0xdb776c : 0xbb5650
       const seam = bell(v-.5,.073)
-      return scratch.copy(paint(lip)).lerp(paint(0x6d3436),.87*seam)
-        .lerp(paint(skin), .32 * soft(abs(v-.5),.34,.5)+.17*(1-w))
+      return scratch.copy(paint(lip)).lerp(paint(0x743532),.84*seam)
+        .lerp(paint(0xffb59a), .26 * bell(v-.24,.1) * w ** 6)
+        .lerp(paint(skin), .55 * soft(abs(v-.5),.33,.5)+.27*(1-w))
     },
     'expression',
   )
@@ -1069,7 +999,7 @@ function* buildCompanion(scene, matte, face, prepared) {
   const hand = new T.Quaternion()
   const inverse = new T.Quaternion()
   const home = vec(islandSeat.z - laptop.z, laptop.y - islandSeat.y, laptop.x - islandSeat.x)
-  const screen = home.clone().add(vec(-0.15, 0.1355, 0))
+  const screen = home.clone().add(vec(-0.15, 0.191, 0))
   const tabby = vec(
     islandSeat.z - islandCat.z + 0.09,
     islandCat.y - islandSeat.y + 0.246,
@@ -1138,7 +1068,7 @@ function* buildCompanion(scene, matte, face, prepared) {
     spine.rotation.set(
       -.021 + shift * .016 + .025 * pause,
       .025 + .055 * glance + .008 * sin(.8 * time),
-      .207 + .012 * breath - .034 * pause,
+      .165 + .012 * breath - .034 * pause,
       'YXZ',
     )
     inverse.copy(spine.quaternion).invert()

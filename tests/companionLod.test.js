@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
-import { createCompanion } from '../src/companion.js'
+import { createCompanion, sculptBody } from '../src/companion.js'
 import { distantGrid } from '../src/companionLod.js'
+import { stagedBuild } from '../src/stagedBuild.js'
 import { alignReflection } from '../src/mirror.js'
 import { islandSeat } from '../src/island.js'
 
@@ -14,7 +15,7 @@ test('coarser sheets stop on their own last row and column and retain winding', 
   assert.ok(ids.every(i => i >= 20 && i < 44))
 })
 
-test('packing keeps unit normals at the eyelids and lips, rig weights and bright knit highlights', () => {
+test('packing keeps unit normals at the eyelids and lips, rig weights and bright accessory highlights', () => {
   const scene = new T.Scene()
   createCompanion(scene)
   const n = new T.Vector3(), t = new T.Vector3(), tint = new T.Vector3()
@@ -159,4 +160,34 @@ test('the mirror and a distant lounge view reuse the animated rig and restore cl
   assert.equal(draw(camera, 720), reflected)
   // A high resolution close-up from the same position needs full detail.
   assert.equal(draw(camera, 1440), original)
+})
+
+test('both detail levels keep the folded neckline, exposed shoulders and belt in the existing meshes', () => {
+  const { torso, arm, waist } = stagedBuild(sculptBody)()
+  // Sample only vertices actually referenced by each draw range, so a
+  // missing seam or material transition in the mirror is caught too.
+  function surfaces(geometry, distant) {
+    const { position, color, skinMask } = geometry.attributes
+    const { index, drawRange } = geometry
+    const ids = distant ? index.array.subarray(drawRange.count) : index.array.subarray(0, drawRange.count)
+    const spans = new Set()
+    for (const i of ids) {
+      const y = position.getY(i)
+      const r = color.getX(i), g = color.getY(i), b = color.getZ(i)
+      if (skinMask.getX(i)) {
+        if (Math.abs(position.getZ(i)) > .09 && y > .38 && y < .46) spans.add('shoulder')
+      } else if (Math.max(r,g,b) < .05) spans.add('knit')
+      else if (r > .07 && r < .2 && r > 2*g && g > b) spans.add('leather')
+      else if (r > .23 && r < .65 && r > g && g > b) spans.add('twill')
+      else if (r > .8 && g > .35 && b < .3) spans.add('gold')
+    }
+    return spans
+  }
+  for (const distant of [false, true]) {
+    const top = surfaces(torso, distant)
+    assert.ok(top.has('shoulder') && top.has('knit') && top.has('gold'))
+    assert.ok(surfaces(arm, distant).has('knit'))
+    const belt = surfaces(waist, distant)
+    assert.ok(belt.has('leather') && belt.has('twill') && belt.has('gold'))
+  }
 })
