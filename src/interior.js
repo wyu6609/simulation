@@ -15,7 +15,7 @@ import { layout } from './entryLayout.js'
 import { addCatStation } from './catStation.js'
 import { createClock } from './clock.js'
 import { addHallDecor } from './hallDecor.js'
-import { islandSeat } from './island.js'
+import { islandSeat, stoolLeg, stoolFootrest } from './island.js'
 
 // Reuse these untextured templates for the architecture and the moving parts.
 // Only the beveled boxes share normals across faces. Keep the ordinary box's
@@ -839,6 +839,10 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
     }
   }
   ball(gold, fruitX, 1.142, fruitZ, 0.08, 0.081, 0.081)
+  // A single small, indexed template bakes both foot rings into the
+  // existing Island batch. No extra material, render pass or mesh.
+  const footRing = mergeVertices(new THREE.TorusGeometry(
+    stoolFootrest.radius, stoolFootrest.tube, 6, 16).rotateX(pi / 2).deleteAttribute('uv'))
   for (const side of [-1, 1]) {
     const seated = side === -1
     const x = seated ? islandSeat.x : 0.806,
@@ -849,14 +853,11 @@ export function createInterior(scene, clock = createClock(), pocket = createPock
     for (const a of [-1, 1])
       for (const b of [-1, 1]) {
         shadow(x + a * 0.173, z + b * 0.165, 0.031, 0.031, 0.001, 0.53, 0.059)
-        rod(ink, [x + a * 0.173, 0.012, z + b * 0.165], [x + a * 0.108, 0.638, z + b * 0.108], 0.017)
+        const { lower, upper, radius } = stoolLeg
+        rod(ink, [x + a * lower[0], lower[1], z + b * lower[2]],
+          [x + a * upper[0], upper[1], z + b * upper[2]], radius)
       }
-    if (seated) {
-      for (const s of [-1, 1]) rod(ink, [x + s * 0.146, 0.275, z + 0.141], [x + s * 0.176, 0.275, 4.72], 0.012)
-      rod(brass, [x - 0.176, 0.275, 4.72], [x + 0.176, 0.275, 4.72], 0.015)
-    } else {
-      rod(brass, [x - 0.148, 0.225, z - 0.147], [x + 0.148, 0.225, z - 0.147], 0.014)
-    }
+    add(footRing, ink, x, stoolFootrest.y, z, 1, 1, 1)
     cyl(walnut, x, 0.631, z, 0.211, 0.07)
     cyl(moss, x, 0.684, z, 0.215, 0.061)
   }

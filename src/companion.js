@@ -7,7 +7,7 @@ import { addHair, createHairGeometry } from './companionHair.js'
 import { companionMaterial, joinRings } from './companionSurface.js'
 import { wrapDiffuse } from './characterLight.js'
 import { attachDetail, distantGrid, finishSurface } from './companionLod.js'
-import { islandSeat, laptop, islandCat, islandGlance, typingPause, typingActivity } from './island.js'
+import { islandSeat, laptop, islandCat, islandGlance, typingPause, typingActivity, stoolFootrest } from './island.js'
 const { clamp } = T.MathUtils
 const vec = (...args) => new T.Vector3(...args)
 const down = vec(0, -1, 0)
@@ -1011,8 +1011,10 @@ function* buildCompanion(scene, matte, face, prepared) {
   for (const limb of [left, right]) {
     const side = limb === left ? 1 : -1
     const ankle = new T.Quaternion().setFromEuler(new T.Euler(0, 0.1 * side, 0.548 + 0.018 * side, 'YZX'))
-    target.set(0.119, 0.062 + 0.015, 0).applyQuaternion(ankle)
-    target.add(vec(islandSeat.z - 4.72, 0.275 - islandSeat.y, 0.1 * side))
+    const lateral = 0.10
+    const forward = Math.sqrt(stoolFootrest.radius ** 2 - lateral ** 2)
+    target.set(0.119, 0.062 + stoolFootrest.tube, 0).applyQuaternion(ankle)
+    target.add(vec(-forward, stoolFootrest.y - islandSeat.y, lateral * side))
     pole.set(-1, 0, 0.07 * side)
     solve(limb.hip, limb.knee, limb.ankle, target, pole, ankle)
     limb.shin.scale.y = shinLength / 0.389

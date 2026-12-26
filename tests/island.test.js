@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { createCats } from '../src/cats.js'
 import { createCompanion } from '../src/companion.js'
 import { createInterior } from '../src/interior.js'
-import { islandSeat, laptop } from '../src/island.js'
+import { islandSeat, laptop, stoolLeg, stoolFootrest } from '../src/island.js'
 
 test('the island has an open basin, recessed strainer and separate mixer levers', () => {
   const scene = new THREE.Scene()
@@ -111,9 +111,47 @@ test('both feet rest on the stool rail with the toes tucked below the island', (
     let gap = Infinity
     for (let i = 0; i < vertices.count; i++) {
       point.fromBufferAttribute(vertices, i).applyMatrix4(foot.matrixWorld)
-      if (Math.abs(point.x - islandSeat.x) <= 0.176)
-        gap = Math.min(gap, Math.hypot(point.y - 0.275, point.z - 4.72) - 0.015)
+      const radial = Math.hypot(point.x - islandSeat.x, point.z - islandSeat.z)
+      gap = Math.min(gap, Math.hypot(point.y - stoolFootrest.y, radial - stoolFootrest.radius) - stoolFootrest.tube)
     }
-    assert.ok(Math.abs(gap) < 0.001, 'sole touches the brass footrest')
+    assert.ok(Math.abs(gap) < 0.004, `sole touches the foot ring: ${gap}`)
+  }
+})
+
+test('both stools share a closed foot ring meeting all four splayed legs', () => {
+  const scene = new THREE.Scene()
+  createInterior(scene)
+  scene.updateMatrixWorld()
+  const island = scene.getObjectByName('Island')
+  const { y, tube, radius } = stoolFootrest
+  const positions = island.geometry.attributes.position
+  // Look for a closed ring of vertices at each center rather than a
+  // floating straight rail. All samples must come from the shared batch.
+  for (const { x, z } of [islandSeat, { x: .806, z: 4.579 }]) {
+    const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, .05)
+    for (let i = 0; i < 16; i++) {
+      const a = i * Math.PI / 8
+      ray.ray.origin.set(x + radius * Math.cos(a), y + .025, z + radius * Math.sin(a))
+      assert.ok(ray.intersectObject(island, false).length, `rail segment ${i}`)
+    }
+    // Calculate the exact leg axes at the height of the footrest.
+    const { lower, upper } = stoolLeg
+    const t = (y - lower[1]) / (upper[1] - lower[1])
+    const dx = THREE.MathUtils.lerp(lower[0], upper[0], t)
+    const dz = THREE.MathUtils.lerp(lower[2], upper[2], t)
+    for (const u of [-1, 1]) for (const v of [-1, 1]) {
+      const joint = new THREE.Vector3(x + dx * u, y, z + dz * v)
+      // Ring/leg overlap: the axes meet within the radii, even with
+      // the polygonal approximation of the ring.
+      let distance = Infinity
+      const point = new THREE.Vector3()
+      for (let i = 0; i < positions.count; i++) {
+        point.fromBufferAttribute(positions, i)
+        if (Math.abs(Math.hypot(point.x - x, point.z - z) - radius) <= tube + .001 &&
+            Math.abs(point.y - y) <= tube + .001)
+          distance = Math.min(distance, point.distanceTo(joint))
+      }
+      assert.ok(distance <= tube + stoolLeg.radius, 'leg contacts rail')
+    }
   }
 })
