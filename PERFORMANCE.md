@@ -1,5 +1,17 @@
 # Walking and first-use performance
 
+## Phase 35: exact indexed normal preparation
+
+The Phase 34 CPU trace of 22 Low body builds attributed 1,027 ms of cumulative sample time to indexed and nonindexed normal computation, nested inside the 1,658 ms surface preparation stage. For ordinary indexed Float32 sheets, accumulate the area-weighted cross products directly in the normal attribute's Float32 array, retaining the original per-triangle rounding, duplicate-index behavior and final normalization. Unsupported layouts and nonindexed geometry use Three's generic method. Tests compare raw bytes, including degenerate triangles, repeated indices, unused vertices, rotated shapes, existing normals and alternative attribute formats. The pinned Pearl source regenerates exactly, and Low and full-detail closed/open bodies have identical attribute, index, metadata and pose hashes.
+
+Two alternating paired Node 22.23.5 Low body build benchmarks (seven measured pairs after warmup) yielded medians 245.06 to 225.27 ms (8.1% lower), and 257.27 to 233.10 ms (9.4% lower) with order reversed. All seven initial candidate samples and six of seven reverse samples were faster. Repeat using `node --expose-gc scripts/pearlSurfaceProfile.mjs /path/to/baseline`.
+
+A 4x CPU-throttled headless Chromium phone-layout Low ABBA comparison using `PROFILE_ENTRY_TIME=1 PROFILE_TRIPS=1 PROFILE_CPU=4 PROFILE_DEVICE=phone PROFILE_QUALITY=low` measured first entry handler means 2441 to 2384 ms (2.3% lower), and warm entry means 2118.25 to 1661.75 ms (21.6% lower). Warm vehicle body preparation averaged 1091.75 to 737.75 ms (32.4% lower); first-entry body preparation 1170.5 to 1143.5 ms. This host workload includes JIT and repeated entry variance, not physical mobile hardware, first paint or FPS.
+
+Rejected adjacent trials: avoiding the wheel expand/reindex round trip retained exact final geometry but measured 26.30 to 24.53 ms then 23.31 to 23.00 ms, with several slower samples. Skipping unused UV and normal allocation in untextured tubes matched the body hashes but only lowered median body preparation 240.82 to 238.15 ms then 242.43 to 234.05 ms. These did not justify additional implementation.
+
+Local verification: 472 unit tests, production build, four targeted Chromium interaction/recovery tests and Low budget guard with three B1 round trips and both desk-swipe orientations passed.
+
 ## Phase 34: indexed fender welding without repeated attribute hashes
 
 The parked Pearl's indexed fender sheets have 8,674 position/color vertices referenced by 47,676 triangle corners. Memoize each source vertex's first welded index, retaining Three's position quantization, RGB8 equality and first-occurrence index order. Unexpected attribute layouts and geometry metadata use the original generic weld. Exact Low and full-detail closed/open mesh hashes and pinned importer output match the previous source. The unit regression covers all 256 normalized color bins, position bin boundaries, repeated indices and metadata fallback.

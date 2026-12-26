@@ -74,8 +74,10 @@ function parkedBatches(code) {
     if (code.split(from).length !== 2) throw Error('Unexpected Pearl batch source: '+from)
     code = code.replace(from,to)
   }
-  edit("import * as T from 'three';","import * as T from 'three';\nimport { trimBox, joinFinish, ParkedLinePath, weldFenderSheets } from './pearlBatch.js';")
+  edit("import * as T from 'three';","import * as T from 'three';\nimport { trimBox, joinFinish, ParkedLinePath, weldFenderSheets, parkedNormals } from './pearlBatch.js';")
   edit("geo.computeVertexNormals();\n    return add(geo, mat)","if (mat.map) geo.computeVertexNormals();\n    return add(geo, mat)")
+  edit('if (!geo.userData.fender) geo.computeVertexNormals();','if (!geo.userData.fender) parkedNormals(geo);')
+  edit('    joined.computeVertexNormals();','    parkedNormals(joined);')
   edit("new RoundedBoxGeometry(...dims, 2, bevel)","(mat.map ? new RoundedBoxGeometry(...dims, 2, bevel) : trimBox(dims,bevel))")
   edit("function studioMap() {\n  const w = 512,\n    h = w / 2;", "function studioMap(w = 512) {\n  const h = w / 2;")
   // The parked wipers never move. Expand the guide sprite and exhaust

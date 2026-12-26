@@ -165,3 +165,45 @@ export function weldFenderSheets(geometry) {
     .setAttribute('color',new BufferAttribute(outColors.slice(0,count*3),3,true))
     .setIndex(new BufferAttribute(ids,1))
 }
+
+// Exact indexed normal accumulation for fresh packed Float32 sheets.
+// Avoid the generic attribute accessors in every triangle and every vertex.
+// Preserve the per-triangle Float32 accumulation and normalization order.
+export function parkedNormals(g) {
+  const {position,normal}=g.attributes, index=g.index
+  if (!index?.isBufferAttribute || index.normalized || index.itemSize!==1 ||
+      !(index.array instanceof Uint16Array || index.array instanceof Uint32Array) ||
+      index.count%3 || !position?.isBufferAttribute || position.normalized ||
+      position.itemSize!==3 || !(position.array instanceof Float32Array) ||
+      (normal && (!normal.isBufferAttribute || normal.normalized || normal.itemSize!==3 ||
+        normal.count!==position.count || !(normal.array instanceof Float32Array)))) {
+    g.computeVertexNormals()
+    return
+  }
+  const p=position.array,ids=index.array
+  const attr=normal ?? new BufferAttribute(new Float32Array(p.length),3)
+  const n=attr.array
+  if(normal)n.fill(0)
+  else g.setAttribute('normal',attr)
+  for(let i=0;i<ids.length;i+=3){
+    const a=ids[i]*3,b=ids[i+1]*3,c=ids[i+2]*3
+    const x=p[c]-p[b],y=p[c+1]-p[b+1],z=p[c+2]-p[b+2]
+    const u=p[a]-p[b],v=p[a+1]-p[b+1],w=p[a+2]-p[b+2]
+    const nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u
+    // Three reads all three previous values before writing the new ones.
+    // Repeated indices produce a zero cross product, but keep this
+    // ordering for exact degenerate triangles as well.
+    const ax=n[a]+nx,ay=n[a+1]+ny,az=n[a+2]+nz
+    const bx=n[b]+nx,by=n[b+1]+ny,bz=n[b+2]+nz
+    const cx=n[c]+nx,cy=n[c+1]+ny,cz=n[c+2]+nz
+    n[a]=ax;n[a+1]=ay;n[a+2]=az
+    n[b]=bx;n[b+1]=by;n[b+2]=bz
+    n[c]=cx;n[c+1]=cy;n[c+2]=cz
+  }
+  for(let i=0;i<n.length;i+=3){
+    const x=n[i],y=n[i+1],z=n[i+2]
+    const inv=1/(Math.sqrt(x*x+y*y+z*z)||1)
+    n[i]=x*inv;n[i+1]=y*inv;n[i+2]=z*inv
+  }
+  attr.needsUpdate=true
+}
