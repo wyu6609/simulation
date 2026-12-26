@@ -108,3 +108,37 @@ test('a turn during idle preparation finishes the same actor before the first po
   assert.equal(anchor.children.length,1)
   assert.ok(anchor.getObjectByName('Companion hand'))
 })
+
+test('refined seated idle retains the original geometry and animation budget', () => {
+  const scene = new THREE.Scene()
+  const update = createCompanion(scene)
+  const root = scene.getObjectByName('Companion')
+  const meshes = []
+  root.traverse(o => { if (o.isMesh) meshes.push(o) })
+  assert.equal(meshes.length, 20)
+  assert.equal(meshes.reduce((n,o) => n + o.geometry.attributes.position.count, 0), 31930)
+  assert.equal(meshes.reduce((n,o) => n + o.geometry.drawRange.count / 3, 0), 57024)
+  const eyes = root.getObjectByName('Companion eyes')
+  const hair = root.getObjectByName('Companion hair')
+  const geometry = meshes.map(o => o.geometry)
+  const versions = geometry.map(g => g.attributes.position.version)
+  const bones = hair.skeleton.bones.slice()
+  assert.equal(bones.length, 2)
+  let blink = 0, open = Infinity, minSway = Infinity, maxSway = -Infinity
+  for (let i = 0; i < 420; i++) {
+    update(i / 30)
+    scene.updateMatrixWorld()
+    blink = Math.max(blink, eyes.morphTargetInfluences[0])
+    open = Math.min(open, eyes.morphTargetInfluences[0])
+    minSway = Math.min(minSway, hair.morphTargetInfluences[0])
+    maxSway = Math.max(maxSway, hair.morphTargetInfluences[0])
+    assert.ok(eyes.morphTargetInfluences.every(Number.isFinite))
+    assert.ok(hair.morphTargetInfluences.every(Number.isFinite))
+    assert.ok(eyes.morphTargetInfluences[0] >= 0 && eyes.morphTargetInfluences[0] <= 1)
+  }
+  assert.ok(blink > .9 && open === 0)
+  assert.ok(maxSway - minSway > .05 && Math.max(Math.abs(minSway), Math.abs(maxSway)) < .15)
+  assert.deepEqual(hair.skeleton.bones, bones)
+  assert.deepEqual(meshes.map(o => o.geometry), geometry)
+  assert.deepEqual(geometry.map(g => g.attributes.position.version), versions)
+})

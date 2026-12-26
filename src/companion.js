@@ -1131,12 +1131,14 @@ function* buildCompanion(scene, matte, face, prepared) {
     const glance = islandGlance(time)
     const pause = typingPause(time)
     const typing = typingActivity(time, pause)
-    const breath = sin(time * 1.57 + .24 * sin(.61 * time))
-    const shift = sin(time * .93)
+    // Reuse the original two idle oscillators: a relaxed breath and a slower
+    // seated weight transfer. The shirt and hair already follow these joints.
+    const breath = sin(time * 1.43 + .24 * sin(.61 * time))
+    const shift = sin(time * .72)
     spine.rotation.set(
-      -.021 + shift * .012 + .025 * pause,
+      -.021 + shift * .016 + .025 * pause,
       .025 + .055 * glance + .008 * sin(.8 * time),
-      .207 + .009 * breath - .034 * pause,
+      .207 + .012 * breath - .034 * pause,
       'YXZ',
     )
     inverse.copy(spine.quaternion).invert()
@@ -1148,19 +1150,19 @@ function* buildCompanion(scene, matte, face, prepared) {
     const pitch =
       Math.atan2(-target.y, Math.hypot(target.x, target.z)) + Math.asin((0.086 * upperScale) / target.length())
     neck.rotation.set(
-      0.015 * shift + 0.07 * glance,
+      0.022 * shift + 0.07 * glance,
       yaw + 0.015 * sin(time * 1.24),
-      pitch + 0.012 * breath,
+      pitch + 0.009 * breath,
       'YZX',
     )
     // Rest the eyes between bursts and briefly close them on the turn.
     const t = time % 13.8
-    const blink = lid(t, 2.13) + lid(t, 5.66) + lid(t, 7.67) + lid(t, 11.73) + .72 * lid(t, 12.01)
+    const blink = lid(t, 2.13) + lid(t, 5.39) + lid(t, 7.67) + lid(t, 11.58) + .72 * lid(t, 11.91)
     // Lead the turn slightly with the eyes, then settle as the head catches up.
     const lead = islandGlance(time + 0.16) - glance
-    face.userData.blink(blink, 0.16 * sin(time * 3.2) * (1 - glance) + 0.9 * lead)
-    face.userData.speak(0, 0, 0.16 + 0.27 * glance + 0.04 * shift)
-    face.userData.motion(.042 * shift + .024 * breath - .065 * lead, .12)
+    face.userData.blink(blink, 0.12 * sin(time * 2.7) * (1 - glance) + 0.9 * lead)
+    face.userData.speak(0, 0, 0.13 + 0.27 * glance + 0.035 * shift)
+    face.userData.motion(.055 * shift + .018 * breath - .065 * lead, .12)
 
     const beat = 2.46 * time + 0.18 * sin(3.52 * time) + 0.1 * sin(1.32 * time)
     type(left, 1, time, beat, typing)
