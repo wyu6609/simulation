@@ -157,7 +157,7 @@ async function start() {
   const primed = !directGarage && primeWaterfront(renderer,camera,outdoorScene)
   await effects.ready()
   await loading.stage(touch && !directGarage ? 'Preparing the first walk' : 'Rendering the apartment', 94)
-  const computer = createComputer(desk.screen, camera, view, sound, player.phoneScreen, touch)
+  const computer = createComputer(desk.screen, camera, view, sound, player.phoneScreen)
   function releaseApartmentTargets() {
     // Drop private framebuffers before allocating B1. Keep the apartment
     // geometry, textures, player and state warm for the instant desk return.
@@ -318,7 +318,6 @@ async function start() {
   const context = watchContext(renderer, {
     scene, outdoorScene, garage, loading,
     pause() {
-      computer.hideLockScreen()
       renderer.setAnimationLoop(null)
       resetTimer()
       warm?.dispose()
@@ -416,14 +415,7 @@ async function start() {
       deskWarm?.schedule()
       warm.schedule()
     }
-    // A static DOM copy of the existing artwork is safe only around the
-    // unoccluded resting desk pose. Immediately use the real depth-tested
-    // 3D screen when moving, turning, reading, or carrying a cat.
-    const { player: visitor, carry } = game.state
-    const sharpLock = touch && computer.sleepingDesk && !game.interacting && !menu.open &&
-      !game.state.walking && !game.state.inspectingPC && !carry.cat &&
-      Math.abs(Math.atan2(Math.sin(visitor.yaw), Math.cos(visitor.yaw))) < .25 && Math.abs(visitor.pitch + .15) < .25
-    computer.project(width, height, touch && (quality.tier === 0 || (low && quality.constrained)), !game.deskZooming, sharpLock)
+    computer.project(width, height, touch && (quality.tier === 0 || (low && quality.constrained)), !game.deskZooming)
     const gpuTime = gpu?.stop()
     stats?.end(now, gpuTime, elapsed, paused)
     if (startupPending && !context.lost && !renderer.getContext().isContextLost()) {

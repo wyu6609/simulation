@@ -91,57 +91,7 @@ export function panelProjection(geometry, eye, cache, compact = false) {
   return result
 }
 
-// Only the unobstructed, resting mobile desk benefits from this sharp
-// layer. Borrow the exact existing CanvasTexture source (no second paint,
-// texture, scene pass or larger game buffer). The 3D screen still renders
-// for movement, fallback browsers, reflections and emitted room light.
-function createDeskLockScreen(screen, camera, toScreen, perspective, touch) {
-  if (!touch || !perspective || !globalThis.CSS?.supports('clip-path', 'polygon(0% 0%,100% 0%,100% 100%,0% 100%)')) return null
-  const layer = document.getElementById('deskLockScreen')
-  const map = screen.material.map, canvas = map?.image
-  if (!layer || !(canvas instanceof HTMLCanvasElement)) return null
-  const vp = new THREE.Matrix4(), lastCamera = new THREE.Matrix4(), lastProjection = new THREE.Matrix4()
-  const viewport = new THREE.Matrix4(), css = new THREE.Matrix4()
-  const frustum = new THREE.Frustum(), eye = new THREE.Vector3(), lastEye = new THREE.Vector3(NaN,0,0)
-  let projection, projected = false, lastWidth = 0, lastHeight = 0
-  function hide() { if (!layer.hidden) layer.hidden = true }
-  function project(width, height, eligible) {
-    // CanvasTexture starts at version 1; the first finished artwork
-    // increments it. Never show a blank canvas over the 3D monitor.
-    if (!eligible || map.version < 2 || !screen.visible || !screen.parent.visible) return hide()
-    if (projected && lastCamera.equals(camera.matrixWorldInverse) && lastProjection.equals(camera.projectionMatrix) &&
-        width === lastWidth && height === lastHeight) {
-      if (layer.hidden) layer.hidden = false
-      return
-    }
-    vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-    eye.copy(camera.position).applyMatrix4(toScreen)
-    frustum.setFromProjectionMatrix(vp)
-    if (eye.z < .55 || !frustum.intersectsObject(screen)) return hide()
-    if (!projection || !eye.equals(lastEye)) {
-      projection = panelProjection(screen.geometry, eye, projection, true)
-      layer.style.clipPath = projection.mask
-      lastEye.copy(eye)
-    }
-    const w = width / 2, h = height / 2
-    viewport.set(w,0,0,w,0,-h,0,h,0,0,1,0,0,0,0,1)
-    css.multiplyMatrices(viewport,vp).multiply(screen.matrixWorld).multiply(projection.matrix)
-    const m = css.elements
-    m[2] = m[6] = m[8] = m[9] = m[11] = m[14] = 0
-    m[10] = 1
-    layer.style.transform = 'matrix3d(' + m.join(',') + ')'
-    if (canvas.parentNode !== layer) layer.append(canvas)
-    lastCamera.copy(camera.matrixWorldInverse)
-    lastProjection.copy(camera.projectionMatrix)
-    lastWidth = width
-    lastHeight = height
-    projected = true
-    if (layer.hidden) layer.hidden = false
-  }
-  return { project, hide }
-}
-
-export function createComputer(screen, camera, view, sound, phoneScreen, touch = false) {
+export function createComputer(screen, camera, view, sound, phoneScreen) {
   const frame = document.getElementById('desktopSite')
   const outer = document.getElementById('portfolio')
   const preview = (import.meta.env.DEV || location.hostname === '127.0.0.1') && import.meta.env.VITE_DESK_SITE
@@ -175,7 +125,6 @@ export function createComputer(screen, camera, view, sound, phoneScreen, touch =
   // fixed even as the chair turns or the browser changes orientation.
   screen.updateWorldMatrix(true, false)
   const toScreen = screen.matrixWorld.clone().invert()
-  const lockScreen = createDeskLockScreen(screen, camera, toScreen, perspective, touch)
   const eye = new THREE.Vector3()
   const lastEye = new THREE.Vector3(NaN, 0, 0)
   const css = new THREE.Matrix4()
@@ -214,7 +163,6 @@ export function createComputer(screen, camera, view, sound, phoneScreen, touch =
   function open() {
     if (!active() || opened) return
     opened = true
-    lockScreen?.hide()
     if (seated) {
       deskFocused = false
       lockDesk()
@@ -239,7 +187,6 @@ export function createComputer(screen, camera, view, sound, phoneScreen, touch =
   function sleep() {
     if (ready && opened) frame.contentWindow?.postMessage('simulation:stand', siteOrigin)
     opened = deskFocused = false
-    lockScreen?.hide()
     clearTimeout(delayed)
     setZoom(false)
     game.classList.remove('desk-locked')
@@ -300,8 +247,7 @@ export function createComputer(screen, camera, view, sound, phoneScreen, touch =
   }
   zoom.addEventListener('click', toggleZoom)
 
-  function project(width, height, compact = false, deskSettled = true, sharpLock = false) {
-    lockScreen?.project(width, height, sharpLock && seated && !opened && !zoomed && deskSettled)
+  function project(width, height, compact = false, deskSettled = true) {
     if (!opened || zoomed) return
     // Do not enable iframe interaction until its moving projection settles.
     if (seated && deskSettled && !deskFocused) {
@@ -382,7 +328,6 @@ export function createComputer(screen, camera, view, sound, phoneScreen, touch =
     open,
     toggleZoom,
     project,
-    hideLockScreen() { lockScreen?.hide() },
     get zoomed() {
       return zoomed
     },

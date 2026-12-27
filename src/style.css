@@ -73,24 +73,6 @@ input:focus-visible {
 #view.action {
   cursor: pointer;
 }
-/* Reuse the painted monitor canvas at the browser's display density,
-   independent of the deliberately reduced-resolution WebGL buffer. */
-#deskLockScreen {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1440px;
-  height: 600px;
-  transform-origin: 0 0;
-  overflow: hidden;
-  pointer-events: none;
-  image-rendering: auto;
-}
-#deskLockScreen canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
 #monitor {
   position: absolute;
   left: 0;
