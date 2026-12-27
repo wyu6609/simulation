@@ -12,6 +12,7 @@ import { advanceStand, startStand } from './player/stand.js'
 import { createRemarks } from './remarks.js'
 import { createCarry } from './carry.js'
 import { createPCView } from './pcView.js'
+import { deskOverviewFov, deskFocusStep, deskLens } from './deskCamera.js'
 import { blocksRay } from './staticRanges.js'
 import { reduceMotion } from './settings.js'
 
@@ -78,7 +79,8 @@ export function setupControls({
     distance = 0,
     baseFov = 0,
     heldFov = 0,
-    deskFov = 0
+    deskFov = 0,
+    deskFocus = 0
   const pcView = createPCView(desk.glass)
   let inspectingPC = false
   const state = {
@@ -166,13 +168,13 @@ export function setupControls({
     const pitch = -Math.atan2(seat.y - center.y, distanceToScreen) - (mobile ? 0 : 0.069)
     if (!walking) player.pitch = clamp(player.pitch + pitch - seat.pitch, -1.42, 1.42)
     seat.pitch = pitch
-    baseFov = walking ? lerp(69, 64, narrow) : fov
+    baseFov = walking ? lerp(69, 64, narrow) : deskOverviewFov(aspect, fov)
     if (garage.active && !mobile) baseFov = 59
     // At pillow height keep both the feet and the room in view, even
     // when rotating a phone without leaving the bed.
     if (resting === restSpots.bed) baseFov = lerp(76, 86, narrow)
     if (resting === restSpots.toilet) baseFov = lerp(76, 95, narrow)
-    if (!restMotion && !transition) camera.fov = baseFov
+    if (!restMotion && !transition) camera.fov = walking ? baseFov : deskLens(baseFov, deskFov, deskFocus)
     camera.updateProjectionMatrix()
   }
   function stopStick() {
@@ -388,6 +390,7 @@ export function setupControls({
     restMotion = null
     clear()
     walking = !walking
+    deskFocus = 0
     prompt = null
     doorExit.hidden = restButton.hidden = true
     // The desk exit is a deliberate action. Keep the game's other reduced
@@ -412,6 +415,7 @@ export function setupControls({
     }
     controls.classList.toggle('walking', walking)
     updatePoseButton()
+    if (!walking) guidance.replayHint()
     pose.blur()
     view.focus({ preventScroll: true })
   }
@@ -441,6 +445,7 @@ export function setupControls({
     else if (computer.readingDesk) {
       clear()
       computer.sleep()
+      guidance.replayHint()
     } else if (computer.readingOnFoot) {
       computer.stand()
       checkPanel = true
@@ -451,6 +456,7 @@ export function setupControls({
   computer.onExit(exitDisplay)
   computer.onWake(() => {
     clear()
+    guidance.dismissHint()
     Object.assign(player, seat)
     desk.cushion.rotation.y = 0
   })
@@ -537,6 +543,7 @@ export function setupControls({
 
   function look(x, y) {
     if (computer.readingDesk || (!x && !y)) return
+    guidance.dismissHint()
     const speed = lookSpeed
     if (inspectingPC) return pcView.turn(x * speed, y * speed)
     player.yaw -= x * speed
@@ -667,7 +674,10 @@ export function setupControls({
     if (!drag.moved) {
       if (Math.hypot(dx, dy) < 5) return
       drag.moved = true
-      if (e.pointerType === 'touch' && !drag.phone && !drag.zoom && !computer.readingDesk) guidance.onTouchLook()
+      if (!drag.phone && !drag.zoom && !computer.readingDesk) {
+        if (e.pointerType === 'touch') guidance.onTouchLook()
+        else guidance.dismissHint()
+      }
       view.classList.remove('action')
     }
     if (drag.phone || drag.zoom) return
@@ -808,6 +818,7 @@ export function setupControls({
   }
   function update(dt) {
     if (garage.busy) return
+    deskFocus = walking || inspectingPC ? 0 : deskFocusStep(deskFocus, computer.readingDesk, dt, reduced.matches || computer.zoomed)
     if (phoneAmount !== Number(phoneOpen)) {
       phoneAmount = reduced.matches ? Number(phoneOpen) : clamp(phoneAmount + dt * (phoneOpen ? 2.65 : -3.3),0,1)
       if (!phoneOpen && !phoneAmount) finishPhone()
@@ -873,8 +884,8 @@ export function setupControls({
         camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ')
       }
       // Leave room for both sleeves in portrait when looking down.
-      let fov = computer.readingDesk ? deskFov
-        : walking ? baseFov + 11 * portrait * down : lerp(baseFov, 70 + 18 * portrait, down)
+      const overview = lerp(baseFov, 70 + 18 * portrait, down)
+      let fov = walking ? baseFov + 11 * portrait * down : deskLens(overview, deskFov, deskFocus)
       if (carry.cat) {
         carry.update(dt, player)
         const wide = 1 - smoothstep(camera.aspect, 0.48, 1.15)
@@ -912,9 +923,11 @@ export function setupControls({
   updatePoseButton()
   return {
     resize, update, state,
+    showDeskHint() { if (computer.sleepingDesk && !walking && !inspectingPC && !phoneOpen) guidance.replayHint() },
+    get deskZooming() { return !walking && !inspectingPC && deskFocus !== Number(computer.readingDesk) },
     get readingPhone() { return phoneOpen && phoneAmount === 1 },
     get interacting() {
-      return !!(keys.size || stick.id !== null || drag || transition || restMotion || carry.busy || garage.moving || garage.busy || phoneAmount !== Number(phoneOpen))
+      return !!(keys.size || stick.id !== null || drag || transition || restMotion || carry.busy || garage.moving || garage.busy || phoneAmount !== Number(phoneOpen) || this.deskZooming)
     },
   }
 }

@@ -89,3 +89,30 @@ for(const [state,options] of [
     assert.deepEqual(changes.at(-1),{sensitivity:1,invertY:true})
   })
 }
+
+test('Desk guidance can replay after learning the drag gesture and on desktop', t => {
+  const visit = setup(t, { touch:false, saved:'{"learned":true}' })
+  const session = visit()
+  session.showHint()
+  assert.equal(session.lookHint.hidden,true)
+  session.replayHint()
+  assert.equal(session.lookHint.hidden,false)
+  session.dismissHint()
+  assert.equal(session.lookHint.hidden,true)
+  session.replayHint()
+  assert.equal(session.lookHint.hidden,false)
+  session.onTouchLook()
+  assert.equal(session.lookHint.hidden,true)
+})
+
+test('The desk cue replays for touch visitors whose onboarding is already complete', t => {
+  const session = setup(t, { saved:'{"learned":true}' })()
+  session.showHint()
+  assert.equal(session.lookHint.hidden,true)
+  session.replayHint()
+  assert.equal(session.lookHint.hidden,false)
+  session.onTouchLook()
+  assert.equal(session.lookHint.hidden,true)
+  session.replayHint()
+  assert.equal(session.lookHint.hidden,false)
+})

@@ -59,8 +59,15 @@
   pointer-events: none;
   user-select: none;
 }
+/* Keep the seated hint off the cat hammocks on the right. Walking still
+   uses the right-side swipe cue above the joystick area. */
+#controls:not(.walking) ~ #lookHint {
+  left: max(22px, env(safe-area-inset-left));
+  right: auto;
+}
 #lookHint[hidden],
-#game.reading #lookHint {
+#game.reading #lookHint,
+#game.desk-locked #lookHint {
   display: none;
 }
 #lookHint svg {
@@ -76,16 +83,9 @@
   fill: var(--look-accent);
 }
 @media (prefers-reduced-motion: no-preference) {
-  #lookHint {
-    animation: look-fade 4.8s both;
-  }
   #lookHint circle {
     animation: look-swipe 1.5s .5s ease-in-out 2;
   }
-}
-@keyframes look-fade {
-  0%, 100% { opacity: 0; }
-  12%, 85% { opacity: 1; }
 }
 @keyframes look-swipe {
   0%, 100% { transform: translateX(0); }

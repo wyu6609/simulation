@@ -117,6 +117,116 @@ async function patch(page, average = false) {
   )
 }
 
+// Read the lens that actually rendered the apartment, not an app-side
+// target value. World-aligned room materials use the main camera's
+// projection matrix, which still exists on the direct low-tier path.
+async function roomLens(page) {
+  return page.evaluateHandle(() => {
+    const gl = document.querySelector('#view').getContext('webgl2')
+    const use = gl.useProgram
+    const locations = new WeakMap()
+    let current
+    gl.useProgram = function (program) {
+      use.call(gl, program)
+      if (!program) return
+      if (!locations.has(program)) {
+        const room = gl.getUniformLocation(program, 'roomLight')
+        locations.set(program, room && gl.getUniformLocation(program, 'projectionMatrix'))
+      }
+      if (locations.get(program)) current = program
+    }
+    return {
+      vertical() {
+        if (!current || !gl.isProgram(current)) return 0
+        const matrix = gl.getUniform(current, locations.get(current))
+        return matrix && matrix[11] === -1 ? Math.atan(1 / matrix[5]) * 360 / Math.PI : 0
+      },
+      restore() { gl.useProgram = use },
+    }
+  })
+}
+
+async function seatedDeskFraming(page, mobile) {
+  test.setTimeout(120_000)
+  await expect(page.locator('#loading')).toBeHidden(ready)
+  const monitor = page.locator('#monitor')
+  const pose = page.locator('#pose')
+  const hint = page.locator('#lookHint')
+  const expectCue = async () => {
+    await expect(hint).toBeVisible()
+    await expect.poll(() => hint.evaluate(node => Number(getComputedStyle(node).opacity)), {timeout:3000})
+      .toBeGreaterThan(0.25)
+  }
+  const { width, height } = page.viewportSize()
+  const tap = (x, y) => mobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y)
+  const press = button => mobile ? button.tap() : button.click()
+  const lens = await roomLens(page)
+  const vertical = () => lens.evaluate(lens => lens.vertical())
+  const horizontal = async () => Math.atan(Math.tan((await vertical()) * Math.PI / 360) * width / height) * 360 / Math.PI
+  try {
+    await expect(monitor).toBeHidden()
+    await expect(pose).toHaveAccessibleName('Stand up')
+    // The same chair now frames both displays and the desk-side hammocks,
+    // including on a narrow portrait touchscreen.
+    await expect.poll(horizontal, ready).toBeGreaterThan(mobile ? 117 : 122)
+    const wide = await vertical()
+    await tap(width / 2, height / 2)
+    await expect(monitor).toHaveClass(/\bonline\b/, ready)
+    await expect(hint).toBeHidden()
+    // The active portfolio retains the previous close framing and tap
+    // margin; only a wake or explicit reader action narrows the lens.
+    // These are the previously shipped close-up lenses at 1152×720 and
+    // 390×844. Keep them rather than scaling the close-up with the new
+    // wide sleeping desk.
+    const close = mobile ? 111.37 : 48.27
+    await expect.poll(vertical, ready).toBeCloseTo(close, 0)
+    expect(wide - close).toBeGreaterThan(12)
+    await expect.poll(async () => (await monitor.boundingBox()).width / width, ready)
+      .toBeGreaterThan(mobile ? 0.88 : 0.80)
+    expect((await monitor.boundingBox()).width / width).toBeLessThan(mobile ? 0.96 : 0.93)
+    await tap(12, height / 2)
+    await expect(monitor).toBeHidden(ready)
+    await expect(pose).toHaveAccessibleName('Stand up')
+    await expectCue()
+    await expect.poll(vertical, ready).toBeCloseTo(wide, 1)
+    // Looking cancels the cue. Re-entering the desk restores the cue
+    // even after the visitor already knows the look controls.
+    if (mobile) {
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{x:width / 2,y:height / 2}] })
+      await cdp.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{x:width / 2+45,y:height / 2}] })
+      await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] })
+      await cdp.detach()
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('simulation.look.v1'))?.learned), ready)
+        .toBe(true)
+    } else {
+      await page.mouse.move(width / 2,height / 2)
+      await page.mouse.down()
+      await page.mouse.move(width / 2+45,height / 2)
+      await page.mouse.up()
+    }
+    await expect(hint).toBeHidden()
+    await press(pose)
+    await expect(pose).toHaveAccessibleName('Desk View')
+    await press(pose)
+    await expect(pose).toHaveAccessibleName('Stand up')
+    await expectCue()
+    await expect(monitor).toBeHidden()
+    await expect.poll(vertical, ready).toBeCloseTo(wide, 1)
+    await tap(width / 2, height / 2)
+    await expect(monitor).toHaveClass(/\bonline\b/, ready)
+    await expect(hint).toBeHidden()
+    await expect.poll(vertical, ready).toBeCloseTo(close, 0)
+  } finally {
+    await lens.evaluate(lens => lens.restore())
+    await lens.dispose()
+  }
+}
+
+test('the seated desk uses a wide lens and restores it with a fresh look cue after browsing', async ({page}) => {
+  await seatedDeskFraming(page, false)
+})
+
 async function firstInputAtDesk(page, input) {
   await expect(page.locator('#loading')).toBeHidden(ready)
   await expect(page.locator('#monitor')).toBeHidden()
@@ -279,20 +389,33 @@ test('cat and monitor have separate interaction targets, dragging the screen ope
   page,
 }) => {
   await wakeDesk(page, ready)
+  const lens = await roomLens(page)
   // The close-up covers most of the desk. Dismiss it before petting a cat.
   await page.mouse.click(15, 260)
   await expect(page.locator('#monitor')).toBeHidden()
   await expect(page.locator('#pose')).toHaveAccessibleName('Stand up')
+  const { width, height } = page.viewportSize()
+  const aspect = width / height
+  const horizontal = async () => Math.atan(Math.tan(await lens.evaluate(lens => lens.vertical()) * Math.PI / 360) * aspect) * 360 / Math.PI
+  await expect.poll(horizontal, ready).toBeCloseTo(125, 0)
+  // Reproject the original scene rays to the wide sleeping lens. The
+  // seat/eye pose has not changed, so the same cats remain the targets.
+  const oldFov = 77 + 8 * Math.max(0, Math.min(1, (1.65-aspect)/1.2))
+  const scale = Math.tan(oldFov * Math.PI / 360) / Math.tan(await lens.evaluate(lens => lens.vertical()) * Math.PI / 360)
+  const move = (x, y) => page.mouse.move(width/2 + (x-width/2)*scale, height/2 + (y-height/2)*scale)
+  const click = (x, y) => page.mouse.click(width/2 + (x-width/2)*scale, height/2 + (y-height/2)*scale)
+  await lens.evaluate(lens => lens.restore())
+  await lens.dispose()
   // Both the sleeping and watchful tabbies are within reach from the desk.
   for (const [x, y] of [
     [1040, 260],
     [1005, 455],
   ]) {
-    await page.mouse.move(880, 350)
+    await move(880, 350)
     await expect(page.locator('#view')).not.toHaveClass(/action/)
-    await page.mouse.move(x, y)
+    await move(x, y)
     await expect(page.locator('#view')).toHaveClass(/action/)
-    await page.mouse.click(x, y)
+    await click(x, y)
   }
   await page.mouse.move(550, 370)
   await page.mouse.down()
@@ -402,6 +525,7 @@ async function useDeskChair(page, mobile) {
     }
   }
   await press(chair)
+  await expect(page.locator('#lookHint')).toBeVisible()
   await expect(chair).toBeHidden()
   await expect(pose).toBeVisible()
   await expect(pose).toHaveAccessibleName('Stand up')
@@ -428,6 +552,9 @@ test('F sits on the couch and stands back up, G returns to the desk', async ({ p
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  test('the seated desk uses a wide lens and restores it with a fresh look cue on touch', async ({page}) => {
+    await seatedDeskFraming(page, true)
+  })
   test('tapping the sleeping monitor starts the apartment audio', async ({ page }) => {
     const { width, height } = page.viewportSize()
     await firstInputAtDesk(page, () => page.touchscreen.tap(width / 2, height / 2))

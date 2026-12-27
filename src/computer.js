@@ -118,7 +118,8 @@ export function createComputer(screen, camera, view, sound, phoneScreen) {
     onFoot = false,
     zoomed = false,
     opened = false,
-    ready = false
+    ready = false,
+    deskFocused = false
   let delayed
   // The primary screen is bolted to the desk. Its local transform stays
   // fixed even as the chair turns or the browser changes orientation.
@@ -153,6 +154,7 @@ export function createComputer(screen, camera, view, sound, phoneScreen) {
     if (opened) reveal()
   }
   function reveal() {
+    if (seated && !deskFocused && !zoomed) return
     clearTimeout(delayed)
     monitor.classList.remove('waiting', 'slow')
     monitor.classList.add('online')
@@ -162,10 +164,14 @@ export function createComputer(screen, camera, view, sound, phoneScreen) {
     if (!active() || opened) return
     opened = true
     if (seated) {
+      deskFocused = false
       lockDesk()
       game.classList.add('desk-locked')
     }
-    if (ready) return reveal()
+    if (ready) {
+      if (seated && !deskFocused) monitor.classList.add('waiting')
+      return reveal()
+    }
     // Only the first explicit monitor, phone or reader action starts a
     // navigation. Keep this iframe alive to preserve history and scroll.
     if (!frame.hasAttribute('src')) {
@@ -180,7 +186,7 @@ export function createComputer(screen, camera, view, sound, phoneScreen) {
   // and input. Dismissing the desktop does not change the player's pose.
   function sleep() {
     if (ready && opened) frame.contentWindow?.postMessage('simulation:stand', siteOrigin)
-    opened = false
+    opened = deskFocused = false
     clearTimeout(delayed)
     setZoom(false)
     game.classList.remove('desk-locked')
@@ -219,6 +225,7 @@ export function createComputer(screen, camera, view, sound, phoneScreen) {
     if (on) open()
     projected = false
     zoomed = on
+    if (on && ready && opened) reveal()
     monitor.classList.toggle('zoomed', on)
     game.classList.toggle('reading', on)
     game.classList.toggle('phone-reading', on && phone)
@@ -240,8 +247,13 @@ export function createComputer(screen, camera, view, sound, phoneScreen) {
   }
   zoom.addEventListener('click', toggleZoom)
 
-  function project(width, height, compact = false) {
+  function project(width, height, compact = false, deskSettled = true) {
     if (!opened || zoomed) return
+    // Do not enable iframe interaction until its moving projection settles.
+    if (seated && deskSettled && !deskFocused) {
+      deskFocused = true
+      if (ready) reveal()
+    }
     if (phone) {
       // The hand and glass move together. Project the same iframe at a
       // genuine mobile viewport, without a texture capture or second site.

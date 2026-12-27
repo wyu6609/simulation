@@ -40,7 +40,7 @@ export function cpuSplit(code,id) {
   }
   const apartmentFrame = createApartmentFrame({`)
     span('game.update(dt)','controls')
-    span('computer.project(width, height, touch && (quality.tier === 0 || (low && quality.constrained)))','monitor')
+    span('computer.project(width, height, touch && (quality.tier === 0 || (low && quality.constrained)), !game.deskZooming)','monitor')
   }
   return code
 }

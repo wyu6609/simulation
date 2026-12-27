@@ -53,11 +53,26 @@ export function createLookControls({key='simulation.look.v1',onChange}){
     clearTimeout(timer)
     hint.hidden=true
   }
+  function revealHint(){
+    dismissHint()
+    hint.hidden=false
+    // A return can happen while the walking hint is still visible. Replay
+    // the swipe icon as well as restarting the four-second cue timer.
+    for (const animation of hint.getAnimations?.({subtree:true}) ?? []) {
+      animation.cancel()
+      animation.play()
+    }
+    timer=setTimeout(dismissHint,4800)
+  }
   function showHint(){
     if(shown||learned||!matchMedia('(pointer: coarse)').matches)return
     shown=true
-    hint.hidden=false
-    timer=setTimeout(dismissHint,4800)
+    revealHint()
+  }
+  // Explicit returns to the sleeping desktop are contextual guidance, not
+  // first-time onboarding. Replay even after the visitor learned to drag.
+  function replayHint(){
+    revealHint()
   }
   function onTouchLook(){
     dismissHint()
@@ -65,5 +80,5 @@ export function createLookControls({key='simulation.look.v1',onChange}){
     learned=true
     save()
   }
-  return {showHint,dismissHint,onTouchLook}
+  return {showHint,replayHint,dismissHint,onTouchLook}
 }

@@ -362,7 +362,7 @@ async function start() {
     const reading = computer.zoomed || menu.open || computer.readingDesk ||
       ((touch || quality.tier <= 1) && !game.interacting && game.readingPhone)
     const idleHz = touch ? (quality.tier===0 || (quality.tier===1 && budget.constrained) ? 20 : 30) : 60
-    const elapsed = frames.step(now, reading, covered, game.interacting,idleHz,touch && quality.tier <= 1 && !quality.automatic)
+    const elapsed = frames.step(now, reading && (!game.deskZooming || computer.zoomed), covered, game.interacting,idleHz,touch && quality.tier <= 1 && !quality.automatic)
     if (elapsed === null) return
     const paused = reading || frames.idle
     if (paused !== pausedSampling) {
@@ -415,7 +415,7 @@ async function start() {
       deskWarm?.schedule()
       warm.schedule()
     }
-    computer.project(width, height, touch && (quality.tier === 0 || (low && quality.constrained)))
+    computer.project(width, height, touch && (quality.tier === 0 || (low && quality.constrained)), !game.deskZooming)
     const gpuTime = gpu?.stop()
     stats?.end(now, gpuTime, elapsed, paused)
     if (startupPending && !context.lost && !renderer.getContext().isContextLost()) {
@@ -430,6 +430,7 @@ async function start() {
     if (touch) mirror.prepareOutput(renderer)
     warm.prime()
     loading.finish()
+    game.showDeskHint()
   }
   document.querySelector('#controls').hidden = false
   if (!document.hidden && !context.lost) renderer.setAnimationLoop(draw)
