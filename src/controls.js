@@ -12,7 +12,7 @@ import { advanceStand, startStand } from './player/stand.js'
 import { createRemarks } from './remarks.js'
 import { createCarry } from './carry.js'
 import { createPCView } from './pcView.js'
-import { deskOverviewFov, deskOverviewYaw, deskGazeFov, deskFocusStep, deskLens } from './deskCamera.js'
+import { deskOverviewFov, deskOverviewYaw, deskOverviewPitch, deskGazeFov, deskFocusStep, deskLens } from './deskCamera.js'
 import { blocksRay } from './staticRanges.js'
 import { reduceMotion } from './settings.js'
 
@@ -880,9 +880,11 @@ export function setupControls({
         camera.position.x = deskChair.x - seatedEyeOffset * Math.sin(yaw)
         camera.position.z = deskChair.z - seatedEyeOffset * Math.cos(yaw)
       }
-      const viewYaw = walking ? player.yaw : deskOverviewYaw(camera.aspect, touch.matches, player.yaw, deskFocus, carry.cat ? 1 : phoneAmount)
-      if (camera.rotation.x !== player.pitch || camera.rotation.y !== viewYaw || camera.rotation.z !== 0) {
-        camera.rotation.set(player.pitch, viewYaw, 0, 'YXZ')
+      const handView = carry.cat ? 1 : phoneAmount
+      const viewYaw = walking ? player.yaw : deskOverviewYaw(camera.aspect, touch.matches, player.yaw, deskFocus, handView)
+      const viewPitch = walking ? player.pitch : deskOverviewPitch(camera.aspect, touch.matches, player.pitch, seat.pitch, player.yaw, deskFocus, handView)
+      if (camera.rotation.x !== viewPitch || camera.rotation.y !== viewYaw || camera.rotation.z !== 0) {
+        camera.rotation.set(viewPitch, viewYaw, 0, 'YXZ')
       }
       // Leave room for both sleeves in portrait when looking down.
       const seatedFov = deskGazeFov(baseFov, camera.aspect, player.yaw)

@@ -15,20 +15,34 @@ export function deskOverviewFov(aspect, previousFov, touch = false) {
   const previous = Math.min(cap, verticalFor(125))
   // Fit the main curved monitor and the inward-facing cat instead of
   // stretching the entire desk, letting the left monitor crop naturally.
-  const portrait = Math.min(previous, verticalFor(94))
+  const portrait = Math.min(previous, verticalFor(91))
   return Math.max(previousFov, 100, MathUtils.lerp(previous, portrait, portraitWeight(aspect, touch)))
 }
 
-// Aim the overview slightly toward the hammocks. Do not rotate the chair
-// or player; smoothly restore the unmodified aim on direct looking, phone
-// viewing or portfolio focus so the main monitor is exactly centered.
-export function deskOverviewYaw(aspect, touch, yaw, focus, phoneAmount = 0) {
+// Fade the portrait composition on a deliberate look away or when raising
+// the phone or opening the portfolio. Other camera modes keep their aim.
+function overviewAmount(aspect, touch, yaw, focus, phoneAmount) {
   const weight = portraitWeight(aspect, touch)
-  if (!weight) return yaw
+  if (!weight) return 0
   const angle = Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw)))
-  const amount = weight * (1 - MathUtils.smoothstep(angle, .2, .7)) *
+  return weight * (1 - MathUtils.smoothstep(angle, .2, .7)) *
     (1 - MathUtils.smoothstep(focus, 0, 1)) * (1 - MathUtils.smoothstep(phoneAmount, 0, 1))
-  return yaw - MathUtils.degToRad(10) * amount
+}
+
+// Keep the curved glass slightly left of center and the cat at the right.
+// This changes only the camera aim, never the chair or player's pose.
+export function deskOverviewYaw(aspect, touch, yaw, focus, phoneAmount = 0) {
+  return yaw - MathUtils.degToRad(8) * overviewAmount(aspect, touch, yaw, focus, phoneAmount)
+}
+
+// Raise the resting gaze so the keyboard fills the bottom of the frame,
+// instead of the knees and floor. Taper the tilt in shorter browser views
+// to keep the monitor tappable and the keyboard clear of the bottom HUD.
+export function deskOverviewPitch(aspect, touch, pitch, seatPitch, yaw, focus, phoneAmount = 0) {
+  const amount = overviewAmount(aspect, touch, yaw, focus, phoneAmount)
+  if (!amount) return pitch
+  const tilt = MathUtils.lerp(12, 10, MathUtils.smoothstep(aspect, .52, .59))
+  return pitch + MathUtils.degToRad(tilt) * amount * (1 - MathUtils.smoothstep(Math.abs(pitch - seatPitch), .12, .5))
 }
 
 // The wide portrait lens is only useful while looking at the desk. Ease

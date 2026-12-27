@@ -166,10 +166,10 @@ async function seatedDeskFraming(page, mobile) {
   try {
     await expect(monitor).toBeHidden()
     await expect(pose).toHaveAccessibleName('Stand up')
-    // The portrait touchscreen uses a tighter, cat-oriented 94° horizontal
+    // The portrait touchscreen uses a tighter, cat-oriented 91° horizontal
     // overview at both full-height and embedded iPhone viewport sizes.
     if (mobile) {
-      const portraitFov = (w, h) => Math.atan(Math.tan(94 * Math.PI / 360) * h / w) * 360 / Math.PI
+      const portraitFov = (w, h) => Math.atan(Math.tan(91 * Math.PI / 360) * h / w) * 360 / Math.PI
       await expect.poll(vertical, ready).toBeCloseTo(portraitFov(width, height), 0)
       await page.setViewportSize({ width: 440, height: 748 })
       await expect.poll(vertical, ready).toBeCloseTo(portraitFov(440, 748), 0)

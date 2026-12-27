@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { deskOverviewFov, deskOverviewYaw, deskGazeFov, deskFocusStep, deskLens } from '../src/deskCamera.js'
+import { deskOverviewFov, deskOverviewYaw, deskOverviewPitch, deskGazeFov, deskFocusStep, deskLens } from '../src/deskCamera.js'
 import { deskChair, seatedEyeOffset } from '../src/navigation.js'
 import { hammocks } from '../src/hammocks.js'
 
@@ -19,17 +19,17 @@ test('the touchscreen portrait overview prioritizes a bigger monitor and near ca
   }
   for (const aspect of [390/844, 440/956, 440/748, 320/568]) {
     const fov = deskOverviewFov(aspect, 77, true)
-    assert.ok(Math.abs(fov - verticalFov(94, aspect)) < 1e-8)
+    assert.ok(Math.abs(fov - verticalFov(91, aspect)) < 1e-8)
     assert.ok(fov < oldOverview(aspect))
   }
   assert.equal(deskOverviewFov(.47, 138, true), 138, 'never narrow past the pre-existing fit lens')
   // Fade the new composition out before the near-square/landscape range.
-  const expected = (verticalFov(94, .775) + oldOverview(.775)) / 2
+  const expected = (verticalFov(91, .775) + oldOverview(.775)) / 2
   assert.ok(Math.abs(deskOverviewFov(.775, 77, true) - expected) < 1e-8)
 })
 
 test('portrait desk aim favors the cat, relaxes on swivel and becomes centered for reading or phone use', () => {
-  const aspect = 440 / 956, offset = Math.PI / 18
+  const aspect = 440 / 956, offset = 8 * Math.PI / 180
   assert.ok(Math.abs(deskOverviewYaw(aspect, true, 0, 0) + offset) < 1e-8)
   assert.equal(deskOverviewYaw(aspect, true, 0, 1), 0)
   assert.ok(Math.abs(deskOverviewYaw(aspect, true, 0, .5) + offset / 2) < 1e-8)
@@ -45,32 +45,75 @@ test('portrait desk aim favors the cat, relaxes on swivel and becomes centered f
   assert.ok(Math.abs(deskOverviewYaw(.775, true, 0, 0) + offset / 2) < 1e-8)
 })
 
+test('portrait desk pitch follows the composition and leaves direct looking and focus unchanged', () => {
+  const aspect = 440 / 956, seatPitch = -.145, offset = 12 * Math.PI / 180
+  const aim = (pitch = seatPitch, yaw = 0, focus = 0, phone = 0, a = aspect, touch = true) =>
+    deskOverviewPitch(a, touch, pitch, seatPitch, yaw, focus, phone)
+  assert.ok(Math.abs(aim() - (seatPitch + offset)) < 1e-8)
+  assert.ok(Math.abs(aim(seatPitch, 0, .5) - (seatPitch + offset / 2)) < 1e-8)
+  assert.equal(aim(seatPitch, 0, 1), seatPitch)
+  assert.equal(aim(seatPitch, 0, 0, 1), seatPitch)
+  assert.equal(aim(seatPitch, Math.PI), seatPitch)
+  assert.ok(Math.abs(aim(seatPitch, .45) - (seatPitch + offset / 2)) < 1e-8)
+  assert.ok(Math.abs(aim(seatPitch, 2 * Math.PI) - (seatPitch + offset)) < 1e-8)
+  assert.ok(Math.abs(aim(seatPitch - .31) - (seatPitch - .31 + offset / 2)) < 1e-8)
+  assert.equal(aim(seatPitch + .5), seatPitch + .5)
+  assert.equal(aim(seatPitch - .5), seatPitch - .5)
+  assert.ok(Math.abs(aim(seatPitch, 0, 0, 0, .555) - (seatPitch + 11 * Math.PI / 180)) < 1e-8)
+  assert.ok(Math.abs(aim(seatPitch, 0, 0, 0, .59) - (seatPitch + 10 * Math.PI / 180)) < 1e-8)
+  assert.equal(aim(seatPitch, 0, 0, 0, aspect, false), seatPitch)
+  assert.equal(aim(seatPitch, 0, 0, 0, 844/390), seatPitch)
+})
+
 test('the seated overview fits the curved monitor and near cat face on portrait and retains the full landscape desk', () => {
-  for (const aspect of [1152/720, 16/9, 844/390, 390/844, 440/956, 440/748, 320/568]) {
+  for (const aspect of [1152/720, 16/9, 844/390, 390/844, 440/956, .5192, 440/748, 320/568]) {
     const mobile = aspect < 1 || aspect > 2, portrait = mobile && aspect < 1
     const camera = new PerspectiveCamera(deskOverviewFov(aspect, 77, mobile), aspect, .018, 48)
     const y = mobile ? 1.114 + .115 : 1.295
     const z = deskChair.z - seatedEyeOffset
     camera.position.set(deskChair.x, y, z)
     const pitch = -Math.atan2(y - 1.114, z - .475) - (mobile ? 0 : .069)
-    camera.rotation.set(pitch, deskOverviewYaw(aspect, mobile, 0, 0), 0, 'YXZ')
+    camera.rotation.set(deskOverviewPitch(aspect, mobile, pitch, pitch, 0, 0), deskOverviewYaw(aspect, mobile, 0, 0), 0, 'YXZ')
     camera.updateMatrixWorld()
     const inside = point => {
       const projection = point.clone().project(camera)
       assert.ok(Math.abs(projection.x) < 1 && Math.abs(projection.y) < 1, `${aspect}: ${point.toArray()} projected to ${projection.toArray()}`)
+      return { x: (1 + projection.x) / 2, y: (1 - projection.y) / 2 }
     }
-    // Actual glass dimensions/1.8 m curvature from desk.js, including all
-    // four corners; the closer side panel is intentionally peripheral.
-    const edgeX = 1.798 * Math.sin(.449 / 1.8)
-    const edgeZ = .473 + 1.8 - 1.798 * Math.cos(.449 / 1.8)
-    for (const x of [-edgeX, edgeX]) for (const y of [-.187, .187]) inside(new Vector3(.015 + x, 1.114 + y, edgeZ))
+    // Actual glass dimensions/1.8 m curvature from desk.js, including
+    // all 48 curved segments; the closer side panel is intentionally peripheral.
+    const top = [], bottom = []
+    for (let i = 0; i <= 48; i++) {
+      const angle = (.898 * i / 48 - .449) / 1.8
+      const x = .015 + 1.798 * Math.sin(angle)
+      const z = .473 + 1.8 - 1.798 * Math.cos(angle)
+      top.push(inside(new Vector3(x, 1.114 + .187, z)))
+      bottom.push(inside(new Vector3(x, 1.114 - .187, z)))
+    }
     if (portrait) {
+      const points = [...top, ...bottom]
+      const minX = Math.min(...points.map(p => p.x)), maxX = Math.max(...points.map(p => p.x))
+      const minY = Math.min(...points.map(p => p.y)), maxY = Math.max(...points.map(p => p.y))
+      const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2
+      assert.ok(maxX - minX > .62 && maxX - minX < .66, 'main monitor fills almost two-thirds of portrait width')
+      assert.ok(Math.abs(centerX - .4) < .02 && Math.abs(centerY - .56) < .02, 'composition centers the desk slightly lower and left')
+      // The screen's curve means its bounding box alone cannot establish an
+      // unobstructed center tap. Interpolate the actual projected top edge.
+      const right = top.findIndex(p => p.x >= .5)
+      assert.ok(right > 0)
+      const a = top[right - 1], b = top[right]
+      const topAtCenter = a.y + (b.y - a.y) * (.5 - a.x) / (b.x - a.x)
+      assert.ok(topAtCenter < .496, 'the center tap lands inside the glass, not above its curved top edge')
       // Ninja's resting face is in front of the hammock center: local head
       // position is roughly (0,14.6,14.35) cm, and the rig faces inward.
       const near = hammocks[0]
       const face = new Vector3(near.x + Math.sin(near.yaw) * .1435, near.y + .146, near.z + Math.cos(near.yaw) * .1435)
       inside(face)
-      inside(face.clone().add(new Vector3(.087, 0, .026)))
+      // Eye centers approximate the skull looking at the player, using
+      // inward-rotated forehead and iris positions. Fur may crop, but
+      // both eyes and the center of the face remain on screen.
+      for (const x of [-.03, .03]) inside(face.clone().add(new Vector3(x, .002, .058)
+        .applyAxisAngle(new Vector3(0, 1, 0), near.yaw + .55)))
     } else {
       for (const point of [new Vector3(-.625, 1.156, .638), new Vector3(.646, .4, .71), ...hammocks.map(cat => new Vector3(cat.x, cat.y + .08, cat.z))]) inside(point)
     }
