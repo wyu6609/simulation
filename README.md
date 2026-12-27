@@ -6,6 +6,8 @@ Explore my Jersey City apartment in first person. Browse my live portfolio on th
 
 Built with Three.js. Characters from [Pearl Garage](https://github.com/wyu6609/pearl-garage) · Weather adapted from [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
+On mobile, stand up and drag in the bottom left to walk. Drag with your right thumb to look around while moving. Tap **?** to adjust look sensitivity or invert the vertical look direction. Your browser saves these settings.
+
 ## Phone and desk
 
 The desk starts on a static screensaver. Click or tap the monitor, or press **Enter** while looking around, to wake it. The camera moves to a closer, fixed view so the next click or swipe goes straight to the portfolio. Click or tap outside the monitor, or press **Esc**, to return to the lock screen and look around while seated. Wake the monitor to resume the same page and scroll position. Use **Stand up** or **F** to leave the chair.

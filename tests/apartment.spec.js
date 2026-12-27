@@ -614,6 +614,7 @@ test.describe('touch', () => {
     expect(await page.locator('#manual').evaluate(d => d.scrollWidth <= d.clientWidth)).toBe(true)
     await expect(page.getByRole('checkbox', { name: 'Reduce motion' })).toHaveCount(0)
     await expect(page.locator('#sensitivity')).toBeVisible()
+    await expect(page.getByRole('checkbox', { name: 'Invert Y' })).not.toBeChecked()
     await page.getByRole('button', { name: 'Close controls' }).tap()
     await page.locator('#pose').tap()
     await expect(page.locator('#joy')).toBeVisible()
@@ -982,6 +983,20 @@ test.describe('B1 touch', () => {
     }
     // CDP can acknowledge touchEnd before the captured joystick pointer
     // is released. Confirm the stick recentered before the next gesture.
+    await expect.poll(thumbY,ready).toBeCloseTo(finger.y,0)
+    // Start looking first, then float the left stick above its usual home.
+    const right = { id:2, x:302, y:480 }
+    const left = { id:3, x:124, y:570 }
+    await touch('touchStart',[right])
+    await touch('touchStart',[right,left])
+    try {
+      await expect.poll(thumbY,ready).toBeCloseTo(left.y,0)
+      await touch('touchMove',[{...right,x:220},{...left,y:530}])
+      await expect.poll(thumbY,ready).toBeLessThan(left.y-15)
+      await expect(page.locator('#lookHint')).toBeHidden()
+    } finally {
+      await touch('touchEnd',[])
+    }
     await expect.poll(thumbY,ready).toBeCloseTo(finger.y,0)
     // The narrow garage button stack must not constrain the reader header.
     await page.setViewportSize({ width:320, height:568 })

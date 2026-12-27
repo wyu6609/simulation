@@ -612,7 +612,7 @@ dl .touch {
   dialog form { display: grid; grid-template-columns: 1.1fr 1fr; column-gap: 16px; }
   dialog .row { grid-column: 1 / -1; }
   dl { grid-column: 1; grid-row: 2 / span 6; grid-template-columns: 1fr 1.14fr; margin-bottom: 0; }
-  dialog form > :is(.graphics, label, .display-options, .conditions) { grid-column: 2; }
+  dialog form > :is(.graphics, #lookSettings, label, .display-options, .conditions) { grid-column: 2; }
   dialog .display-options { margin-top: 10px; }
   dialog .conditions { margin-top: 10px; padding-top: 8px; font-size: 12px; line-height: 1.35; }
 }

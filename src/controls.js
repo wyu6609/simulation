@@ -1,3 +1,5 @@
+import { createLookControls } from './lookControls.js'
+import './lookControls.css'
 import { optionalAnimation } from './uiCompat.js'
 import { ensureDialog } from './dialog.js'
 import * as THREE from 'three'
@@ -42,8 +44,12 @@ export function setupControls({
     restButton = byId('rest'),
     doorExit = byId('doorExit'),
     joy = byId('joy')
-  const manual = ensureDialog(byId('manual')),
-    sensitivity = byId('sensitivity')
+  const manual = ensureDialog(byId('manual'))
+  let lookSpeed = 1, verticalDirection = 1
+  const guidance = createLookControls({onChange({sensitivity, invertY}) {
+    lookSpeed = sensitivity
+    verticalDirection = invertY ? -1 : 1
+  }})
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const keys = new Set()
   const remark = createRemarks(byId('remark'), sound)
@@ -170,6 +176,8 @@ export function setupControls({
     camera.updateProjectionMatrix()
   }
   function stopStick() {
+    if (stick.floating) joy.style.transform = ''
+    stick.floating = false
     stick.id = null
     stick.x = stick.y = 0
     stick.dirty = false
@@ -247,6 +255,8 @@ export function setupControls({
     pose.querySelector('span').textContent = garage.active ? 'Return to Apartment Desk'
       : inspectingPC ? 'Back' : onFoot ? 'Desk View' : resting === restSpots.bed ? 'Get up' : 'Stand up'
     byId('move').hidden = joy.hidden = !onFoot || phoneOpen || !!phoneAmount
+    if (joy.hidden) guidance.dismissHint()
+    else guidance.showHint()
     phoneButton.hidden = inspectingPC || !!carry.cat || resting === restSpots.bed
   }
   function refreshPhone() {
@@ -409,6 +419,7 @@ export function setupControls({
   function showHelp() {
     if (manual.open) return manual.close()
     clear()
+    guidance.dismissHint()
     manual.showModal()
   }
   byId('help').addEventListener('click', showHelp)
@@ -526,7 +537,7 @@ export function setupControls({
 
   function look(x, y) {
     if (computer.readingDesk || (!x && !y)) return
-    const speed = Number(sensitivity.value)
+    const speed = lookSpeed
     if (inspectingPC) return pcView.turn(x * speed, y * speed)
     player.yaw -= x * speed
     if (resting) player.yaw = clamp(player.yaw, resting.facing - 1.45, resting.facing + 1.45)
@@ -630,15 +641,21 @@ export function setupControls({
   game.addEventListener('pointerdown', (e) => {
     // The enlarged reader makes the canvas inert. Only its exposed
     // backdrop belongs to the game, never the iframe or HUD controls.
-    if (e.target !== (computer.zoomed ? game : view) || drag || e.button !== 0 ||
+    if (e.target !== (computer.zoomed ? game : view) || e.button !== 0 ||
         manual.open || carry.busy || garage.busy || (phoneAmount && !phoneOpen)) return
     if (phoneOpen && !computer.zoomed && hitsPhone(e)) return
+    // Capture each thumb independently, even if the look drag began first.
+    if (e.pointerType === 'touch' && !joy.hidden && !computer.zoomed && !computer.readingOnFoot &&
+        stick.id === null && e.clientX < viewWidth / 2 && e.clientY > viewHeight / 2 &&
+        beginStick(e, true)) return
+    if (drag) return
     hover = null
     if (!computer.zoomed) view.focus({ preventScroll: true })
     e.target.setPointerCapture(e.pointerId)
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, phone: phoneOpen, zoom: computer.zoomed }
   })
   game.addEventListener('pointermove', (e) => {
+    if (stick.floating && stick.id === e.pointerId) return stickMove(e)
     if (!drag) {
       if (e.target === view && e.pointerType === 'mouse' && !phoneOpen && !phoneAmount &&
           !computer.zoomed && !computer.readingDesk) hover = e
@@ -650,19 +667,27 @@ export function setupControls({
     if (!drag.moved) {
       if (Math.hypot(dx, dy) < 5) return
       drag.moved = true
+      if (e.pointerType === 'touch' && !drag.phone && !drag.zoom && !computer.readingDesk) guidance.onTouchLook()
       view.classList.remove('action')
     }
     if (drag.phone || drag.zoom) return
-    look(dx * lookScale, dy * lookScale)
+    look(dx * lookScale, dy * lookScale * verticalDirection)
     drag.x = e.clientX
     drag.y = e.clientY
   })
   game.addEventListener('pointerup', (e) => {
-    if (e.pointerId !== drag?.id) return
-    const press = drag
-    drag = null
-    if (press.moved || Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 5 ||
-        press.phone !== phoneOpen || press.zoom !== computer.zoomed || manual.open) return
+    if (stick.floating && stick.id === e.pointerId) {
+      // A tap on a cat, drawer or door must still work in the movement area.
+      const tapped = !stick.moved && Math.hypot(e.clientX - stick.cx, e.clientY - stick.cy) < 5
+      stopStick()
+      if (!tapped || phoneOpen || computer.zoomed || manual.open) return
+    } else {
+      if (e.pointerId !== drag?.id) return
+      const press = drag
+      drag = null
+      if (press.moved || Math.hypot(e.clientX - press.x, e.clientY - press.y) >= 5 ||
+          press.phone !== phoneOpen || press.zoom !== computer.zoomed || manual.open) return
+    }
     if (phoneOpen) {
       if (computer.zoomed || !hitsPhone(e)) exitDisplay()
       return
@@ -697,10 +722,12 @@ export function setupControls({
   for (const type of ['lostpointercapture', 'pointercancel']) {
     game.addEventListener(type, (e) => {
       if (e.pointerId === drag?.id) drag = null
+      if (e.pointerId === stick.id) stopStick()
     })
   }
   const stickMove = (e) => {
     if (e.pointerId !== stick.id) return
+    if (!stick.moved && Math.hypot(e.clientX - stick.cx, e.clientY - stick.cy) >= 5) stick.moved = true
     const { x, y } = stick
     steer(stick, e.clientX - stick.cx, e.clientY - stick.cy)
     if (stick.x !== x || stick.y !== y) stick.dirty = true
@@ -711,22 +738,30 @@ export function setupControls({
   for (const surface of [view,joy]) {
     surface.addEventListener('touchstart', e => e.preventDefault(), { passive: false })
   }
-  joy.addEventListener('pointerdown', (e) => {
-    if (garage.busy || stick.id !== null || e.button !== 0 || phoneOpen || phoneAmount) return
+  function beginStick(e, floating) {
     const rect = joy.getBoundingClientRect()
-    stick.cx = rect.x + rect.width / 2
-    stick.cy = rect.y + rect.height / 2
+    if (!rect.width) return false
+    const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2
+    stick.floating = floating
+    stick.moved = false
+    stick.cx = floating ? e.clientX : cx
+    stick.cy = floating ? e.clientY : cy
+    if (floating) joy.style.transform = `translate(${stick.cx - cx}px, ${stick.cy - cy}px)`
     stick.radius = rect.width * 0.325
     stick.id = e.pointerId
-    joy.setPointerCapture(e.pointerId)
+    const targetSurface = floating ? view : joy
+    targetSurface.setPointerCapture(e.pointerId)
     stickMove(e)
+    return true
+  }
+  joy.addEventListener('pointerdown', (e) => {
+    if (garage.busy || stick.id !== null || e.button !== 0 || phoneOpen || phoneAmount) return
+    beginStick(e, false)
   })
   joy.addEventListener('pointermove', stickMove)
-  for (const type of ['lostpointercapture', 'pointercancel', 'pointerup']) {
-    joy.addEventListener(type, (e) => {
-      if (e.pointerId === stick.id) stopStick()
-    })
-  }
+  joy.addEventListener('pointerup', (e) => {
+    if (e.pointerId === stick.id) stopStick()
+  })
   const axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b))
   function updateApartment(dt) {
     lift.update(dt, reduced.matches)
