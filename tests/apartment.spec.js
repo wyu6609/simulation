@@ -166,9 +166,18 @@ async function seatedDeskFraming(page, mobile) {
   try {
     await expect(monitor).toBeHidden()
     await expect(pose).toHaveAccessibleName('Stand up')
-    // The same chair now frames both displays and the desk-side hammocks,
-    // including on a narrow portrait touchscreen.
-    await expect.poll(horizontal, ready).toBeGreaterThan(mobile ? 117 : 122)
+    // Preserve the wide landscape composition, but do not use the old 150°
+    // lens on a tall portrait touchscreen. A shorter embedded iPhone viewport
+    // can be tighter still, without changing where the seat looks.
+    if (mobile) {
+      await expect.poll(vertical, ready).toBeCloseTo(140, 0)
+      await page.setViewportSize({ width: 440, height: 748 })
+      await expect.poll(vertical, ready).toBeCloseTo(135, 0)
+      await page.setViewportSize({ width, height })
+      await expect.poll(vertical, ready).toBeCloseTo(140, 0)
+    } else {
+      await expect.poll(horizontal, ready).toBeCloseTo(125, 0)
+    }
     const wide = await vertical()
     await tap(width / 2, height / 2)
     await expect(monitor).toHaveClass(/\bonline\b/, ready)
@@ -193,10 +202,19 @@ async function seatedDeskFraming(page, mobile) {
     // even after the visitor already knows the look controls.
     if (mobile) {
       const cdp = await page.context().newCDPSession(page)
-      await cdp.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{x:width / 2,y:height / 2}] })
-      await cdp.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{x:width / 2+45,y:height / 2}] })
-      await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] })
+      const swipe = async delta => {
+        await cdp.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{x:width / 2,y:height / 2}] })
+        await cdp.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{x:width / 2+delta,y:height / 2}] })
+        await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] })
+      }
+      await swipe(140)
+      // A seated look to the side smoothly narrows the lens. Facing the
+      // room should no longer use the monitor-centered ultra-wide lens.
+      await expect.poll(vertical, ready).toBeLessThan(wide - 5)
+      await expect.poll(vertical, ready).toBeGreaterThan(90)
+      await swipe(140)
       await cdp.detach()
+      await expect.poll(vertical, ready).toBeCloseTo(85, 0)
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('simulation.look.v1'))?.learned), ready)
         .toBe(true)
     } else {

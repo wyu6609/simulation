@@ -37,17 +37,31 @@ const gather = `
     // of neighboring pixels that already returned at the far-depth cutoff.
     return nearClip / (1.-textureLod(depth,p,0.).r*(1.-nearClip/farClip));
   }
-  vec3 viewPoint(vec2 p,float d) {
-    return vec3((2.*p-1.)*d/focal,-d);
+  #ifdef OCCLUSION
+  vec3 viewPoint(vec2 p) {
+    // Depth is sampled at full-resolution texel centers, even when the
+    // gather pass runs at half resolution. Pair that depth with the exact
+    // same screen position to avoid false occlusion bands on flat walls.
+    ivec2 dimensions = textureSize(depth,0);
+    vec2 grid = vec2(dimensions);
+    ivec2 texel = clamp(ivec2(floor(p*grid)),ivec2(0),dimensions-ivec2(1));
+    vec2 center = (vec2(texel)+.5)/grid;
+    float d = nearClip / (1.-texelFetch(depth,texel,0).r*(1.-nearClip/farClip));
+    return vec3((2.*center-1.)*d/focal,-d);
   }
+  #endif
   vec3 emissive(vec2 p) {
     vec4 c = texture2D(frame,p);
     return min(c.rgb,vec3(2.))*max(0.,1.-c.a*1.5);
   }
   void main() {
-    float d = distanceAt(coord);
-    vec3 p = viewPoint(coord,d);
-    vec3 n = normalize(cross(dFdx(p),dFdy(p)));
+    #ifdef OCCLUSION
+      vec3 p = viewPoint(coord);
+      float d = -p.z;
+      vec3 n = normalize(cross(dFdx(p),dFdy(p)));
+    #else
+      float d = distanceAt(coord);
+    #endif
     if (d>25.) {
       gl_FragColor=vec4(0.,0.,0.,1.);
       return;
@@ -64,7 +78,7 @@ const gather = `
       vec2 dir = vec2(.743,.669);
       for (int i=0;i<6;i++) {
         vec2 q = coord+dir*axis*(.22+.15*float(i));
-        vec3 delta = viewPoint(q,distanceAt(q))-p;
+        vec3 delta = viewPoint(q)-p;
         float r2 = dot(delta,delta);
         float angle = max(0.,dot(n,delta)*inversesqrt(r2+.00008)-.18);
         ao += angle*(1.-smoothstep(.0002,.0196,r2));

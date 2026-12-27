@@ -147,7 +147,8 @@ test('hidden travel and deferred distant poses catch up on the first visible fra
   }
 })
 
-test('peripheral hammock cats keep interactive detail on focus, pickup and return to the regular view',()=>{
+for (const [name,low,balanced] of [['Low',true,false],['Medium',false,true]])
+test(`${name} peripheral hammock cats keep interactive detail on focus, pickup and return to the regular view`,()=>{
   const scene = new THREE.Scene()
   const pets = createCats(scene, () => .35)
   const eye = new THREE.Vector3(.015,1.229,1.26)
@@ -155,24 +156,24 @@ test('peripheral hammock cats keep interactive detail on focus, pickup and retur
   const sitting = pets.cats.filter(cat => cat.hammock)
   assert.equal(sitting.length,2)
   const full = sitting.map(cat=>rig(cat).geometry)
-  pets.update(.1,.1,eye,true,false,gaze)
+  pets.update(.1,.1,eye,low,balanced,gaze)
   for (const [i,cat] of sitting.entries()) {
     const mesh=rig(cat)
     assert.ok(mesh.geometry.index.count < full[i].index.count*.3)
     const towards=cat.root.position.clone().sub(eye).normalize()
-    pets.update(.2,.1,eye,true,false,towards)
+    pets.update(.2,.1,eye,low,balanced,towards)
     assert.equal(mesh.geometry,full[i])
-    pets.update(.3,.1,eye,true,false,gaze)
+    pets.update(.3,.1,eye,low,balanced,gaze)
     assert.notEqual(mesh.geometry,full[i])
     pets.update(.4,.1,eye,false,true)
     assert.equal(mesh.geometry,full[i])
-    pets.update(.5,.1,eye,true,false,gaze)
+    pets.update(.5,.1,eye,low,balanced,gaze)
     cat.pet()
     assert.equal(mesh.geometry,full[i])
-    pets.update(.6,.1,eye,true,false,gaze)
+    pets.update(.6,.1,eye,low,balanced,gaze)
     assert.equal(mesh.geometry,full[i])
     assert.ok(cat.carry())
-    pets.update(.7,.1,eye,true,false,gaze)
+    pets.update(.7,.1,eye,low,balanced,gaze)
     assert.equal(mesh.geometry,full[i])
   }
 })

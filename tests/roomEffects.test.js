@@ -95,3 +95,20 @@ test('phone Medium filters the glow at quarter scale while retaining full-size d
   assert.deepEqual([glow.width,glow.height],[80,45])
   effects.dispose()
 })
+
+test('High AO uses the same full-resolution depth texel for position and depth',()=>{
+  const {effects,draw,draws} = fixture(true)
+  effects.configure({...presets.high,smaa:false})
+  draw()
+  const [gather,target] = draws[0]
+  assert.equal(gather.defines.OCCLUSION,1)
+  assert.deepEqual([target.width,target.height],[160,90])
+  const shader = gather.fragmentShader
+  assert.match(shader,/textureSize\(depth,0\)/)
+  assert.match(shader,/texelFetch\(depth,texel,0\)/)
+  assert.match(shader,/center = \(vec2\(texel\)\+\.5\)\/grid/)
+  assert.match(shader,/return vec3\(\(2\.\*center-1\.\)\*d\/focal,-d\)/)
+  assert.match(shader,/vec3 p = viewPoint\(coord\)/)
+  assert.match(shader,/vec3 delta = viewPoint\(q\)-p/)
+  effects.dispose()
+})

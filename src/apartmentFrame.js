@@ -91,9 +91,13 @@ export function createApartmentFrame({
     const atDesk = touch && !game.state.walking && !game.state.inspectingPC
     const seatedWindow = atDesk && low
     const paceDesk = seatedWindow && (quality.tier === 0 || quality.constrained)
-    const deskGaze = paceDesk ? gaze.set(0,0,-1).applyQuaternion(camera.quaternion) : null
-    if (!seatedWindow) sweep.reset()
-    const sweeping = seatedWindow && sweep.update(camera.quaternion, time, .18) && paceDesk
+    // The wide desk overview puts the hammock cats in the periphery at
+    // every mobile budget tier. Restore full geometry on sustained focus;
+    // keep the cheaper panorama and pose pacing independent of gaze LOD.
+    const gazeDesk = atDesk && (low || balanced)
+    const deskGaze = gazeDesk ? gaze.set(0,0,-1).applyQuaternion(camera.quaternion) : null
+    if (!gazeDesk) sweep.reset()
+    const sweeping = gazeDesk && sweep.update(camera.quaternion, time, .18)
     pets.update(time, dt, camera.position, low, balanced, deskGaze, sweeping)
     exterior.userData.atDesk = paceDesk
     scene.userData.seatedWindow = atDesk

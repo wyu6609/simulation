@@ -12,7 +12,7 @@ import { advanceStand, startStand } from './player/stand.js'
 import { createRemarks } from './remarks.js'
 import { createCarry } from './carry.js'
 import { createPCView } from './pcView.js'
-import { deskOverviewFov, deskFocusStep, deskLens } from './deskCamera.js'
+import { deskOverviewFov, deskGazeFov, deskFocusStep, deskLens } from './deskCamera.js'
 import { blocksRay } from './staticRanges.js'
 import { reduceMotion } from './settings.js'
 
@@ -174,7 +174,7 @@ export function setupControls({
     // when rotating a phone without leaving the bed.
     if (resting === restSpots.bed) baseFov = lerp(76, 86, narrow)
     if (resting === restSpots.toilet) baseFov = lerp(76, 95, narrow)
-    if (!restMotion && !transition) camera.fov = walking ? baseFov : deskLens(baseFov, deskFov, deskFocus)
+    if (!restMotion && !transition) camera.fov = walking ? baseFov : deskLens(deskGazeFov(baseFov, aspect, player.yaw), deskFov, deskFocus)
     camera.updateProjectionMatrix()
   }
   function stopStick() {
@@ -884,7 +884,8 @@ export function setupControls({
         camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ')
       }
       // Leave room for both sleeves in portrait when looking down.
-      const overview = lerp(baseFov, 70 + 18 * portrait, down)
+      const seatedFov = deskGazeFov(baseFov, camera.aspect, player.yaw)
+      const overview = lerp(seatedFov, 70 + 18 * portrait, down)
       let fov = walking ? baseFov + 11 * portrait * down : deskLens(overview, deskFov, deskFocus)
       if (carry.cat) {
         carry.update(dt, player)
