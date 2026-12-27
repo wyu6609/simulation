@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { MeshBasicMaterial, PlaneGeometry, Vector3 } from 'three'
+import { MeshBasicMaterial, PlaneGeometry, Vector3, Texture, ShaderChunk, SRGBColorSpace, LinearSRGBColorSpace } from 'three'
 import { createClock } from '../src/clock.js'
-import { bindDisplayClock } from '../src/displays.js'
+import { bindDisplayClock, sharpenLockScreen } from '../src/displays.js'
+import { markEmitter } from '../src/roomEffects.js'
 import { panelProjection } from '../src/computer.js'
 
 test('unseen display clocks coalesce changes and refresh on the first visible pass', () => {
@@ -20,6 +21,78 @@ test('unseen display clocks coalesce changes and refresh on the first visible pa
   assert.equal(updates.length, 1)
   material.onBeforeRender()
   assert.deepEqual(updates, ['11:02 AM', '11:02 AM'])
+})
+
+const lockShader = (map, outputColorSpace = SRGBColorSpace) => ({
+  fragmentShader: 'void main() {\n#include <map_fragment>\ngl_FragColor = diffuseColor;\n}',
+  outputColorSpace,
+  uniforms: { map: { value: map } },
+})
+const biasedSample = /texture2D\s*\(\s*map\s*,\s*vMapUv\s*,\s*-0\.55\s*\)/g
+const sample = /\b(?:texture2D|texture|textureLod|textureGrad)\s*\(/g
+
+function assertBiasedMap(shader) {
+  assert.equal((shader.fragmentShader.match(biasedSample) ?? []).length, 1)
+  assert.equal((shader.fragmentShader.match(sample) ?? []).length, 1, 'still exactly one map sample')
+  assert.match(shader.fragmentShader, /#ifdef DECODE_VIDEO_TEXTURE/)
+  assert.match(shader.fragmentShader, /sRGBTransferEOTF\( sampledDiffuseColor \)/)
+  assert.match(shader.fragmentShader, /diffuseColor \*= sampledDiffuseColor;/)
+  assert.ok(!shader.fragmentShader.includes('#include <map_fragment>'), 'only the standard map lookup is specialized')
+}
+
+test('lock screen uses a continuous mip bias with the existing texture and shader hook', () => {
+  const map = new Texture({ width: 1080, height: 450 })
+  map.colorSpace = SRGBColorSpace
+  map.anisotropy = 4
+  const sampler = () => [map.image, map.minFilter, map.magFilter, map.generateMipmaps, map.anisotropy, map.colorSpace, map.version]
+  const original = sampler()
+  const material = new MeshBasicMaterial({ map })
+  let calls = 0
+  material.onBeforeCompile = function (shader) {
+    assert.equal(this, material)
+    calls++
+    shader.fragmentShader = '// previous hook\n' + shader.fragmentShader
+  }
+  material.customProgramCacheKey = () => 'existing-map-hook'
+  const originalKey = material.customProgramCacheKey()
+  sharpenLockScreen(material)
+  const specializedKey = material.customProgramCacheKey()
+  assert.notEqual(specializedKey, originalKey)
+  assert.ok(specializedKey.includes(originalKey), 'preserve the previous program identity')
+  const first = lockShader(map), second = lockShader(map)
+  material.onBeforeCompile(first)
+  material.onBeforeCompile(second)
+  assert.equal(calls, 2)
+  assertBiasedMap(first)
+  assert.ok(first.fragmentShader.startsWith('// previous hook'))
+  // Apart from the bias, the complete Three map chunk is unchanged.
+  assert.ok(first.fragmentShader.includes(ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, -0.55 )')))
+  assert.deepEqual(first, second, 'camera movement must not change the shader or its uniforms')
+  assert.deepEqual(Object.keys(first.uniforms), ['map'])
+  assert.equal(first.uniforms.map.value, map)
+  assert.equal(material.map, map)
+  assert.deepEqual(sampler(), original, 'do not resize, re-upload, or change texture filtering')
+  assert.equal(material.customProgramCacheKey(), specializedKey)
+})
+
+test('mip bias composes with emitter masking for both direct and linear room rendering', () => {
+  const map = new Texture({ width: 1080, height: 450 })
+  const material = new MeshBasicMaterial({ map })
+  sharpenLockScreen(material)
+  const sharpenedKey = material.customProgramCacheKey()
+  markEmitter(material)
+  assert.equal(material.toneMapped, false)
+  assert.notEqual(material.customProgramCacheKey(), sharpenedKey)
+  assert.ok(material.customProgramCacheKey().includes(sharpenedKey))
+  const direct = lockShader(map), linear = lockShader(map, LinearSRGBColorSpace)
+  material.onBeforeCompile(direct)
+  material.onBeforeCompile(linear)
+  assertBiasedMap(direct)
+  assertBiasedMap(linear)
+  assert.doesNotMatch(direct.fragmentShader, /gl_FragColor\.a/)
+  assert.equal((linear.fragmentShader.match(/gl_FragColor\.a\s*=\s*0\.;/g) ?? []).length, 1)
+  assert.deepEqual(Object.keys(direct.uniforms), ['map'])
+  assert.deepEqual(linear.uniforms, direct.uniforms)
 })
 
 test('the moving eye reuses screen projection buffers without changing curved edge alignment', () => {

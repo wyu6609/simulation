@@ -16,6 +16,23 @@ export function texture(width, height, artist, pixel = false) {
 }
 
 
+// Prefer a slightly finer mip level on the existing monitor texture. Keep
+// trilinear interpolation and a single shader lookup: no separate overlay,
+// redraw, extra texture sample, or room-resolution change during a pan.
+export function sharpenLockScreen(material) {
+  const mapFragment = THREE.ShaderChunk.map_fragment
+  const sharper = mapFragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, -0.55 )')
+  if (sharper === mapFragment) return
+  const prepare = material.onBeforeCompile
+  const key = material.customProgramCacheKey()
+  material.onBeforeCompile = function(shader, renderer) {
+    prepare.call(this, shader, renderer)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', sharper)
+  }
+  material.customProgramCacheKey = () => key + ':lock-screen-mip-bias'
+}
+
+
 function star(ctx, x, y, s, color) {
   ctx.fillStyle = color
   ctx.fillRect(x - s, y, 2 * s + 1, 1)
@@ -257,6 +274,7 @@ export async function displays(clock, preloadWallpaper = false) {
   return {
     main, portrait: face,
     bindMain(material) {
+      sharpenLockScreen(material)
       material.onBeforeRender = () => {
         if (!dirty) return
         portrait(complete && avatar.naturalWidth ? avatar : null, main)
