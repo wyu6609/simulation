@@ -99,8 +99,6 @@ export function createComputer(screen, camera, view, sound, phoneScreen) {
   setLeafInert(frame,true)
   if (preview) frame.allow = 'fullscreen; geolocation ' + siteOrigin
   const monitor = document.getElementById('monitor')
-  const opening = monitor.querySelector('.opening')
-  const loadingText = opening.textContent
   const zoom = document.getElementById('zoom')
   const game = document.getElementById('game')
   // Only the visible portfolio frame can signal interactions. Exit requests
@@ -174,12 +172,9 @@ export function createComputer(screen, camera, view, sound, phoneScreen) {
       frame.addEventListener('load', loaded, { once: true })
       frame.src = preview || outer.href
     }
-    opening.textContent = loadingText
+    // The cross-origin frame exposes completion, not byte progress.
     monitor.classList.add('waiting')
-    delayed = setTimeout(() => {
-      monitor.classList.add('slow')
-      opening.textContent = 'Still loading. Open yuwilliam.com from the top of the screen.'
-    }, 9000)
+    delayed = setTimeout(() => monitor.classList.add('slow'), 9000)
   }
   // Keep the iframe and its scroll position, but stop media, projection
   // and input. Dismissing the desktop does not change the player's pose.

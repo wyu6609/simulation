@@ -84,6 +84,7 @@ input:focus-visible {
   pointer-events: none;
   touch-action: auto;
   isolation: isolate;
+  background: #151933;
 }
 #desktopSite {
   position: absolute;
@@ -104,18 +105,59 @@ input:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
-#monitor .opening {
+#monitor .opening,
+.opening p {
   display: none;
 }
-#monitor.waiting:not(.online) .opening {
-  display: grid;
-  place-items: center;
-  padding: 8%;
-  background: #14172e;
-  font-size: 32px;
-  text-align: center;
+#monitor.waiting .opening {
   position: absolute;
   inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65em;
+  text-align: center;
+  font-size: 36px;
+  background:
+    linear-gradient(#a6bcff0a 1px, transparent 1px) center / 1em 1em,
+    linear-gradient(90deg, #a6bcff0a 1px, transparent 1px) center / 1em 1em,
+    radial-gradient(ellipse at 50% 42%, #343967, #1b2043 55%, #12162e);
+}
+/* The 1440px desk panel is projected down to the width of a phone. */
+@media (max-width: 680px) {
+  #monitor.waiting:not(.phone-mode):not(.zoomed) .opening {
+    font-size: 56px;
+    gap: 0.4em;
+  }
+}
+.opening img {
+  width: 3em;
+  height: 3em;
+}
+#portfolioStage {
+  font: 700 1em/1.2 'Silkscreen', monospace;
+  letter-spacing: -0.05em;
+}
+.opening [role='progressbar'] {
+  width: min(15em, 78%);
+  height: 0.55em;
+  position: relative;
+  overflow: hidden;
+  background: #484f78;
+  box-shadow: 0 0 0 0.12em #12152c, 0 0.12em 0 0.12em #626a96;
+}
+.opening [role='progressbar']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 4.5%, #12152c 4.5% 5%);
+}
+#monitor.slow .opening p {
+  display: block;
+  max-width: min(34em, 85%);
+  margin-top: 0.5em;
+  font-size: 0.75em;
 }
 #zoom {
   color: var(--sun);
@@ -465,6 +507,7 @@ kbd {
   border-radius: 2px;
   background: #4f455f;
 }
+.opening [role='progressbar']::before,
 .status [role='progressbar']::before {
   content: '';
   display: block;
@@ -474,6 +517,7 @@ kbd {
   transform: scaleX(var(--fraction, 0.3));
 }
 @media (prefers-reduced-motion: no-preference) {
+  .opening [role='progressbar']::before,
   .status [role='progressbar']:not([aria-valuenow])::before {
     animation: scanning 1s ease-in-out infinite alternate;
   }
@@ -779,8 +823,8 @@ input[type='checkbox'] {
   box-shadow: 0 8px 28px #120a2550;
   z-index: 2;
 }
-#monitor.zoomed .opening {
-  font-size: 16px !important;
+#monitor.zoomed.waiting .opening {
+  font-size: clamp(16px, 2.5vmin, 26px);
 }
 .reading .identity,
 .reading .visit,
@@ -1011,6 +1055,7 @@ dialog:not([open]) { display: none; }
 }
 #monitor.phone-mode:not(.zoomed)::before {
   content: '';
+  z-index: 1;
   position: absolute;
   left: calc(50% - 54px);
   top: 9px;
@@ -1025,7 +1070,7 @@ dialog:not([open]) { display: none; }
   bottom: auto;
   height: calc(100% - var(--phone-inset));
 }
-#monitor.phone-mode:not(.zoomed) .opening { font-size: 20px; }
+#monitor.phone-mode:not(.zoomed) .opening { font-size: 21px; }
 #pose:not([aria-keyshortcuts="G"]) svg { display: none; }
 #pose svg, #phone svg { flex-shrink: 0; }
 #pose[aria-keyshortcuts="G"], #phone {

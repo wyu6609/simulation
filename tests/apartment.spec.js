@@ -469,6 +469,31 @@ test.describe('touch', () => {
     await expect(page.locator('#monitor.online')).toBeVisible(ready)
     await passes.dispose()
   })
+  test('phone and enlarged reader share an indeterminate bar until the portfolio loads', async ({ page }) => {
+    test.skip(!!live, 'Requires a controlled portfolio response')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const response = await delayPortfolio(page)
+    const monitor = page.locator('#monitor')
+    const bar = monitor.locator('[role="progressbar"]')
+    try {
+      await page.locator('#phone').tap()
+      await expect(monitor).toHaveClass(/phone-mode/)
+      await expect(bar).toBeVisible(ready)
+      await expect(bar).toHaveAccessibleName('Loading portfolio')
+      await expect(bar).not.toHaveAttribute('aria-valuenow')
+      expect(await bar.evaluate(el => getComputedStyle(el, '::before').animationName)).toBe('none')
+      await page.locator('#zoom').tap()
+      await expect(monitor).toHaveClass(/zoomed/)
+      await expect(bar).toBeVisible()
+    } finally {
+      response.release()
+    }
+    await expect(monitor).toHaveClass(/online/, ready)
+    await expect(bar).toBeHidden()
+    await expect(page.frameLocator('#desktopSite').getByRole('heading')).toHaveText('William Yu')
+    expect(response.requests()).toBe(1)
+  })
+
   test('read projects at phone width and resume a search after rotating and returning', async ({ page }) => {
     const reader = page.locator('#zoom')
     const frame = page.locator('#desktopSite')
@@ -976,9 +1001,7 @@ test.describe('B1 touch', () => {
   })
 })
 
-test('a slow portfolio response cannot wake a desk after the player locks the screen', async ({ page }) => {
-  test.skip(!!live, 'Requires a controlled portfolio response')
-  await page.emulateMedia({ reducedMotion: 'reduce' })
+async function delayPortfolio(page) {
   let requests = 0, release
   const delayed = new Promise(resolve => { release = resolve })
   await page.route(destination, async route => {
@@ -986,16 +1009,30 @@ test('a slow portfolio response cannot wake a desk after the player locks the sc
     await delayed
     await route.fallback()
   })
+  return { requests: () => requests, release }
+}
+
+test('a slow portfolio response cannot wake a desk after the player locks the screen', async ({ page }) => {
+  test.skip(!!live, 'Requires a controlled portfolio response')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { requests, release } = await delayPortfolio(page)
   await expect(page.locator('#loading')).toBeHidden(ready)
   const monitor = page.locator('#monitor')
   const site = page.locator('#desktopSite')
+  const bar = monitor.locator('[role="progressbar"]')
   expect(await site.getAttribute('src')).toBeNull()
+  await expect(bar).toBeHidden()
   try {
     await page.locator('#view').click()
     await expect(monitor).toHaveClass(/waiting/)
-    await expect.poll(() => requests).toBe(1)
+    await expect.poll(requests).toBe(1)
+    await expect(bar).toBeVisible(ready)
+    await expect(bar).toHaveAccessibleName('Loading portfolio')
+    await expect(bar).not.toHaveAttribute('aria-valuenow')
+    await expect(site).toHaveAttribute('inert', '')
     await page.keyboard.press('Escape')
     await expect(monitor).toBeHidden()
+    await expect(bar).toBeHidden()
     await expect(page.locator('#pose')).toHaveAccessibleName('Stand up')
     await expect(page.locator('#view')).toBeFocused()
   } finally {
@@ -1006,5 +1043,6 @@ test('a slow portfolio response cannot wake a desk after the player locks the sc
   await expect(monitor).not.toHaveClass(/waiting|online|slow/)
   await wakeDesk(page, ready)
   await expect(site).toHaveAttribute('tabindex', '0')
-  expect(requests).toBe(1)
+  await expect(bar).toBeHidden()
+  expect(requests()).toBe(1)
 })

@@ -56,7 +56,12 @@
           allow="fullscreen; geolocation https://www.yuwilliam.com"
           tabindex="-1"
         ></iframe>
-        <p class="opening">Opening portfolio…</p>
+        <div class="opening">
+          <img src="./sunset.svg" width="96" height="96" alt="" />
+          <span id="portfolioStage" role="status">Loading portfolio</span>
+          <div role="progressbar" aria-labelledby="portfolioStage"></div>
+          <p role="status">Taking a while? Open yuwilliam.com from the link above.</p>
+        </div>
       </div>
       <div id="loading" class="status">
         <span id="loadingStage" role="status">Entering the apartment</span>
