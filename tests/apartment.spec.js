@@ -166,15 +166,18 @@ async function seatedDeskFraming(page, mobile) {
   try {
     await expect(monitor).toBeHidden()
     await expect(pose).toHaveAccessibleName('Stand up')
-    // Preserve the wide landscape composition, but do not use the old 150°
-    // lens on a tall portrait touchscreen. A shorter embedded iPhone viewport
-    // can be tighter still, without changing where the seat looks.
+    // The portrait touchscreen uses a tighter, cat-oriented 94° horizontal
+    // overview at both full-height and embedded iPhone viewport sizes.
     if (mobile) {
-      await expect.poll(vertical, ready).toBeCloseTo(140, 0)
+      const portraitFov = (w, h) => Math.atan(Math.tan(94 * Math.PI / 360) * h / w) * 360 / Math.PI
+      await expect.poll(vertical, ready).toBeCloseTo(portraitFov(width, height), 0)
       await page.setViewportSize({ width: 440, height: 748 })
-      await expect.poll(vertical, ready).toBeCloseTo(135, 0)
+      await expect.poll(vertical, ready).toBeCloseTo(portraitFov(440, 748), 0)
+      // Rotation must keep the existing landscape lens, not the new one.
+      await page.setViewportSize({ width: height, height: width })
+      await expect.poll(vertical, ready).toBeCloseTo(100, 0)
       await page.setViewportSize({ width, height })
-      await expect.poll(vertical, ready).toBeCloseTo(140, 0)
+      await expect.poll(vertical, ready).toBeCloseTo(portraitFov(width, height), 0)
     } else {
       await expect.poll(horizontal, ready).toBeCloseTo(125, 0)
     }
@@ -192,7 +195,9 @@ async function seatedDeskFraming(page, mobile) {
     expect(wide - close).toBeGreaterThan(12)
     await expect.poll(async () => (await monitor.boundingBox()).width / width, ready)
       .toBeGreaterThan(mobile ? 0.88 : 0.80)
-    expect((await monitor.boundingBox()).width / width).toBeLessThan(mobile ? 0.96 : 0.93)
+    const panel = await monitor.boundingBox()
+    expect(panel.width / width).toBeLessThan(mobile ? 0.96 : 0.93)
+    expect(Math.abs(panel.x + panel.width / 2 - width / 2)).toBeLessThan(width * .03)
     await tap(12, height / 2)
     await expect(monitor).toBeHidden(ready)
     await expect(pose).toHaveAccessibleName('Stand up')

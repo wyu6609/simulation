@@ -1,17 +1,34 @@
 import { MathUtils } from 'three'
 
-// Frame the portrait display, main monitor and both hammocks from the
-// same seated eye. Portrait windows trade some peripheral coverage for
-// natural perspective: 135° on ordinary phone viewports, easing toward
-// 140° only on particularly tall fullscreen displays. Desktop and
-// landscape keep the existing horizontal overview.
-export function deskOverviewFov(aspect, previousFov) {
-  const horizontal = MathUtils.degToRad(125)
-  const vertical = MathUtils.radToDeg(2 * Math.atan(Math.tan(horizontal / 2) / aspect))
+// Only a tall touch viewport needs the desk reframed. Mixed-aspect
+// tablets ease back into the previous composition near square, while
+// desktop (even a narrow browser window) and landscape remain identical.
+function portraitWeight(aspect, touch) {
+  return touch && aspect < 1 ? 1 - MathUtils.smoothstep(aspect, .65, .90) : 0
+}
+
+export function deskOverviewFov(aspect, previousFov, touch = false) {
+  const verticalFor = horizontal => MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(horizontal) / 2) / aspect))
   const cap = aspect < 1
     ? MathUtils.lerp(140, 135, MathUtils.smoothstep(aspect, .47, .55))
     : 150
-  return Math.max(previousFov, 100, Math.min(cap, vertical))
+  const previous = Math.min(cap, verticalFor(125))
+  // Fit the main curved monitor and the inward-facing cat instead of
+  // stretching the entire desk, letting the left monitor crop naturally.
+  const portrait = Math.min(previous, verticalFor(94))
+  return Math.max(previousFov, 100, MathUtils.lerp(previous, portrait, portraitWeight(aspect, touch)))
+}
+
+// Aim the overview slightly toward the hammocks. Do not rotate the chair
+// or player; smoothly restore the unmodified aim on direct looking, phone
+// viewing or portfolio focus so the main monitor is exactly centered.
+export function deskOverviewYaw(aspect, touch, yaw, focus, phoneAmount = 0) {
+  const weight = portraitWeight(aspect, touch)
+  if (!weight) return yaw
+  const angle = Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw)))
+  const amount = weight * (1 - MathUtils.smoothstep(angle, .2, .7)) *
+    (1 - MathUtils.smoothstep(focus, 0, 1)) * (1 - MathUtils.smoothstep(phoneAmount, 0, 1))
+  return yaw - MathUtils.degToRad(10) * amount
 }
 
 // The wide portrait lens is only useful while looking at the desk. Ease
