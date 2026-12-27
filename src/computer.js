@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { optionalAnimation, setLeafInert } from './uiCompat.js'
+import { setLeafInert } from './uiCompat.js'
 import { phoneDisplay } from './player/smartphone.js'
 
 const WIDTH = 1440
@@ -91,34 +91,21 @@ export function panelProjection(geometry, eye, cache, compact = false) {
   return result
 }
 
-// Keep the cross-origin site off the initial mobile request queue and
-// out of direct garage visits until the player sits at the desk.
-export function loadPortfolio(touch) {
+export function createComputer(screen, camera, view, sound, phoneScreen) {
   const frame = document.getElementById('desktopSite')
   const outer = document.getElementById('portfolio')
   const preview = (import.meta.env.DEV || location.hostname === '127.0.0.1') && import.meta.env.VITE_DESK_SITE
   const siteOrigin = new URL(preview || outer.href).origin
   setLeafInert(frame,true)
   if (preview) frame.allow = 'fullscreen; geolocation ' + siteOrigin
-  let resolveLoad
-  const loaded = new Promise(resolve => { resolveLoad = resolve })
-  function navigate() {
-    if (frame.hasAttribute('src')) return
-    frame.addEventListener('load',resolveLoad,{once:true})
-    frame.src = preview || outer.href
-  }
-  if (!touch && new URLSearchParams(location.search).get('view') !== 'garage') navigate()
-  return { frame, siteOrigin, loaded, navigate }
-}
-
-export function createComputer(screen, camera, view, sound, { frame, siteOrigin, loaded, navigate }, phoneScreen) {
   const monitor = document.getElementById('monitor')
-  const cursor = document.getElementById('screenCursor')
+  const opening = monitor.querySelector('.opening')
+  const loadingText = opening.textContent
   const zoom = document.getElementById('zoom')
   const game = document.getElementById('game')
   // Only the visible portfolio frame can signal interactions. Exit requests
   // also require focus, so a stale message cannot close another view.
-  let requestExit
+  let requestExit, lockDesk
   window.addEventListener('message', (event) => {
     if (event.origin !== siteOrigin || event.source !== frame.contentWindow ||
         monitor.hidden || frame.hasAttribute('inert')) return
@@ -133,9 +120,8 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     onFoot = false,
     zoomed = false,
     opened = false,
-    ready = false,
-    visited = false
-  let introFrame, delayed, animation
+    ready = false
+  let delayed
   // The primary screen is bolted to the desk. Its local transform stays
   // fixed even as the chair turns or the browser changes orientation.
   screen.updateWorldMatrix(true, false)
@@ -163,119 +149,76 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
     frame.tabIndex = enabled ? 0 : -1
   }
 
-  // The native page is never reconstructed or duplicated during navigation.
-  // Hiding this exact iframe while standing preserves its current URL and scroll.
-  loaded.then(() => {
+  // A late response must not reopen a display the visitor already closed.
+  function loaded() {
     ready = true
-    if (active() && opened) reveal()
-  })
+    if (opened) reveal()
+  }
   function reveal() {
     clearTimeout(delayed)
-    visited = true
     monitor.classList.remove('waiting', 'slow')
     monitor.classList.add('online')
-    cursor.hidden = true
     frameInput()
   }
   function open() {
     if (!active() || opened) return
     opened = true
-    cancelAnimationFrame(introFrame)
-    animation?.cancel?.()
-    cursor.hidden = true
-    if (ready) reveal()
-    else {
-      monitor.classList.add('waiting')
-      delayed = setTimeout(() => {
-        monitor.classList.add('slow')
-        monitor.querySelector('.opening').textContent = 'Still loading. Open yuwilliam.com from the top of the screen.'
-      }, 9000)
+    if (seated) {
+      lockDesk()
+      game.classList.add('desk-locked')
     }
+    if (ready) return reveal()
+    // Only the first explicit monitor, phone or reader action starts a
+    // navigation. Keep this iframe alive to preserve history and scroll.
+    if (!frame.hasAttribute('src')) {
+      frame.addEventListener('load', loaded, { once: true })
+      frame.src = preview || outer.href
+    }
+    opening.textContent = loadingText
+    monitor.classList.add('waiting')
+    delayed = setTimeout(() => {
+      monitor.classList.add('slow')
+      opening.textContent = 'Still loading. Open yuwilliam.com from the top of the screen.'
+    }, 9000)
   }
-  // The portfolio understands this signal as a request to pause its video.
-  // Keep the original page, scroll position and native tap target in place.
-  function pauseMedia() {
-    if (ready && active()) frame.contentWindow?.postMessage('simulation:stand', siteOrigin)
+  // Keep the iframe and its scroll position, but stop media, projection
+  // and input. Dismissing the desktop does not change the player's pose.
+  function sleep() {
+    if (ready && opened) frame.contentWindow?.postMessage('simulation:stand', siteOrigin)
+    opened = false
+    clearTimeout(delayed)
+    setZoom(false)
+    game.classList.remove('desk-locked')
+    monitor.classList.remove('phone-mode', 'online', 'waiting', 'slow')
+    monitor.hidden = true
+    frameInput()
   }
   function stand() {
-    pauseMedia()
     seated = phone = onFoot = false
-    projected = false
-    cancelAnimationFrame(introFrame)
-    clearTimeout(delayed)
-    animation?.cancel?.()
-    cursor.hidden = true
-    setZoom(false)
-    monitor.classList.remove('phone-mode')
-    monitor.hidden = true
+    sleep()
     zoom.hidden = true
-    setLeafInert(frame,true)
-    frame.tabIndex = -1
   }
   function sit() {
-    phone = false
+    // The phone borrows this element and replaces the desktop clip mask.
+    // Recompute it on wake, including when the camera hasn't moved.
     projection = undefined
-    monitor.classList.remove('phone-mode')
     seated = true
-    if (!frame.hasAttribute('src')) requestAnimationFrame(() => { if (seated) navigate() })
     zoom.hidden = false
-    opened = false
-    // The desktop launcher belongs to the first visit. Keep the current
-    // project visible and interactive on the first frame back at the desk.
-    if (visited) return open()
-    monitor.classList.remove('online', 'waiting', 'slow')
-    monitor.querySelector('.opening').textContent = 'Opening portfolio…'
-    setLeafInert(frame,true)
-    frame.tabIndex = -1
-    // The one-time cursor click is independent of the walking camera.
-    // Still honor a visitor's explicit system-wide accessibility preference.
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return open()
-    // Let the first WebGL draw finish compiling shaders before starting
-    // the cursor. Startup time must not consume the click animation.
-    introFrame = requestAnimationFrame(playIntro)
   }
   function readOnFoot() {
     if (active()) return
     onFoot = true
-    opened = false
-    monitor.classList.remove('online', 'waiting', 'slow')
-    monitor.querySelector('.opening').textContent = 'Opening portfolio…'
     zoom.hidden = false
-    navigate()
     setZoom(true)
   }
   function showPhone() {
     stand()
     phone = true
-    opened = false
-    projected = false
     monitor.style.clipPath = 'inset(0 round 28px)'
     monitor.classList.add('phone-mode')
-    monitor.classList.remove('online','waiting','slow')
-    monitor.querySelector('.opening').textContent = 'Opening portfolio…'
     zoom.hidden = false
     zoom.querySelector('span').textContent = 'Enlarge'
-    navigate()
     open()
-  }
-  function playIntro() {
-    cursor.hidden = false
-    // Animate in the local browser window so the click stays on its target.
-    animation = optionalAnimation(cursor,
-      [
-        { transform: 'translate(1010px,184px)', opacity: 0, offset: 0 },
-        { transform: 'translate(1010px,184px)', opacity: 1, offset: 0.2 },
-        { transform: 'translate(810px,271px)', offset: 0.4 },
-        { transform: 'translate(457px,418px)', offset: 0.63 },
-        { transform: 'translate(386px,448px)', offset: 0.76 },
-        { transform: 'translate(386px,448px) scale(.76)', offset: 0.84 },
-        { transform: 'translate(386px,448px)', opacity: 1, offset: 0.94 },
-        { transform: 'translate(386px,448px)', opacity: 0, offset: 1 },
-      ],
-      { duration: 2250, fill: 'both', easing: 'ease-in-out' },
-    )
-    if (!animation) return open()
-    animation.onfinish = open
   }
   function setZoom(on) {
     if (on) open()
@@ -303,7 +246,7 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
   zoom.addEventListener('click', toggleZoom)
 
   function project(width, height, compact = false) {
-    if (!active() || zoomed) return
+    if (!opened || zoomed) return
     if (phone) {
       // The hand and glass move together. Project the same iframe at a
       // genuine mobile viewport, without a texture capture or second site.
@@ -365,15 +308,13 @@ export function createComputer(screen, camera, view, sound, { frame, siteOrigin,
   }
   return {
     sit,
+    sleep,
     stand,
     showPhone,
     readOnFoot,
-    beginPan() {
-      if (seated && opened && !zoomed) pauseMedia()
-    },
-    get readingDesk() {
-      return seated && ready && opened && !monitor.hidden && document.activeElement === frame
-    },
+    onWake(handler) { lockDesk = handler },
+    get sleepingDesk() { return seated && !opened },
+    get readingDesk() { return seated && opened },
     get readingOnFoot() { return onFoot },
     phoneModel: phoneScreen?.parent,
     onExit(handler) { requestExit = handler },

@@ -24,7 +24,7 @@ import { readCatCache } from './catCache.js'
 import { createCats } from './cats.js'
 import { prepareCompanionGeometry } from './companionWorker.js'
 import { kitchenCompanion } from './companion.js'
-import { createComputer, loadPortfolio } from './computer.js'
+import { createComputer } from './computer.js'
 import { createDesk } from './desk.js'
 import { createDeskLift } from './bedroomDesk.js'
 import { disposeRooms, releaseGeometryBuffers } from './disposeRooms.js'
@@ -77,7 +77,6 @@ async function start() {
   const clock = createClock()
   // Transcode materials in parallel with models that don't sample those
   // maps. Progress combines the two jobs, even on a warm browser cache.
-  const portfolio = loadPortfolio(touch)
   let fraction = 0, built = 0
   function report() {
     loading.step(built < 20 ? 'Setting up the apartment' : 'Building the waterfront', 10+built+Math.round(30*fraction))
@@ -158,7 +157,7 @@ async function start() {
   const primed = !directGarage && primeWaterfront(renderer,camera,outdoorScene)
   await effects.ready()
   await loading.stage(touch && !directGarage ? 'Preparing the first walk' : 'Rendering the apartment', 94)
-  const computer = createComputer(desk.screen, camera, view, sound, portfolio, player.phoneScreen)
+  const computer = createComputer(desk.screen, camera, view, sound, player.phoneScreen)
   function releaseApartmentTargets() {
     // Drop private framebuffers before allocating B1. Keep the apartment
     // geometry, textures, player and state warm for the instant desk return.
@@ -358,12 +357,10 @@ async function start() {
       bufferPending = true
     }
     const covered = computer.zoomed && compactReader.matches
-    // A controls modal is deliberate reading time, not graphics overload.
-    // Older mobile presets also spend fewer frames on a motionless scene.
-    // The native iframe scrolls independently. On touch and lighter desktop
-    // presets, slow only the settled 3D backdrop. Input wakes it immediately.
-    const reading = computer.zoomed || menu.open ||
-      ((touch || quality.tier <= 1) && !game.interacting && (game.readingPhone || computer.readingDesk))
+    // The portfolio scrolls natively. Pace the locked 3D backdrop at the
+    // reading rate on every tier, even before focus enters the iframe.
+    const reading = computer.zoomed || menu.open || computer.readingDesk ||
+      ((touch || quality.tier <= 1) && !game.interacting && game.readingPhone)
     const idleHz = touch ? (quality.tier===0 || (quality.tier===1 && budget.constrained) ? 20 : 30) : 60
     const elapsed = frames.step(now, reading, covered, game.interacting,idleHz,touch && quality.tier <= 1 && !quality.automatic)
     if (elapsed === null) return

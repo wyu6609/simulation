@@ -70,7 +70,9 @@ export function setupControls({
     drag = null,
     hover = null,
     distance = 0,
-    baseFov = 0
+    baseFov = 0,
+    heldFov = 0,
+    deskFov = 0
   const pcView = createPCView(desk.glass)
   let inspectingPC = false
   const state = {
@@ -141,8 +143,16 @@ export function setupControls({
     const { geometry } = desk.screen
     const edge = geometry.attributes.position
     const projectedWidth = (2 * Math.abs(edge.getX(0)) * distanceToScreen) / (distanceToScreen - edge.getZ(0))
-    const span = Math.max(projectedWidth / (aspect * 0.90), geometry.parameters.height / 0.39)
+    const widthSpan = projectedWidth / aspect
+    const span = Math.max(widthSpan / 0.90, geometry.parameters.height / 0.39)
     const fov = mobile ? THREE.MathUtils.radToDeg(2 * Math.atan(span / (2 * distanceToScreen))) : lerp(77, 85, narrow)
+    // Match the raised phone's lens while browsing. Fit the entire curved
+    // panel on narrower displays and leave a margin for outside taps.
+    heldFov = height < 480 ? 58 : 46
+    const fitSpan = widthSpan / (mobile ? 0.90 : 0.85)
+    const fitFov = THREE.MathUtils.radToDeg(2 * Math.atan(fitSpan / (2 * distanceToScreen)))
+    const readerFov = !mobile && height < 640 ? 50 : heldFov
+    deskFov = Math.min(fov, Math.max(readerFov, fitFov))
     // Bring the phone view closer to eye level with the glass. A steeper
     // angle stretches the near edge of the curved desktop on small screens.
     seat.y = mobile ? center.y + 0.115 : 1.295
@@ -417,7 +427,10 @@ export function setupControls({
   function exitDisplay() {
     if (manual.open || byId('intro')?.open || garage.busy || inspectingPC) return false
     if (phoneOpen) togglePhone()
-    else if (computer.readingOnFoot) {
+    else if (computer.readingDesk) {
+      clear()
+      computer.sleep()
+    } else if (computer.readingOnFoot) {
       computer.stand()
       checkPanel = true
     } else if (!walking && !phoneAmount) changePose()
@@ -425,6 +438,11 @@ export function setupControls({
     return true
   }
   computer.onExit(exitDisplay)
+  computer.onWake(() => {
+    clear()
+    Object.assign(player, seat)
+    desk.cushion.rotation.y = 0
+  })
   window.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.repeat || event.isComposing || event.defaultPrevented ||
         event.altKey || event.ctrlKey || event.metaKey || document.fullscreenElement || document.webkitFullscreenElement) return
@@ -457,7 +475,14 @@ export function setupControls({
       if (!e.repeat) togglePC()
       return
     }
-    if (manual.open || garage.busy || carry.busy || !handled.includes(e.code)) return
+    if (manual.open || garage.busy || carry.busy) return
+    if (e.key === 'Enter' && computer.sleepingDesk && !e.repeat && !e.isComposing &&
+        !e.defaultPrevented && !byId('intro')?.open && (e.target === view || e.target === document.body)) {
+      e.preventDefault()
+      sound.click()
+      return computer.open()
+    }
+    if (!handled.includes(e.code)) return
     if (inspectingPC && !e.code.startsWith('Arrow')) return
     e.preventDefault()
     if (computer.readingOnFoot) {
@@ -489,8 +514,8 @@ export function setupControls({
     }
     if (e.code === 'KeyG' && !e.repeat && walking && !resting) return changePose()
     if (!walking && !e.repeat && (e.code === 'KeyZ' || (e.code === 'KeyR' && computer.zoomed)))
-      computer.toggleZoom()
-    if (!walking && !e.repeat && e.code.startsWith('Arrow')) computer.beginPan()
+      return computer.toggleZoom()
+    if (computer.readingDesk) return
     if (e.code === 'KeyR') {
       player.yaw = garage.active ? garage.spawn.yaw : resting?.view.yaw ?? 0
       player.pitch = garage.active ? garage.spawn.pitch : resting?.view.pitch ?? (walking ? -0.13 : seat.pitch)
@@ -500,7 +525,7 @@ export function setupControls({
   window.addEventListener('keyup', (e) => keys.delete(e.code))
 
   function look(x, y) {
-    if (!x && !y) return
+    if (computer.readingDesk || (!x && !y)) return
     const speed = Number(sensitivity.value)
     if (inspectingPC) return pcView.turn(x * speed, y * speed)
     player.yaw -= x * speed
@@ -615,7 +640,8 @@ export function setupControls({
   })
   game.addEventListener('pointermove', (e) => {
     if (!drag) {
-      if (e.target === view && e.pointerType === 'mouse' && !phoneOpen && !phoneAmount && !computer.zoomed) hover = e
+      if (e.target === view && e.pointerType === 'mouse' && !phoneOpen && !phoneAmount &&
+          !computer.zoomed && !computer.readingDesk) hover = e
       return
     }
     if (e.pointerId !== drag.id) return
@@ -624,7 +650,6 @@ export function setupControls({
     if (!drag.moved) {
       if (Math.hypot(dx, dy) < 5) return
       drag.moved = true
-      if (!walking && !drag.phone && !drag.zoom) computer.beginPan()
       view.classList.remove('action')
     }
     if (drag.phone || drag.zoom) return
@@ -645,8 +670,12 @@ export function setupControls({
     if (computer.zoomed) return exitDisplay()
     const target = hit(e.clientX, e.clientY)
     if (garage.active) return usePanel(target)
-    // Keep existing interactions with the cats, companion and PC case.
-    // A tap on the surrounding apartment leaves the desk just like F.
+    // Consume the first outside tap, even over an interactive scene object.
+    // The glass still counts as inside while its iframe is loading.
+    if (computer.readingDesk) {
+      if (target !== desk.screen) exitDisplay()
+      return
+    }
     if (!target && !walking && !inspectingPC) return exitDisplay()
     if (target === doorExit) return enterGarage()
     if (target === companion) companion.react(camera.position)
@@ -809,7 +838,8 @@ export function setupControls({
         camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ')
       }
       // Leave room for both sleeves in portrait when looking down.
-      let fov = walking ? baseFov + 11 * portrait * down : lerp(baseFov, 70 + 18 * portrait, down)
+      let fov = computer.readingDesk ? deskFov
+        : walking ? baseFov + 11 * portrait * down : lerp(baseFov, 70 + 18 * portrait, down)
       if (carry.cat) {
         carry.update(dt, player)
         const wide = 1 - smoothstep(camera.aspect, 0.48, 1.15)
@@ -830,7 +860,6 @@ export function setupControls({
       // Frame the held screen consistently, including the unusually wide
       // portrait desk lens. Keep room for the HUD on short displays.
       if (phoneAmount) {
-        const heldFov = viewHeight < 480 ? 58 : 46
         fov = lerp(fov, heldFov, smoothstep(phoneAmount, 0, 1))
       }
       if (camera.fov !== fov) {

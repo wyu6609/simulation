@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test'
+import { wakeDesk } from './wakeDesk.js'
 const ready={timeout:90000}
 test('WebGL2 without Canvas roundRect reaches apartment, desk and B1',async({page})=>{
   test.setTimeout(180000)
@@ -12,10 +13,11 @@ test('WebGL2 without Canvas roundRect reaches apartment, desk and B1',async({pag
   await page.route('https://api.open-meteo.com/**',r=>r.fulfill({json:{current:{weather_code:0,temperature_2m:60,cloud_cover:10}}}))
   await page.route('https://www.yuwilliam.com/**',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><title>Portfolio</title><h1>William Yu</h1>'}))
   await page.goto('./?quality=ultra-low',{waitUntil:'domcontentloaded'})
-  await expect(page.locator('#monitor')).toHaveClass(/online/,ready)
   await expect(page.locator('#loading')).toBeHidden(ready)
   // Rotate the seated view and expose the secondary monitor texture.
   await page.mouse.move(65,225);await page.mouse.down();await page.mouse.move(145,225,{steps:8});await page.mouse.up()
+  expect(await page.locator('#desktopSite').getAttribute('src')).toBeNull()
+  await wakeDesk(page,ready)
   await page.setViewportSize({width:844,height:390})
   await expect.poll(()=>page.locator('#view').evaluate(c=>c.width/c.height),ready).toBeGreaterThan(2)
   await page.goto('./?quality=ultra-low&view=garage',{waitUntil:'domcontentloaded'})
@@ -23,7 +25,7 @@ test('WebGL2 without Canvas roundRect reaches apartment, desk and B1',async({pag
   await expect(page.locator('#loading')).toBeHidden(ready)
   await page.locator('#pose').click()
   await expect(page.locator('#floor')).toHaveText('Floor 38',ready)
-  await expect(page.locator('#monitor')).toBeVisible(ready)
+  await wakeDesk(page,ready)
   expect(await page.locator('#view').evaluate(c=>c.getContext('webgl2').getError())).toBe(0)
   expect(errors).toEqual([])
 })
@@ -40,8 +42,7 @@ test('missing image decode and font readiness APIs do not block the portfolio de
   await page.route('https://api.open-meteo.com/**',r=>r.fulfill({json:{current:{weather_code:0,temperature_2m:60,cloud_cover:10}}}))
   await page.route('https://www.yuwilliam.com/**',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><title>Portfolio</title><h1>William Yu</h1>'}))
   await page.goto('./?quality=ultra-low',{waitUntil:'domcontentloaded'})
-  await expect(page.locator('#monitor')).toHaveClass(/online/,ready)
-  await expect(page.locator('#loading')).toBeHidden(ready)
+  await wakeDesk(page,ready)
   expect(await page.locator('#view').evaluate(c=>c.getContext('webgl2').getError())).toBe(0)
   expect(errors).toEqual([])
 })

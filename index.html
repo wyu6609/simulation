@@ -40,7 +40,6 @@
     <meta name="twitter:image" content="https://wyu6609.github.io/simulation/icons/sunset-share.png" />
     <meta name="twitter:image:alt" content="Simulation’s pixel-art sunset over the Manhattan skyline" />
     <link rel="preload" as="image" href="./avatar.webp" />
-    <link rel="preconnect" href="https://www.yuwilliam.com" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
@@ -48,7 +47,7 @@
       <canvas
         id="view"
         tabindex="0"
-        aria-label="Apartment. Drag to look. Press F to interact, E for phone portfolio, G for Desk View or ? for controls."
+        aria-label="Apartment. Drag to look. Press F to interact, E for phone portfolio, G for Desk View, Enter to wake the monitor or ? for controls."
       ></canvas>
       <div id="monitor" hidden>
         <iframe
@@ -57,11 +56,6 @@
           allow="fullscreen; geolocation https://www.yuwilliam.com"
           tabindex="-1"
         ></iframe>
-        <div id="screenCursor" aria-hidden="true" hidden>
-          <svg viewBox="0 0 32 38" width="60" height="72" shape-rendering="crispEdges">
-            <path d="M1 1v31l8-7 6 12 7-4-6-11h11Z" stroke="#13172b" stroke-width="3" fill="#fffde5" />
-          </svg>
-        </div>
         <p class="opening">Opening portfolio…</p>
       </div>
       <div id="loading" class="status">
@@ -207,9 +201,11 @@
             <dd class="keys"><kbd>E</kbd></dd>
             <dt class="keys">Read or enlarge portfolio</dt>
             <dd class="keys"><kbd>Z</kbd></dd>
+            <dt>Wake monitor</dt>
+            <dd><span class="keys">Click screen or <kbd>Enter</kbd></span><span class="touch">Tap screen</span></dd>
             <dt>Use monitor or phone</dt>
             <dd><span class="keys">Click</span><span class="touch">Tap</span> or scroll</dd>
-            <dt>Exit monitor or phone</dt>
+            <dt>Lock monitor or put away phone</dt>
             <dd><span class="keys">Click outside or <kbd>Esc</kbd></span><span class="touch">Tap outside</span></dd>
           </dl>
           <label

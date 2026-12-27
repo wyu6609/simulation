@@ -42,7 +42,7 @@ try{
    await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:60,downloadThroughput:speed,uploadThroughput:250000})
    for(const warm of [false,true]){
     await page.goto('http://127.0.0.1:'+(4290+i)+'/?quality=low',{waitUntil:'domcontentloaded'})
-    await page.locator('#monitor.online').waitFor({timeout:90000})
+    await page.locator('#loading.done').waitFor({state:'attached',timeout:90000})
     const result=await page.evaluate(()=>{
      const entries=performance.getEntriesByType('resource'),worker=entries.filter(e=>/wallpaperBake.*\.js/.test(e.name))
      return {ready:performance.now(),wallpaperMs:window.wallpaperMs,source:window.wallpaperSource,totalTransfer:entries.reduce((sum,e)=>sum+e.transferSize,0),worker:worker.map(e=>({transfer:e.transferSize,end:e.responseEnd})),gl:document.querySelector('#view').getContext('webgl2').getError()}

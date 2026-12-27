@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test'
+import { wakeDesk } from './wakeDesk.js'
 import {etcOnly} from './etcOnly.js'
 
 for(const fallback of [false,true])test('ETC2-only '+(fallback?'native bundle failure falls back to KTX2':'startup uses the native compressed bundle'),async({page})=>{
@@ -15,7 +16,7 @@ for(const fallback of [false,true])test('ETC2-only '+(fallback?'native bundle fa
  await page.route('https://www.yuwilliam.com/**',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><title>Portfolio</title><h1>William Yu</h1>'}))
  if(fallback)await page.route('**/*.etc2',r=>r.fulfill({status:404,body:'missing'}))
  await page.goto('./?quality=low',{waitUntil:'domcontentloaded'})
- await expect(page.locator('#monitor')).toHaveClass(/online/,{timeout:90000})
+ await wakeDesk(page,{timeout:90000})
  expect(requests.filter(u=>u.endsWith('.etc2'))).toHaveLength(1)
  expect(requests.some(u=>/basis_transcoder.*\.wasm/.test(u))).toBe(fallback)
  expect(requests.some(u=>u.endsWith('.ktx2'))).toBe(fallback)

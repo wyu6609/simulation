@@ -20,9 +20,9 @@ try{
   },mask)
   const start=Date.now()
   await page.goto('http://127.0.0.1:4199/?quality=ultra-low',{waitUntil:'domcontentloaded'})
-  await page.waitForFunction(()=>document.querySelector('#monitor')?.classList.contains('online') ||
+  await page.waitForFunction(()=>document.querySelector('#loading.done') ||
    document.querySelector('#loading [role=progressbar]')?.hidden,{},{timeout:30000})
-  const report=await page.evaluate(()=>({online:document.querySelector('#monitor').classList.contains('online'),
+  const report=await page.evaluate(()=>({ready:!!document.querySelector('#loading.done'),
     stage:document.querySelector('#loadingStage').textContent}))
   console.log(JSON.stringify({mask,...report,ms:Date.now()-start,errors}))
   await ctx.close()

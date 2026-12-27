@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { wakeDesk } from './wakeDesk.js'
 
 test.use({ viewport:{ width:390, height:844 }, hasTouch:true, isMobile:true, reducedMotion:'reduce' })
 
@@ -65,6 +66,6 @@ test('phone recovers WebGL in B1 and at the desk without losing the active room 
     expect(await view.evaluate(canvas => canvas.getContext('webgl2').getError())).toBe(0)
     if (floor==='B1') await page.keyboard.press('g')
   }
-  await expect(page.locator('#monitor')).toBeVisible(ready)
+  await wakeDesk(page,ready)
   expect(errors).toEqual([])
 })

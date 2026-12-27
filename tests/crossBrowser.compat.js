@@ -1,10 +1,11 @@
 import {test,expect} from '@playwright/test'
+import { wakeDesk } from './wakeDesk.js'
 const ready={timeout:90000}
 test.beforeEach(async({page})=>{
   await page.route('https://api.open-meteo.com/**',r=>r.fulfill({json:{current:{weather_code:0,temperature_2m:60,cloud_cover:10}}}))
   await page.route('https://www.yuwilliam.com/**',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><title>Portfolio</title><h1>William Yu</h1>'}))
 })
-test('graphics onboarding, seated camera drag, orientation, B1 and return',async({page})=>{
+test('graphics onboarding, locked portfolio camera, orientation, B1 and return',async({page})=>{
   test.setTimeout(180000)
   const available=await page.evaluate(()=>!!document.createElement('canvas').getContext('webgl2'))
   test.skip(!available,'This browser host cannot allocate WebGL2; fallback cases are tested separately.')
@@ -17,21 +18,25 @@ test('graphics onboarding, seated camera drag, orientation, B1 and return',async
   await expect(page.locator('#controls')).toBeVisible(ready)
   await expect(page.locator('#quality')).toHaveValue('ultra-low')
   const monitor=page.locator('#monitor')
-  await expect(monitor).toHaveClass(/online/,ready)
-  const projection=()=>monitor.evaluate(e=>({hidden:e.hidden,transform:e.style.transform}))
+  await wakeDesk(page,ready)
+  const projection=()=>monitor.evaluate(e=>e.style.transform)
+  await expect.poll(projection,ready).not.toBe('')
   const initial=await projection()
   // Use portable pointer input rather than Chromium-only CDP commands.
+  await page.keyboard.down('ArrowRight')
   await page.mouse.move(65,225)
   await page.mouse.down()
   await page.mouse.move(125,225,{steps:8})
   await page.mouse.up()
-  await expect.poll(projection,ready).not.toEqual(initial)
+  await page.keyboard.up('ArrowRight')
+  await expect(monitor).toBeVisible()
+  expect(await projection()).toBe(initial)
   await page.setViewportSize({width:844,height:390})
   await expect.poll(()=>page.locator('#view').evaluate(c=>c.width/c.height),ready).toBeGreaterThan(2)
   await page.locator('#pose').click()
   await expect(page.locator('#pose')).not.toContainText('Stand up')
   await page.locator('#pose').click()
-  await expect(monitor).toHaveClass(/online/,ready)
+  await wakeDesk(page,ready)
   await page.goto('./?quality=low&view=garage',{waitUntil:'domcontentloaded'})
   await expect(page.locator('#floor')).toHaveText('B1',ready)
   await expect(page.locator('#pose')).toHaveAccessibleName('Return to Apartment Desk',ready)

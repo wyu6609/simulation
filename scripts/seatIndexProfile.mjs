@@ -30,7 +30,7 @@ try{
    const cdp=await context.newCDPSession(page)
    await cdp.send('Emulation.setCPUThrottlingRate',{rate})
    await page.goto('http://127.0.0.1:'+(4290+i)+'/?quality=low',{waitUntil:'domcontentloaded'})
-   await page.locator('#monitor.online').waitFor({timeout:90000})
+   await page.locator('#loading.done').waitFor({state:'attached',timeout:90000})
    await page.waitForFunction(()=>window.seatIndexMs?.length===3,null,{timeout:20000})
    const result=await page.evaluate(()=>({ready:performance.now(),seat:window.seatIndexMs,total:window.seatIndexMs.reduce((a,b)=>a+b,0),gl:document.querySelector('#view').getContext('webgl2').getError()}))
    assert.equal(result.gl,0);assert.deepEqual(errors,[])

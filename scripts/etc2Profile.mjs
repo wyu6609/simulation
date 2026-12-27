@@ -22,7 +22,7 @@ try {
   await page.route('https://api.open-meteo.com/**',r=>r.fulfill({json:{current:{weather_code:0,temperature_2m:60,cloud_cover:10}}}))
   await page.route('https://www.yuwilliam.com/**',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><title>Portfolio</title><h1>William Yu</h1>'}))
   await page.goto('http://127.0.0.1:'+(4290+i)+'/?quality=low',{waitUntil:'domcontentloaded'})
-  await page.locator('#monitor.online').waitFor({timeout:90000})
+  await page.locator('#loading.done').waitFor({state:'attached',timeout:90000})
   const result=await page.evaluate(()=>{
     const all=performance.getEntriesByType('resource').filter(e=>/surfaces-.*\.etc2|\.ktx2|basis_transcoder|readSurfaces/.test(e.name))
     const g=document.querySelector('#view').getContext('webgl2')

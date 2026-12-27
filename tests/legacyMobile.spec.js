@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { wakeDesk } from './wakeDesk.js'
 
 test.use({viewport:{width:360,height:740},deviceScaleFactor:2,hasTouch:true,isMobile:true,reducedMotion:'reduce'})
 
@@ -37,7 +38,7 @@ test('older mobile without optional graphics APIs can load, rotate and walk in A
   const view=page.locator('#view')
   await expect(page.locator('#loading')).toBeHidden(ready)
   await expect(page.locator('#performance')).toContainText('Tier 0 · ultra-low · Auto',ready)
-  await expect(page.locator('#monitor.online')).toBeVisible(ready)
+  await wakeDesk(page,ready)
   await page.setViewportSize({width:740,height:360})
   await expect.poll(()=>view.evaluate(c=>c.width/c.height),ready).toBeGreaterThan(2)
   await page.locator('#pose').tap()
@@ -45,7 +46,7 @@ test('older mobile without optional graphics APIs can load, rotate and walk in A
   await page.setViewportSize({width:360,height:740})
   await expect.poll(()=>view.evaluate(c=>c.width/c.height),ready).toBeLessThan(.5)
   await page.keyboard.press('g')
-  await expect(page.locator('#monitor.online')).toBeVisible(ready)
+  await wakeDesk(page,ready)
   expect(await view.evaluate(c=>c.getContext('webgl2').getError())).toBe(0)
   expect(errors).toEqual([])
 })
@@ -76,7 +77,7 @@ test('a stalled texture worker times out, terminates and opens the locally gener
   await page.goto(url.href,{waitUntil:'domcontentloaded'})
   await expect.poll(()=>page.evaluate(()=>window.__decoder.created),ready).toBe(1)
   await expect(page.locator('#loading')).toBeHidden(ready)
-  await expect(page.locator('#monitor.online')).toBeVisible(ready)
+  await wakeDesk(page,ready)
   expect(await page.evaluate(()=>window.__decoder.terminated)).toBe(1)
   expect(await page.locator('#view').evaluate(c=>c.getContext('webgl2').getError())).toBe(0)
   expect(errors).toEqual([])
@@ -109,7 +110,7 @@ test('repeated mobile context loss keeps Auto selected and restores with the eme
   await expect(page.locator('#quality')).toHaveValue('auto')
   await expect(page.locator('#performance')).toContainText('Tier 0 · ultra-low · Auto',ready)
   await expect.poll(()=>view.evaluate(c=>c.width),ready).toBeLessThanOrEqual(Math.round(360*.87*.68)+1)
-  await expect(page.locator('#monitor.online')).toBeVisible(ready)
+  await wakeDesk(page,ready)
   expect(await view.evaluate(c=>c.getContext('webgl2').getError())).toBe(0)
   expect(errors).toEqual([])
 })

@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test'
+import { wakeDesk } from './wakeDesk.js'
 const ready={timeout:90000}
 test('long Safe Mode repeated garage round trips retain a bounded apartment scene',async({page})=>{
   test.skip(process.env.SIMULATION_LONG_COMPAT!=='1','Opt-in multi-trip stress')
@@ -12,8 +13,8 @@ test('long Safe Mode repeated garage round trips retain a bounded apartment scen
   await page.route('https://www.yuwilliam.com/**',r=>r.fulfill({contentType:'text/html',body:'<!doctype html><title>Portfolio</title><h1>William Yu</h1>'}))
   await page.setViewportSize({width:720,height:450})
   await page.goto('./?quality=ultra-low&debug=performance',{waitUntil:'domcontentloaded'})
-  const monitor=page.locator('#monitor'),floor=page.locator('#floor'),pose=page.locator('#pose'),stats=page.locator('#performance')
-  await expect(monitor).toHaveClass(/online/,ready)
+  const floor=page.locator('#floor'),pose=page.locator('#pose'),stats=page.locator('#performance')
+  await wakeDesk(page,ready)
   await expect(stats).toContainText('ultra-low',ready)
   const advance=async(angle,target)=>{
     await page.mouse.move(65,233);await page.mouse.down()
@@ -46,7 +47,7 @@ test('long Safe Mode repeated garage round trips retain a bounded apartment scen
     await pose.click()
     await expect(floor).toHaveText('Floor 38',ready)
     await expect(pose).toContainText('Stand up',ready)
-    await expect(monitor).toBeVisible(ready)
+    await wakeDesk(page,ready)
     const back=await memory()
     if(i===2)warm=back
     if(i>2){expect(back.mesh).toBeLessThanOrEqual(warm.mesh+.5);expect(back.textures).toBeLessThanOrEqual(warm.textures+.5)}

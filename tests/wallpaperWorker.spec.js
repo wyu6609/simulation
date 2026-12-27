@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test'
+import { wakeDesk } from './wakeDesk.js'
 test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'})
 const ready={timeout:45_000}
 async function fixture(page){
@@ -30,7 +31,7 @@ async function fixture(page){
 async function online(page,baseURL,quality='low'){
  const url=new URL(baseURL);url.searchParams.set('quality',quality)
  await page.goto(url.href,{waitUntil:'domcontentloaded'})
- await expect(page.locator('#monitor.online')).toBeVisible(ready)
+ await wakeDesk(page,ready)
  expect(await page.locator('#view').evaluate(c=>c.getContext('webgl2').getError())).toBe(0)
 }
 test('repeat touch portrait uses off-thread layers and terminates the worker',async({page,baseURL})=>{
@@ -40,7 +41,7 @@ test('repeat touch portrait uses off-thread layers and terminates the worker',as
  await online(page,baseURL)
  expect(await page.evaluate(()=>window.wallpaperProbe)).toEqual({workers:0,stops:0,draws:0})
  await page.reload({waitUntil:'domcontentloaded'})
- await expect(page.locator('#monitor.online')).toBeVisible(ready)
+ await wakeDesk(page,ready)
  const probe=await page.evaluate(()=>window.wallpaperProbe)
  expect(probe.workers).toBe(1)
  expect(probe.stops).toBe(1)

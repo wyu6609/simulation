@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test'
+import { wakeDesk } from './wakeDesk.js'
 
 test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'no-preference'})
 test('missing animation and inert APIs leave desk, reader and walking usable',async({page})=>{
@@ -13,7 +14,7 @@ test('missing animation and inert APIs leave desk, reader and walking usable',as
   page.on('pageerror',error=>errors.push(error.message))
   await page.goto('./?quality=low',{waitUntil:'domcontentloaded'})
   const canvas=page.locator('#view'), pose=page.locator('#pose'), frame=page.locator('#desktopSite'), zoom=page.locator('#zoom')
-  await expect(page.locator('#monitor')).toHaveClass(/online/,{timeout:45000})
+  await wakeDesk(page)
   await expect(frame).toHaveAttribute('tabindex','0')
   expect(await frame.getAttribute('inert')).toBeNull()
   await zoom.tap()
@@ -28,7 +29,7 @@ test('missing animation and inert APIs leave desk, reader and walking usable',as
   await expect(frame).toHaveAttribute('inert','')
   await expect(frame).toHaveAttribute('tabindex','-1')
   await pose.tap()
-  await expect(page.locator('#monitor')).toHaveClass(/online/)
+  await wakeDesk(page)
   expect(await frame.getAttribute('inert')).toBeNull()
   expect(errors).toEqual([])
 })

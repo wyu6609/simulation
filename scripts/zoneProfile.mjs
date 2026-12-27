@@ -22,7 +22,6 @@ export async function measureZones(page,quality,throttle) {
       window.measure.panning=false
     }
   }
-  await page.waitForSelector('#monitor.online')
   for(const [width,height] of [[390,844],[844,390]]){
     if(width===844)await page.reload({waitUntil:'domcontentloaded'})
     await page.waitForFunction(()=>window.measure)

@@ -28,26 +28,33 @@ export async function compare(page,quality,throttle) {
   const garageOnly = rapid && process.env.PROFILE_GARAGE_ONLY==='1'
   if (deskOnly && garageOnly) throw Error('Choose a single workload')
   const site = process.env.PROFILE_SITE
-  await page.waitForSelector('#monitor.online')
-  if (site) {
-    const frame = page.frameLocator('#desktopSite')
-    await frame.locator('body').filter({hasText:/William Yu/i}).waitFor()
-  }
   const info = { quality, throttle, phase12, ...(adaptive ? {adaptive} : {}), site:site==='live'?'live':site?'replay':'blank' }
   for (const [width,height] of [[390,844],[844,390]]) {
     await page.setViewportSize({width,height})
     await page.waitForFunction(w=>document.getElementById('view').clientWidth===w,width)
     await page.evaluate(()=>window.measure.step(1000/30))
+    // The profiling hook owns the render loop. Draw once to project the
+    // newly opened iframe before waiting for its live or replayed content.
+    await page.locator('#view').press('Enter')
+    await page.evaluate(()=>window.measure.step(1000/15))
+    await page.waitForSelector('#monitor.online')
+    if (site) {
+      const frame = page.frameLocator('#desktopSite')
+      await frame.locator('body').filter({hasText:/William Yu/i}).waitFor()
+    }
     const sample = async (name,pan=0,pose=null,hide=false) => {
-      const report = await page.evaluate(measure,{count,pan,pose,hide,cycles:rapid?3:1,adaptive})
+      const reading = name==='desk' || name==='deskHidden'
+      const report = await page.evaluate(measure,{count,pan,pose,hide,reading,cycles:rapid?3:1,adaptive})
       console.log(JSON.stringify({...info,width,name,...report}))
     }
     if (!garageOnly) {
       await sample('desk')
+      // Only the stationary, locked view can show the iframe. Compare it
+      // with the same mounted page hidden, then reseat for free-look pans.
+      if (!rapid) await sample('deskHidden',0,null,true)
+      await page.locator('#view').press('f')
+      await page.keyboard.press('g')
       await sample('deskPan',rapid?.85:.32)
-      // The same mounted iframe, camera route and WebGL workload. This
-      // isolates display cost, not background JS in the nested document.
-      if (!rapid) await sample('deskPanHidden',.32,null,true)
       if (process.env.PROFILE_PAN_SHOTS) {
         // Capture stressed seated views after timing, never inside a sample.
         const yaw=await page.evaluate(()=>window.measure.game.state.player.yaw)
@@ -85,10 +92,11 @@ export async function compare(page,quality,throttle) {
   }
 }
 
-// One fixed 30 Hz simulation step per browser frame keeps routes and
-// resolution comparable. Adaptive mode instead feeds the preceding actual
-// callback interval into the frame governor. Both measure real wall time.
-export async function measure({count,pan,pose,hide,cycles,adaptive=false}) {
+// Reader draws are capped at 15 Hz. Advance by one full reader interval
+// per sample so skipped callbacks don't count as empty frames. Other routes
+// use 30 Hz or the preceding wall interval in adaptive mode. FPS reports
+// throughput of this controlled workload, not the live app's display rate.
+export async function measure({count,pan,pose,hide,cycles,adaptive=false,reading=false}) {
   const {renderer,game,step} = window.measure
   const monitor = document.getElementById('monitor')
   const {player} = game.state
@@ -105,7 +113,7 @@ export async function measure({count,pan,pose,hide,cycles,adaptive=false}) {
       player.yaw=yaw+pan*Math.sin(i*2*Math.PI*cycles/count)
       if (i===0 && window.cpuSplit) window.cpuSplit.data={}
       const start=performance.now()
-      step(adaptive ? previousWall : 1000/30)
+      step(reading ? 1000/15 : adaptive ? previousWall : 1000/30)
       const elapsed=performance.now()-start
       const row=renderer.info.render
       const size=adaptive ? [renderer.domElement.width,renderer.domElement.height] : null

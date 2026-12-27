@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { wakeDesk } from './wakeDesk.js'
 
 const destination = 'https://www.yuwilliam.com/'
 const projectsURL = new URL('/projects', destination).href
@@ -15,15 +16,7 @@ test.beforeEach(async ({ page, context }) => {
   page.on('response', (r) => {
     if (r.status() >= 400) errors.get(page).push(r.status() + ' ' + r.url())
   })
-  // Record the cursor click even when a slow renderer finishes the
-  // intro before the test can inspect the first frame.
-  await page.addInitScript(() => {
-    localStorage.setItem("simulation:intro:v1","seen")
-    window.cursorClicks = 0
-    document.addEventListener('animationstart', event => {
-      if (event.target.id === 'screenCursor' && event.animationName === 'click-flash') window.cursorClicks++
-    })
-  })
+  await page.addInitScript(() => localStorage.setItem('simulation:intro:v1', 'seen'))
   // Exercise a real cross-origin browsing context without a network dependency in CI.
   if (!live) {
     await context.route('https://api.open-meteo.com/**', (route) =>
@@ -64,13 +57,6 @@ async function opensSite(page) {
   await site.close()
 }
 
-async function waitForMonitor(page) {
-  await expect(page.locator('#monitor')).toBeVisible(ready)
-  await expect(page.locator('#monitor')).toHaveClass(/\bonline\b/, ready)
-  await expect(page.locator('#screenCursor')).toBeHidden(ready)
-  await expect(page.locator('#monitor #desktopSite')).toBeInViewport(ready)
-}
-
 // Browser automation can misplace clicks inside perspective-transformed iframes.
 // Project the real in-frame link center through the same CSS transform as the browser.
 async function projectsPoint(page, mobile = false) {
@@ -93,22 +79,19 @@ async function projectsPoint(page, mobile = false) {
 async function patch(page, average = false) {
   return page.evaluate(
     (average) => {
-      // The controls dialog throttles rendering to 15 Hz. A raw RAF can
-      // land on a skipped frame after WebGL discarded its drawing buffer.
-      // The telemetry text changes at the end of a real draw, before paint.
-      function afterDraw(sample) {
-        const stats = document.querySelector('#performance')
-        if (!stats) return requestAnimationFrame(sample)
-        const observer = new MutationObserver(() => {
-          observer.disconnect()
-          sample()
-        })
-        observer.observe(stats, {subtree:true, characterData:true})
-      }
-      return new Promise((resolve) =>
-        afterDraw(() => {
-          const canvas = document.querySelector('#view')
-          const gl = canvas.getContext('webgl2')
+      // The locked desk and controls dialog render at 15 Hz. A display
+      // callback may land on a skipped frame with a discarded WebGL buffer.
+      // Sample after Three finishes the next actual draw, before paint.
+      const canvas = document.querySelector('#view')
+      const gl = canvas.getContext('webgl2')
+      return new Promise(resolve => {
+        const clear = gl.clear
+        gl.clear = function (mask) {
+          gl.clear = clear
+          queueMicrotask(sample)
+          return clear.call(this, mask)
+        }
+        function sample() {
           const w = average ? Math.round(16 * canvas.width / innerWidth) || 1 : 3,
             h = average ? w : 1,
             pixels = new Uint8Array(w * h * 4)
@@ -127,15 +110,16 @@ async function patch(page, average = false) {
           const rgba = [0, 0, 0, 0]
           for (let i = 0; i < pixels.length; i++) rgba[i % 4] += pixels[i]
           resolve(rgba.map(sum => sum / (w * h)))
-        }),
-      )
+        }
+      })
     },
     average,
   )
 }
 
 async function firstInputAtDesk(page, input) {
-  await waitForMonitor(page)
+  await expect(page.locator('#loading')).toBeHidden(ready)
+  await expect(page.locator('#monitor')).toBeHidden()
   // Don't use page.evaluate before the gesture. It may give the page
   // user activation, masking a missing input listener.
   const [city] = await Promise.all([
@@ -155,8 +139,11 @@ test('the monitor browses projects and keeps its page through zoom and walking',
   // all per-action assertions intact, with the same overall budget as live.
   test.setTimeout(120_000)
   await expect(page.locator('#pose')).toContainText('Stand up')
-  await waitForMonitor(page)
-  expect(await page.evaluate(() => window.cursorClicks)).toBe(1)
+  await expect(page.locator('#loading')).toBeHidden(ready)
+  await expect(page.locator('#monitor')).toBeHidden()
+  expect(await page.locator('#desktopSite').getAttribute('src')).toBeNull()
+  await page.locator('#view').click()
+  await expect(page.locator('#monitor.online')).toBeVisible(ready)
   const frame = page.locator('#desktopSite')
   const site = await (await frame.elementHandle()).contentFrame()
   await expect(site.getByRole('heading', { name: /William Yu/ })).toBeVisible(ready)
@@ -173,6 +160,8 @@ test('the monitor browses projects and keeps its page through zoom and walking',
   }
   const zoom = page.locator('#zoom')
   const width = (await frame.boundingBox()).width
+  expect(width / page.viewportSize().width).toBeGreaterThan(0.80)
+  expect(width / page.viewportSize().width).toBeLessThan(0.93)
   await zoom.click()
   await expect(zoom).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(async () => (await frame.boundingBox())?.width, ready).toBeGreaterThan(width)
@@ -193,11 +182,9 @@ test('the monitor browses projects and keeps its page through zoom and walking',
   await expect(page.locator('#monitor')).toBeHidden(ready)
   await expect(zoom).toBeHidden()
   await page.locator('#pose').click()
-  // The desktop intro must not restart over a visitor's open project.
-  expect(await page.locator('#screenCursor').isHidden()).toBe(true)
-  expect(await page.evaluate(() => window.cursorClicks)).toBe(1)
+  await expect(frame).toHaveAttribute('inert', '')
+  await wakeDesk(page, ready)
   expect(await frame.evaluate((node) => node.inert)).toBe(false)
-  await waitForMonitor(page)
   expect(site.isDetached()).toBe(false)
   expect(new URL(site.url()).pathname).toMatch(/^\/projects\/?$/)
   if (!live) {
@@ -213,7 +200,7 @@ test('the direct portfolio link opens a separate tab while walking', async ({ pa
 })
 
 test('only the portfolio origin receives location access on the monitor', async ({ page, context }) => {
-  await waitForMonitor(page)
+  await wakeDesk(page, ready)
   const frame = page.locator('#desktopSite')
   const site = await (await frame.elementHandle()).contentFrame()
   const policy = await frame.evaluate((node) => ({
@@ -235,7 +222,7 @@ test('only the portfolio origin receives location access on the monitor', async 
 
 test('keyboard movement and drag change the scene, and sitting restores the desk', async ({ page }) => {
   test.setTimeout(120_000)
-  await waitForMonitor(page)
+  await wakeDesk(page, ready)
   await page.locator('#help').click()
   await expect(page.locator('#manual')).toBeVisible()
   await expect(page.locator('#manual dl kbd').first()).toBeVisible()
@@ -282,7 +269,7 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
   await expect(pose).toHaveAttribute('aria-keyshortcuts', 'F')
   // Adaptive resolution can change subpixel texture samples by a shade.
   // The physical camera projection and the interactive panel must match exactly.
-  await expect(screen).toBeVisible(ready)
+  await wakeDesk(page, ready)
   await expect.poll(() => screen.evaluate((node) => node.style.transform)).toBe(framing)
   const restored = await patch(page, true)
   expect(Math.max(...restored.map((value, i) => Math.abs(value - home[i])))).toBeLessThanOrEqual(2)
@@ -291,7 +278,11 @@ test('keyboard movement and drag change the scene, and sitting restores the desk
 test('cat and monitor have separate interaction targets, dragging the screen opens no new tab', async ({
   page,
 }) => {
-  await waitForMonitor(page)
+  await wakeDesk(page, ready)
+  // The close-up covers most of the desk. Dismiss it before petting a cat.
+  await page.mouse.click(15, 260)
+  await expect(page.locator('#monitor')).toBeHidden()
+  await expect(page.locator('#pose')).toHaveAccessibleName('Stand up')
   // Both the sleeping and watchful tabbies are within reach from the desk.
   for (const [x, y] of [
     [1040, 260],
@@ -371,12 +362,12 @@ async function useFurniture(page, mobile, action, yaw) {
   await expect(pose).toHaveAttribute('aria-keyshortcuts', 'G')
   expect(await page.evaluate(() => window.seatClicks)).toBe(mobile ? 3 : 0)
   await press(pose, 'g')
-  await waitForMonitor(page)
+  await wakeDesk(page, ready)
 }
 
 async function useDeskChair(page, mobile) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await waitForMonitor(page)
+  await wakeDesk(page, ready)
   const pose = page.locator('#pose')
   const chair = page.getByRole('button', { name:'Sit at desk' })
   const move = page.locator(mobile ? '#joy' : '#move')
@@ -424,10 +415,10 @@ async function useDeskChair(page, mobile) {
   await expect(caption).toHaveText('')
   await page.keyboard.press('g')
   await expect(caption).toBeVisible()
-  await waitForMonitor(page)
+  await wakeDesk(page, ready)
 }
 
-test('the desk chair replaces Desk View nearby and F opens the monitor', async ({ page }) => {
+test('the desk chair replaces Desk View nearby and F seats the player', async ({ page }) => {
   await useDeskChair(page, false)
 })
 
@@ -437,12 +428,12 @@ test('F sits on the couch and stands back up, G returns to the desk', async ({ p
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
-  test('the first tap inside the live monitor starts the apartment audio', async ({ page }) => {
+  test('tapping the sleeping monitor starts the apartment audio', async ({ page }) => {
     const { width, height } = page.viewportSize()
     await firstInputAtDesk(page, () => page.touchscreen.tap(width / 2, height / 2))
   })
   test('the phone reader suspends WebGL in both orientations and resumes at the desk', async ({ page }) => {
-    await waitForMonitor(page)
+    await wakeDesk(page, ready)
     const reader = page.locator('#zoom')
     const view = page.locator('#view')
     // Three clears its target on every render, including offscreen reflections.
@@ -475,7 +466,7 @@ test.describe('touch', () => {
     await reader.tap()
     await expect.poll(count).toBeGreaterThan(paused)
     await expect.poll(() => view.evaluate(canvas => canvas.width / canvas.height)).toBeCloseTo(844 / 390, 2)
-    await waitForMonitor(page)
+    await expect(page.locator('#monitor.online')).toBeVisible(ready)
     await passes.dispose()
   })
   test('read projects at phone width and resume a search after rotating and returning', async ({ page }) => {
@@ -513,6 +504,9 @@ test.describe('touch', () => {
     await expect(search).toHaveValue('pearl')
     await page.keyboard.press('Escape')
     await expect(reader).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('#monitor')).toBeHidden()
+    await expect(page.locator('#pose')).toHaveAccessibleName('Stand up')
+    await expect(page.locator('#joy')).toBeHidden()
     await expect(page.locator('#view')).toBeFocused()
   })
   test('tap the desk chair prompt to return to the monitor', async ({ page }) => {
@@ -525,7 +519,7 @@ test.describe('touch', () => {
     await useFurniture(page, true, 'Lie in bed', -1.805)
   })
   test('phone switches graphics tiers and shows frame and memory telemetry', async ({ page }) => {
-    await waitForMonitor(page)
+    await wakeDesk(page, ready)
     await page.locator('#help').tap()
     await expect(page.locator('#quality')).toBeInViewport()
     await expect(page.locator('#quality option')).toHaveText(['Auto (Recommended)','Ultra-low (Speed)','Low (Performance)','Medium (Balanced)','High (Ultra quality)'])
@@ -564,8 +558,9 @@ test.describe('touch', () => {
     const logo = await page.locator('.identity').boundingBox()
     const link = await page.locator('#portfolio').boundingBox()
     expect(logo.x + logo.width).toBeLessThan(link.x)
-    await waitForMonitor(page)
-    expect(await page.evaluate(() => window.cursorClicks)).toBe(1)
+    await expect(page.locator('#loading')).toBeHidden(ready)
+    await page.locator('#view').tap()
+    await expect(page.locator('#monitor.online')).toBeVisible(ready)
     const panel = await page.locator('#monitor').boundingBox()
     expect(panel.width / page.viewportSize().width).toBeGreaterThan(0.88)
     expect(panel.width / page.viewportSize().width).toBeLessThan(0.96)
@@ -680,7 +675,7 @@ test.describe('touch', () => {
     // desk action should be available at the final camera position.
     await page.getByRole('button', { name: /^(Desk View|Sit at desk)$/ }).tap()
     await expect(page.locator('#joy')).toBeHidden()
-    await waitForMonitor(page)
+    await wakeDesk(page, ready)
     await expect
       .poll(async () => (await page.locator('#monitor').boundingBox()).height)
       .toBeCloseTo(panel.height, 0)
@@ -690,8 +685,8 @@ test.describe('touch', () => {
     await expect(page.locator('#portfolio')).toBeInViewport()
     await expect
       .poll(async () => (await page.locator('#monitor').boundingBox()).width, ready)
-      .toBeGreaterThan(360)
-    expect((await page.locator('#monitor').boundingBox()).width).toBeLessThan(415)
+      .toBeGreaterThan(420)
+    expect((await page.locator('#monitor').boundingBox()).width).toBeLessThan(470)
     expect(await site.evaluate(() => [innerWidth, innerHeight])).toEqual([1440, 600])
     expect(site.isDetached()).toBe(false)
     expect(new URL(site.url()).pathname).toMatch(/^\/projects\/?$/)
@@ -710,7 +705,7 @@ async function carryNinja(page, mobile) {
   const drop = page.locator('#putDown')
   const monitor = page.locator('#monitor')
   const press = (button, key) => mobile ? button.tap() : page.keyboard.press(key)
-  await waitForMonitor(page)
+  await wakeDesk(page, ready)
   await press(pose, 'f')
   await expect(page.locator(mobile ? '#joy' : '#move')).toBeVisible()
   await page.keyboard.press('r')
@@ -769,8 +764,7 @@ test.describe('high-density touch layouts', () => {
   })
   test('the desk and walking controls fit phones and tablets in both orientations', async ({ page }) => {
     test.setTimeout(120_000)
-    await waitForMonitor(page)
-    expect(await page.evaluate(() => window.cursorClicks)).toBe(0)
+    await wakeDesk(page, ready)
     await expect(page.locator('#monitor')).toHaveClass(/\bonline\b/, ready)
     const sizes = [
       [320, 568],
@@ -834,7 +828,8 @@ test.describe('high-density touch layouts', () => {
               if (selector !== '.identity' && !node.contains(hit)) issues.push(selector + ' cannot receive touch')
               if (selector === '#monitor') {
                 // Allow for the curve and perspective while keeping all four edges visible.
-                const expectedWidth = Math.min(width * 0.93, height * 0.4 * 2.4)
+                // Landscape uses the phone lens. Portrait stays width-limited.
+                const expectedWidth = Math.min(width * 0.93, height * (height < 480 ? 1.13 : 1.47))
                 if (
                   Math.abs(rect.width - expectedWidth) > expectedWidth * 0.07 ||
                   Math.abs(rect.width / rect.height - 2.4) > 0.12
@@ -873,7 +868,7 @@ test.describe('high-density touch layouts', () => {
 test('B1 opens from the apartment door and G restores the seated projection', async ({ page }) => {
   await page.emulateMedia({ reducedMotion:'reduce' })
   await page.setViewportSize({width:720, height:450})
-  await waitForMonitor(page)
+  await wakeDesk(page, ready)
   const garageAssets = () => page.evaluate(() => performance.getEntriesByType('resource')
     .map(e=>new URL(e.name).pathname).filter(path=>/\/assets\/level-|\/src\/garage\/|\/audio\/pearl\//.test(path)))
   expect(await garageAssets()).toEqual([])
@@ -926,7 +921,7 @@ test('B1 opens from the apartment door and G restores the seated projection', as
   await expect(page.locator('#pose')).toContainText('Stand up')
   await expect(page.locator('#zoom')).toBeVisible()
   await expect(page.locator('#move')).toBeHidden()
-  await expect(monitor).toBeVisible(ready)
+  await wakeDesk(page, ready)
   await expect.poll(() => monitor.evaluate(el => el.style.transform)).toBe(projection)
 })
 
@@ -979,4 +974,37 @@ test.describe('B1 touch', () => {
     await expect(page.locator('#zoom')).toBeVisible()
     expect(new URL(page.url()).searchParams.has('view')).toBe(false)
   })
+})
+
+test('a slow portfolio response cannot wake a desk after the player locks the screen', async ({ page }) => {
+  test.skip(!!live, 'Requires a controlled portfolio response')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  let requests = 0, release
+  const delayed = new Promise(resolve => { release = resolve })
+  await page.route(destination, async route => {
+    requests++
+    await delayed
+    await route.fallback()
+  })
+  await expect(page.locator('#loading')).toBeHidden(ready)
+  const monitor = page.locator('#monitor')
+  const site = page.locator('#desktopSite')
+  expect(await site.getAttribute('src')).toBeNull()
+  try {
+    await page.locator('#view').click()
+    await expect(monitor).toHaveClass(/waiting/)
+    await expect.poll(() => requests).toBe(1)
+    await page.keyboard.press('Escape')
+    await expect(monitor).toBeHidden()
+    await expect(page.locator('#pose')).toHaveAccessibleName('Stand up')
+    await expect(page.locator('#view')).toBeFocused()
+  } finally {
+    release()
+  }
+  await expect(site.contentFrame().locator('h1')).toHaveText('William Yu', ready)
+  await expect(site).toHaveAttribute('inert', '')
+  await expect(monitor).not.toHaveClass(/waiting|online|slow/)
+  await wakeDesk(page, ready)
+  await expect(site).toHaveAttribute('tabindex', '0')
+  expect(requests).toBe(1)
 })

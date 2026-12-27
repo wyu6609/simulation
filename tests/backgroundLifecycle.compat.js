@@ -1,5 +1,6 @@
 
 import {test,expect} from '@playwright/test'
+import { wakeDesk } from './wakeDesk.js'
 const ready={timeout:90000}
 
 test('mobile-friendly graphics pause and resume across hidden and cached page transitions',async({page})=>{
@@ -54,7 +55,7 @@ test('mobile-friendly graphics pause and resume across hidden and cached page tr
     if(place==='B1'){
       await pose.click()
       await expect(floor).toHaveText('Floor 38',ready)
-      await expect(page.locator('#monitor')).toBeVisible(ready)
+      await wakeDesk(page,ready)
     }
   }
   expect(errors).toEqual([])
