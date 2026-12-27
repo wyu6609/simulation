@@ -150,8 +150,40 @@ async function seatedDeskFraming(page, mobile) {
   test.setTimeout(120_000)
   await expect(page.locator('#loading')).toBeHidden(ready)
   const monitor = page.locator('#monitor')
+  const lock = page.locator('#deskLockScreen')
   const pose = page.locator('#pose')
   const hint = page.locator('#lookHint')
+  const expectLock = async () => {
+    if (!mobile) return expect(lock).toBeHidden()
+    await expect(lock).toBeVisible(ready)
+    const { width, height } = page.viewportSize()
+    const detail = await lock.evaluate((node) => {
+      const canvas = node.querySelector('canvas')
+      const view = document.querySelector('#view')
+      const gl = view.getContext('webgl2')
+      const style = getComputedStyle(node)
+      return {
+        artwork: [canvas.width, canvas.height],
+        pointerEvents: style.pointerEvents,
+        transform: style.transform,
+        clip: style.clipPath,
+        view: [view.clientWidth, view.clientHeight],
+        buffer: [view.width, view.height],
+        drawingBuffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+      }
+    })
+    expect(detail.artwork).toEqual([1080, 450])
+    expect(detail.pointerEvents).toBe('none')
+    expect(detail.transform).toMatch(/^matrix3d\(/)
+    expect(detail.clip).toMatch(/^polygon\(/)
+    expect(detail.view).toEqual([width, height])
+    // The sharper artwork has its own existing canvas; the GL buffer must
+    // still obey the previous adaptive mobile resolution caps.
+    expect(detail.drawingBuffer).toEqual(detail.buffer)
+    expect(detail.buffer[0]).toBeLessThanOrEqual(Math.round(width * 1.25))
+    expect(detail.buffer[1]).toBeLessThanOrEqual(Math.round(height * 1.25))
+    expect(Math.abs(detail.buffer[0] / detail.buffer[1] - width / height)).toBeLessThan(.02)
+  }
   const expectCue = async () => {
     await expect(hint).toBeVisible()
     await expect.poll(() => hint.evaluate(node => Number(getComputedStyle(node).opacity)), {timeout:3000})
@@ -166,6 +198,14 @@ async function seatedDeskFraming(page, mobile) {
   try {
     await expect(monitor).toBeHidden()
     await expect(pose).toHaveAccessibleName('Stand up')
+    await expectLock()
+    await expect(page.locator('#desktopSite')).not.toHaveAttribute('src', /.+/)
+    if (mobile) {
+      // A real touch at the monitor must still reach the 3D picking path,
+      // rather than the high-resolution decorative canvas.
+      expect(await page.evaluate(({ width, height }) => document.elementFromPoint(width / 2, height / 2)?.id, { width, height })).toBe('view')
+      expect(await lock.locator('canvas').evaluate(canvas => canvas.getContext('2d').getImageData(10, 10, 1, 1).data[3])).toBe(255)
+    }
     // The portrait touchscreen uses a tighter, cat-oriented 91° horizontal
     // overview at both full-height and embedded iPhone viewport sizes.
     if (mobile) {
@@ -173,17 +213,21 @@ async function seatedDeskFraming(page, mobile) {
       await expect.poll(vertical, ready).toBeCloseTo(portraitFov(width, height), 0)
       await page.setViewportSize({ width: 440, height: 748 })
       await expect.poll(vertical, ready).toBeCloseTo(portraitFov(440, 748), 0)
+      await expectLock()
       // Rotation must keep the existing landscape lens, not the new one.
       await page.setViewportSize({ width: height, height: width })
       await expect.poll(vertical, ready).toBeCloseTo(100, 0)
+      await expectLock()
       await page.setViewportSize({ width, height })
       await expect.poll(vertical, ready).toBeCloseTo(portraitFov(width, height), 0)
+      await expectLock()
     } else {
       await expect.poll(horizontal, ready).toBeCloseTo(125, 0)
     }
     const wide = await vertical()
     await tap(width / 2, height / 2)
     await expect(monitor).toHaveClass(/\bonline\b/, ready)
+    await expect(lock).toBeHidden()
     await expect(hint).toBeHidden()
     // The active portfolio retains the previous close framing and tap
     // margin; only a wake or explicit reader action narrows the lens.
@@ -203,6 +247,16 @@ async function seatedDeskFraming(page, mobile) {
     await expect(pose).toHaveAccessibleName('Stand up')
     await expectCue()
     await expect.poll(vertical, ready).toBeCloseTo(wide, 1)
+    await expectLock()
+    if (mobile) {
+      const phone = page.locator('#phone')
+      await press(phone)
+      await expect(monitor).toHaveClass(/phone-mode/)
+      await expect(lock).toBeHidden()
+      await press(phone)
+      await expect(phone).toHaveAttribute('aria-pressed', 'false')
+      await expectLock()
+    }
     // Looking cancels the cue. Re-entering the desk restores the cue
     // even after the visitor already knows the look controls.
     if (mobile) {
@@ -217,9 +271,11 @@ async function seatedDeskFraming(page, mobile) {
       // room should no longer use the monitor-centered ultra-wide lens.
       await expect.poll(vertical, ready).toBeLessThan(wide - 5)
       await expect.poll(vertical, ready).toBeGreaterThan(90)
+      await expect(lock).toBeHidden()
       await swipe(140)
       await cdp.detach()
       await expect.poll(vertical, ready).toBeCloseTo(85, 0)
+      await expect(lock).toBeHidden()
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('simulation.look.v1'))?.learned), ready)
         .toBe(true)
     } else {
@@ -229,15 +285,22 @@ async function seatedDeskFraming(page, mobile) {
       await page.mouse.up()
     }
     await expect(hint).toBeHidden()
+    if (mobile) {
+      await page.keyboard.press('r')
+      await expectLock()
+    }
     await press(pose)
     await expect(pose).toHaveAccessibleName('Desk View')
+    await expect(lock).toBeHidden()
     await press(pose)
     await expect(pose).toHaveAccessibleName('Stand up')
     await expectCue()
     await expect(monitor).toBeHidden()
     await expect.poll(vertical, ready).toBeCloseTo(wide, 1)
+    await expectLock()
     await tap(width / 2, height / 2)
     await expect(monitor).toHaveClass(/\bonline\b/, ready)
+    await expect(lock).toBeHidden()
     await expect(hint).toBeHidden()
     await expect.poll(vertical, ready).toBeCloseTo(close, 0)
   } finally {
