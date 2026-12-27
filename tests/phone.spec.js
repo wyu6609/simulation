@@ -128,6 +128,8 @@ for (const mobile of [true, false]) {
     })
 
     test('outside taps and Escape leave only the active display, never on drag or bezel taps', async ({ page }) => {
+      // Repeated phone/desk transitions on desktop SwiftShader can exceed two minutes.
+      if (!mobile && process.env.CI) test.setTimeout(180_000)
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await page.addInitScript(() => {
         localStorage.setItem('simulation:intro:v1', 'seen')
@@ -255,6 +257,7 @@ for (const mobile of [true, false]) {
     })
 
     test('navigate on glass, enlarge, pause on exit and resume the same portfolio', async ({ page, context, browserName }) => {
+      if (!mobile && process.env.CI) test.setTimeout(180_000)
       const errors = []
       page.on('pageerror', e => errors.push(e.message))
       await page.addInitScript(() => {
